@@ -35,6 +35,7 @@
         "src/content/ui/panel.js",
         "src/content/ui/quickMenu.js",
         "src/content/regionFilter.js",
+        "src/content/feedOptimizer.js",
         "src/content/index.js"
       ],
       "run_at": "document_idle",

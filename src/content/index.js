@@ -58,6 +58,7 @@ browser.runtime.onMessage.addListener((msg) => {
     loadSettings().then(s => {
       _settings = s;
       rfUpdateSettings(s);
+      foUpdateSettings(s);
       reapplyAll();
     });
   }
@@ -82,6 +83,7 @@ function boot() {
     // (All content scripts share one global scope in MV2.)
 
     rfInit(settings);
+    foInit(settings);
     createToggleButton();
     startObserver();
     rfScanAll();
