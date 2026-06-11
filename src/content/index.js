@@ -59,6 +59,7 @@ browser.runtime.onMessage.addListener((msg) => {
       _settings = s;
       rfUpdateSettings(s);
       foUpdateSettings(s);
+      cfUpdateSettings(s);
       reapplyAll();
     });
   }
@@ -84,6 +85,7 @@ function boot() {
 
     rfInit(settings);
     foInit(settings);
+    cfInit(settings);
     createToggleButton();
     startObserver();
     rfScanAll();
