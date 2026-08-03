@@ -61,8 +61,8 @@ Settings changes in options page: broadcast to open x.com tabs via browser.tabs.
 |-------|------|--------|-----------|
 | 1 | Extension scaffold, token capture, message passing, storage migration | **Complete** | `manifest.json`, `background/index.js`, `background/tokenStore.js`, `shared/constants.js`, `shared/utils.js` |
 | 2 | Region filter port (TRF → extension module, feature parity) | **Complete** | `background/apiClient.js`, `background/locationCache.js`, `background/actionQueue.js`, `content/regionFilter.js`, `content/observer.js`, `content/ui/` |
-| 3 | Feed optimizer (DOM hiding, engagement suppression, scroll friction) | Planned | `content/feedOptimizer.js` |
-| 4 | Content filtering (keyword blocking, nsfwjs NSFW detection) | Planned | `content/contentFilter.js`, `src/assets/models/` |
+| 3 | Feed optimizer (DOM hiding, engagement suppression, scroll friction) | **Complete** | `content/feedOptimizer.js` |
+| 4 | Content filtering (keyword blocking, nsfwjs NSFW detection) | **Complete** (keyword); NSFW pending model bundle in `src/assets/` | `content/contentFilter.js`, `src/assets/models/` |
 | 5 | Video downloader port (XVD → extension module, GIF-as-GIF via ffmpeg.wasm) | Planned | `content/videoDownloader.js`, `background/ffmpegWorker.js`, `src/assets/ffmpeg/` |
 | 6 | Card downloader port (XTCD → extension module, depth control UI) | Planned | `content/cardDownloader.js` |
 | 7 | Card + video compositing (canvas → ffmpeg → MP4, thread sequencing) | Planned | `content/cardDownloader.js`, `background/ffmpegWorker.js` |
