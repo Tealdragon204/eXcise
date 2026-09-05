@@ -162,7 +162,7 @@ function extractMp4(obj, depth) {
   depth = depth || 0;
   if (!obj || typeof obj !== 'object' || depth > 40) return { url: null, isGif: false };
 
-  if (obj.video_info?.variants && obj.type !== undefined) {
+  if (Array.isArray(obj.video_info?.variants) && obj.type !== undefined) {
     const isGif = obj.type === 'animated_gif';
     const best = obj.video_info.variants
       .filter(v => v.content_type === 'video/mp4' && v.url)
@@ -176,7 +176,7 @@ function extractMp4(obj, depth) {
   }
 
   // Also handle video_info without type (legacy path)
-  if (obj.video_info?.variants) {
+  if (Array.isArray(obj.video_info?.variants)) {
     const best = obj.video_info.variants
       .filter(v => v.content_type === 'video/mp4' && v.url)
       .sort((a, b) => {

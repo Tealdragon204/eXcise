@@ -11,7 +11,7 @@ function decodeEntities(str) {
 
 function extractTweetText(tweetNode) {
   const note = tweetNode?.note_tweet?.note_tweet_results?.result?.text;
-  const raw = note || tweetNode?.legacy?.full_text || '';
+  const raw = String(note || tweetNode?.legacy?.full_text || '');
   return decodeEntities(
     raw.replace(/https:\/\/t\.co\/\S+/g, '')
        .replace(/^(@\w+\s*)+/, '')
@@ -23,6 +23,7 @@ function extractImages(tweetResult) {
   if (!tweetResult) return [];
   const legacy = tweetResult.legacy ?? {};
   const media  = legacy.extended_entities?.media ?? legacy.entities?.media ?? [];
+  if (!Array.isArray(media)) return [];
   return media.filter(m => m.type === 'photo').map(m => m.media_url_https);
 }
 
@@ -30,6 +31,7 @@ function extractMediaInfo(tweetResult) {
   if (!tweetResult) return [];
   const legacy = tweetResult.legacy ?? {};
   const media  = legacy.extended_entities?.media ?? legacy.entities?.media ?? [];
+  if (!Array.isArray(media)) return [];
   return media.map(m => ({
     type:    m.type,
     url:     m.media_url_https,
