@@ -1,0 +1,28 @@
+# XOpt
+
+A Firefox extension for a calmer X feed.
+
+- Hides posts by where the account really connects from, by country, region or broad area.
+- Hides posts on topics you choose, from everyone or only from places you blocked.
+- Can mute or block those accounts on X, so your phone feed improves too. Off by default, with a log and Undo.
+- Hides trends, Who to follow, Premium ads and other parts of the page.
+
+People you follow are never hidden, muted or blocked.
+
+## Try it
+
+1. Open `about:debugging#/runtime/this-firefox`.
+2. Choose **Load Temporary Add-on** and pick `manifest.json`.
+3. Click the XOpt toolbar button to choose places and topics.
+
+Firefox removes temporary add-ons when it closes. To keep it installed, it has to be signed by Mozilla.
+
+X allows about 200 country lookups an hour, so it learns accounts gradually and remembers every answer. `?` next to a name means that account has not been checked yet.
+
+## Tests
+
+`node --test`
+
+## License
+
+AGPL-3.0
