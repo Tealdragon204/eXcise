@@ -26,7 +26,7 @@ Firefox removes temporary add-ons when it closes. To keep XOpt installed, Mozill
 
 ## Install for good
 
-This needs Firefox 140 or newer and a free Mozilla account. "On your own" keeps XOpt out of Mozilla's public store.
+This needs Firefox 142 or newer and a free Mozilla account. "On your own" keeps XOpt out of Mozilla's public store.
 
 1. Pack it: `zip -r xopt.zip manifest.json src LICENSE`
 2. On [addons.mozilla.org/developers](https://addons.mozilla.org/developers/) choose **Submit a New Add-on**, then **On your own**, and upload `xopt.zip`.
