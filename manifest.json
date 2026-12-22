@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "XOpt",
-  "version": "2.0.0",
-  "description": "A calmer X feed: filter by country and topic",
+  "version": "2.1.0",
+  "description": "A calmer X feed: filter by country, topic and ragebait, and save videos and threads",
   "icons": { "96": "src/icon.svg" },
   "browser_specific_settings": {
     "gecko": {

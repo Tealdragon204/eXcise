@@ -1,0 +1,90 @@
+'use strict';
+// A pretend x.com and community list on this computer, behind a proxy that Firefox sends everything through. Nothing reaches the internet.
+const https = require('node:https'), http = require('node:http'), net = require('node:net'), fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+const { execFileSync } = require('node:child_process');
+
+function certificates() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xopt-certs-')), at = n => path.join(dir, n), ssl = (...a) => execFileSync('openssl', a, { cwd: dir, stdio: 'ignore' });
+  fs.writeFileSync(at('ext'), 'subjectAltName=DNS:x.com,DNS:x-posed-cache.xaitax.workers.dev\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth');
+  ssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '2', '-subj', '/CN=XOpt test', '-addext', 'basicConstraints=critical,CA:TRUE');
+  ssl('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'key.pem', '-out', 'request', '-subj', '/CN=x.com');
+  ssl('x509', '-req', '-in', 'request', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-days', '2', '-extfile', 'ext', '-out', 'cert.pem');
+  return { ca: fs.readFileSync(at('ca.pem'), 'utf8'), key: fs.readFileSync(at('key.pem')), cert: fs.readFileSync(at('cert.pem')) };
+}
+
+// Only what XOpt needs of X's page. load() gets the feed like X does and draws it.
+const PAGE = `<!doctype html><title>X</title><body><div data-testid="primaryColumn"><div aria-label="Home timeline" id="feed"></div></div><script>
+  window.load = async () => {
+    const start = performance.now();
+    const json = await new Promise((done, failed) => { const q = new XMLHttpRequest(); q.open('GET', '/i/api/graphql/AAA/HomeTimeline'); q.onload = () => done(JSON.parse(q.responseText)); q.onerror = failed; q.send(); });
+    const took = Math.round(performance.now() - start), entries = json.data.home.home_timeline_urt.instructions[0].entries;
+    for (const e of entries) {
+      const post = e.content.itemContent.tweet_results.result, handle = post.core.user_results.result.core.screen_name, cell = document.createElement('div');
+      cell.dataset.testid = 'cellInnerDiv';
+      cell.innerHTML = '<article data-testid="tweet"><div data-testid="User-Name">' + handle + '</div><a href="/' + handle + '/status/' + post.rest_id + '"><time>now</time></a><div role="group"><button data-testid="reply"></button></div></article>';
+      feed.append(cell);
+    }
+    return { took, handles: entries.map(e => e.content.itemContent.tweet_results.result.core.user_results.result.core.screen_name) };
+  };
+</script>`;
+
+// Accounts are u1, u2, ...; every third is from India, the others from Canada. x.posts: [{ id, handle, text, replies, likes }]
+const countryOf = handle => Number(handle.slice(1)) % 3 === 0 ? 'India' : 'Canada', idOf = handle => '9' + handle.slice(1);
+
+async function pretendX({ windowMs, perWindow }) {
+  const x = { posts: [], follows: new Set(), lookups: [], refused: 0, mutes: [], list: 'ok', asked: [], given: [] }, certs = certificates();
+  let used = 0, reset = 0;
+  const server = https.createServer(certs, (q, r) => {
+    let body = '';
+    q.on('data', d => { body += d; }).on('end', () => {
+      const url = new URL(q.url, `https://${q.headers.host}`), is = s => url.pathname.includes(s);
+      const say = (json, status = 200, headers = {}) => { r.writeHead(status, { 'content-type': 'application/json', ...headers }); r.end(JSON.stringify(json)); };
+      if (url.host !== 'x.com') {
+        if (q.headers.cookie || /moz-extension/.test(JSON.stringify(q.headers))) x.leaked = true;
+        if (is('contribute')) { x.given.push(...Object.keys(JSON.parse(body).entries)); return say({}); }
+        const handles = url.searchParams.get('users').split(',');
+        x.asked.push(...handles);
+        if (x.list === 'stalls') { r.writeHead(200, { 'content-type': 'application/json' }); return r.write('{"results":{'); }
+        return say({ results: Object.fromEntries(handles.map(h => [h, { l: countryOf(h), d: `${countryOf(h)} App Store`, a: true, t: Math.floor(Date.now() / 1000) - 60, id: idOf(h) }])) });
+      }
+      if (is('HomeTimeline')) return say({ data: { home: { home_timeline_urt: { instructions: [{ type: 'TimelineAddEntries', entries: x.posts.map(p => ({ entryId: `tweet-${p.id}`, content: { itemContent: { tweet_results: { result: {
+        rest_id: p.id, legacy: { full_text: p.text ?? 'hello', reply_count: p.replies ?? 0, favorite_count: p.likes ?? 0 },
+        core: { user_results: { result: { rest_id: idOf(p.handle), core: { screen_name: p.handle }, relationship_perspectives: { following: x.follows.has(p.handle) } } } },
+      } } } } })) }] } } } });
+      if (is('AboutAccountQuery')) {
+        if (Date.now() >= reset) { used = 0; reset = Date.now() + windowMs; }
+        const headers = () => ({ 'x-rate-limit-remaining': String(perWindow - used), 'x-rate-limit-reset': String(reset / 1000) });
+        if (used >= perWindow) { x.refused++; return say({}, 429, headers()); }
+        used++;
+        const { screenName } = JSON.parse(url.searchParams.get('variables'));
+        x.lookups.push(screenName);
+        return say({ data: { user_result_by_screen_name: { result: { rest_id: idOf(screenName), about_profile: { source: `${countryOf(screenName)} App Store`, account_based_in: countryOf(screenName) } } } } }, 200, headers());
+      }
+      if (is('friendships/lookup')) { const h = url.searchParams.get('screen_name'); return say([{ id_str: idOf(h), connections: [x.follows.has(h) ? 'following' : 'none'] }]); }
+      if (is('mutes/users/create')) { x.mutes.push(new URLSearchParams(body).get('screen_name')); return say({}, q.headers.origin === 'https://x.com' ? 200 : 403); }   // as X does
+      if (is('/i/api/')) return say({});
+      r.writeHead(200, { 'content-type': 'text/html', 'set-cookie': ['ct0=abc; Path=/; Secure; Max-Age=99999', 'twid=u%3D42; Path=/; Secure; Max-Age=99999'] });
+      r.end(PAGE);
+    });
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+
+  let offline = false;
+  const open = new Set(), proxy = http.createServer((q, r) => { r.writeHead(502); r.end(); });
+  proxy.on('connect', (q, socket) => {
+    socket.on('error', () => {}).on('close', () => open.delete(socket));
+    if (offline || !/^(x\.com|x-posed-cache\.xaitax\.workers\.dev):443$/.test(q.url)) return socket.destroy();
+    open.add(socket);
+    const inner = net.connect(server.address().port, '127.0.0.1', () => { socket.write('HTTP/1.1 200 OK\r\n\r\n'); inner.pipe(socket); socket.pipe(inner); });
+    inner.on('error', () => socket.destroy());
+    socket.on('close', () => inner.destroy());
+  });
+  await new Promise(r => proxy.listen(0, '127.0.0.1', r));
+  x.cut = on => { offline = on; if (on) for (const s of open) s.destroy(); };
+  x.firefox = { ca: certs.ca, prefs: {
+    'network.proxy.type': 1, 'network.proxy.ssl': '127.0.0.1', 'network.proxy.ssl_port': proxy.address().port,
+    'network.stricttransportsecurity.preloadlist': false, 'security.cert_pinning.enforcement_level': 0,
+  } };
+  return x;
+}
+module.exports = { pretendX, countryOf };

@@ -24,7 +24,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 - Never store or log login tokens.
 - Country order, decided by the user: app store (`source`) first, then `account_based_in`, and let it through if X marks the location not accurate.
 - Catching up unattended is the point. No single account, error, hang or outage may stop a queue for good; `tests/catchup.test.js` runs whole days against a pretend X (`tests/simulate.js`) to prove it.
-- Answers from the community list are marked `shared`. Anyone can add to that list, so they may hide a post but never mute or block; X has to confirm first. Send it only handles of strangers, at most 25 requests a minute. Give back only what X itself just answered about strangers from the feed, and never anything made up: other people rely on that list. Keep it switched off when testing with pretend countries.
+- Answers from the community list are marked `shared`. Anyone can add to that list, so they may hide a post but never mute or block; X has to confirm first. Send it only handles seen in a feed as strangers (the `feed` mark), at most 25 requests a minute; `befriend()` takes back the mark when the user follows someone. Give back only what X itself just answered about strangers from the feed, and never anything made up: other people rely on that list. Keep it switched off when testing with pretend countries.
 - What people write as their location only decides who is looked up first, never who is blocked.
 - Test muting and blocking on live X only with the `firefox-mcp` test profile, which the user cleared for anything. On any other account, only read and scroll and leave `autoAction` off.
 
@@ -43,6 +43,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 ## Working on it
 
 - No build step and no packages. Plain scripts sharing one global scope, in the order `manifest.json` lists them.
-- Tests: `node --test`. Write the failing test first.
+- Tests: `node --test`. Write the failing test first. Before publishing, also run `node tests/firefox/run.js`: the real extension in an invisible Firefox against a pretend X, with X closed, the connection cut and Firefox restarted.
+- Mozilla's checker: `npx web-ext lint --self-hosted --ignore-files tests docs`. Data sent to anyone but X must be declared in `data_collection_permissions` and consented to first.
 - Try it: `about:debugging` → This Firefox → Load Temporary Add-on → `manifest.json`.
 - Timers run slowly in background tabs, so page code must not depend on them.

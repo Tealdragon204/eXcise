@@ -24,3 +24,8 @@ test('posts are hidden on the feed, search and replies only', () => {
   assert.deepEqual([over('/home', '/compose/post'), over('/Ann', '/compose/post'), over('/Ann', '/Ann/status/1/photo/1'), over('/home', '/Ann/status/1/video/1')], [true, false, false, true]);
   for (const p of ['/i/bookmarks', '/i/lists/5', '/Ann', '/Ann/likes', '/searchlight', '/homer']) assert.equal(at(p), false, p);
 });
+
+test('hiding For You leaves the toolbar of the post box alone: X marks that as a list of tabs too', () => {
+  const { cleanupCss } = load(['content/cleanup.js'], ['cleanupCss']);
+  assert.match(cleanupCss({ hideForYouTab: true }), /:first-child:has\(\[role="tab"\]\) \{ display: none/);
+});

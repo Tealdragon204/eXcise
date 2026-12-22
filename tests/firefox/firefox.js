@@ -1,0 +1,97 @@
+'use strict';
+// Starts an invisible Firefox with an empty profile of its own and controls it over Marionette, Firefox's test protocol.
+const { spawn } = require('node:child_process'), net = require('node:net'), fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const FIREFOX = process.env.FIREFOX ?? ['/usr/lib64/firefox/firefox', '/usr/lib/firefox/firefox', '/Applications/Firefox.app/Contents/MacOS/firefox'].find(fs.existsSync) ?? 'firefox';
+const ID = require('../../manifest.json').browser_specific_settings.gecko.id;
+
+// profile: a folder from an earlier start, to continue with it. ca: a certificate to trust, PEM.
+async function startFirefox({ profile = fs.mkdtempSync(path.join(os.tmpdir(), 'xopt-firefox-')), prefs = {}, ca } = {}) {
+  const port = 20_000 + Math.floor(Math.random() * 9000);
+  const all = {
+    'marionette.port': port, 'browser.shell.checkDefaultBrowser': false, 'browser.aboutwelcome.enabled': false, 'browser.startup.page': 0,
+    'datareporting.policy.dataSubmissionEnabled': false, 'toolkit.telemetry.enabled': false, 'app.update.enabled': false,
+    // Temporary add-ons go when Firefox closes; this keeps their data, as it would be with an installed one.
+    'extensions.webextensions.keepStorageOnUninstall': true, 'extensions.webextensions.keepUuidOnUninstall': true, ...prefs,
+  };
+  fs.writeFileSync(path.join(profile, 'user.js'), Object.entries(all).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('\n'));
+  const firefox = spawn(FIREFOX, ['--headless', '--no-remote', '--marionette', '--remote-allow-system-access', '--profile', profile], { stdio: 'ignore', env: { ...process.env, HOME: profile, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } });
+
+  let socket;
+  for (let i = 0; i < 100 && !socket; i++) {
+    await wait(200);
+    socket = await new Promise(r => { const s = net.connect(port, '127.0.0.1', () => r(s)); s.on('error', () => r(null)); });
+  }
+  if (!socket) { firefox.kill('SIGKILL'); throw new Error('Firefox did not start. Set FIREFOX to its path.'); }
+  let received = Buffer.alloc(0), last = 0;
+  const waiting = new Map();
+  socket.on('data', d => {   // messages look like 12:[1,3,null,{}]
+    received = Buffer.concat([received, d]);
+    for (let colon; (colon = received.indexOf(':')) > 0;) {
+      const end = colon + 1 + Number(received.subarray(0, colon));
+      if (received.length < end) return;
+      const [, id, error, result] = [].concat(JSON.parse(received.subarray(colon + 1, end)));
+      received = received.subarray(end);
+      const [done, failed] = waiting.get(id) ?? [];
+      waiting.delete(id);
+      if (error) failed?.(new Error(error.message)); else done?.(result);
+    }
+  });
+  const send = (name, params = {}) => new Promise((done, failed) => {
+    waiting.set(++last, [done, failed]);
+    const message = JSON.stringify([0, last, name, params]);
+    socket.write(`${Buffer.byteLength(message)}:${message}`);
+  });
+  const run = context => async (f, ...args) => {
+    await send('Marionette:SetContext', { value: context });
+    const { value } = await send('WebDriver:ExecuteAsyncScript', {
+      script: `const done = arguments[arguments.length - 1]; (async () => (${f})(...[...arguments].slice(0, -1)))().then(ok => done({ ok }), e => done({ error: String(e) }));`,
+      args, sandbox: context === 'chrome' ? 'system' : null,
+    });
+    if (value.error) throw new Error(value.error);
+    return value.ok;
+  };
+  await send('WebDriver:NewSession', { capabilities: {} });
+  await send('WebDriver:SetTimeouts', { script: 60_000, pageLoad: 30_000 });
+
+  const f = {
+    profile, page: run('content'), browser: run('chrome'),
+    async open(url) { await send('Marionette:SetContext', { value: 'content' }); await send('WebDriver:Navigate', { url }); },
+    async click(selector) {
+      await send('Marionette:SetContext', { value: 'content' });
+      const { value } = await send('WebDriver:FindElement', { using: 'css selector', value: selector });
+      await send('WebDriver:ElementClick', { id: Object.values(value)[0] });
+    },
+    async openSettings() {
+      const host = await f.browser(id => WebExtensionPolicy.getByID(id).mozExtensionHostname, ID);
+      await f.open(`moz-extension://${host}/src/options/index.html`);
+      await wait(500);
+    },
+    // Sends the background a message from the settings page, which this opens.
+    async ask(message) {
+      await f.openSettings();
+      return JSON.parse(await f.page(async m => { const w = window.wrappedJSObject ?? window; return JSON.stringify(await w.browser.runtime.sendMessage(w.JSON.parse(m))) ?? 'null'; }, JSON.stringify(message)));
+    },
+    // Answers Firefox's own question about permissions. Returns its text.
+    answerPrompt: yes => f.browser(async yes => {
+      const w = Services.wm.getMostRecentWindow('navigator:browser');
+      for (let i = 0; i < 40; i++) {
+        const box = w.document.querySelector('#notification-popup popupnotification');
+        if (box && w.PopupNotifications.panel.state === 'open') { const text = box.textContent; box[yes ? 'button' : 'secondaryButton'].click(); return text; }
+        await new Promise(r => w.setTimeout(r, 50));
+      }
+      throw new Error('Firefox did not ask');
+    }, yes),
+    async stop() {
+      await send('Marionette:SetContext', { value: 'chrome' });
+      await Promise.race([send('Marionette:Quit', { flags: ['eForceQuit'] }), wait(4000)]);
+      await wait(300);
+      firefox.kill('SIGKILL');
+    },
+  };
+  if (ca) await f.browser(b64 => { Cc['@mozilla.org/security/x509certdb;1'].getService(Ci.nsIX509CertDB).addCertFromBase64(b64, 'C,,'); }, ca.replace(/-----.*-----|\s/g, ''));
+  await send('Marionette:SetContext', { value: 'chrome' });
+  await send('Addon:Install', { path: path.join(__dirname, '../..'), temporary: true });
+  return f;
+}
+module.exports = { startFirefox, wait };

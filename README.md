@@ -22,13 +22,28 @@ People you follow are never hidden, muted or blocked.
 2. Choose **Load Temporary Add-on** and pick `manifest.json`.
 3. Click the XOpt toolbar button to choose places and topics.
 
-Firefox removes temporary add-ons when it closes. To keep it installed, it has to be signed by Mozilla.
+Firefox removes temporary add-ons when it closes. To keep XOpt installed, Mozilla has to sign it.
+
+## Install for good
+
+This needs Firefox 140 or newer and a free Mozilla account. "On your own" keeps XOpt out of Mozilla's public store.
+
+1. Pack it: `zip -r xopt.zip manifest.json src LICENSE`
+2. On [addons.mozilla.org/developers](https://addons.mozilla.org/developers/) choose **Submit a New Add-on**, then **On your own**, and upload `xopt.zip`.
+3. When asked about source code, answer **No**: XOpt uses no build tools and nothing is minified.
+4. Download the signed `.xpi` once Mozilla's e-mail arrives, and open it in Firefox. Friends can install the same file.
+
+For an update, raise `version` in `manifest.json` and repeat. Known accounts and settings are kept.
+
+## Privacy
+
+XOpt talks to X with the login already in your browser, and never stores or shows it. Nothing goes anywhere else unless you turn on the community list; Firefox asks you first. That list then gets the handles of strangers in your feed, the countries X gives for them, and your IP address. It never gets your cookies, your own handle, or people XOpt knows you follow or whitelisted. You can take it back in `about:addons`.
 
 X allows about 200 country lookups an hour, so it learns accounts gradually and remembers every answer. `?` next to a name means that account has not been checked yet.
 
 ## Tests
 
-`node --test`
+`node --test`, and `node tests/firefox/run.js` for a real Firefox against a pretend X (one minute; needs Firefox and openssl).
 
 ## License
 

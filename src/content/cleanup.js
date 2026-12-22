@@ -10,7 +10,7 @@ const CLEANUP_CSS = {
   hideWhatsHappening:    `${CARD}:has(h1, h2):not(:has(form, nav, aside))`,
   hideWhoToFollow:       `${CARD}:has(aside[aria-label="Who to follow"])`,
   hidePremiumUpsell:     `${CARD}:has(aside[aria-label="Subscribe to Premium"])`,
-  hideForYouTab:         `[aria-label="Home timeline"] [role="tablist"] > :first-child`,
+  hideForYouTab:         `[aria-label="Home timeline"] [role="tablist"] > :first-child:has([role="tab"])`,
   hideExploreButton:     off('AppTabBar_Explore_Link'),
   hideComposeArea:       `${off('SideNav_NewTweet_Button')}, [data-testid="primaryColumn"] [aria-label="Home timeline"] div:has(> div ${off('tweetTextarea_0')}):has(${off('toolBar')})`,
   hideNotificationBadge: `${off('AppTabBar_Notifications_Link')} [aria-live]`,
