@@ -63,6 +63,11 @@
 
     <section id="page">
       <h2>X page</h2>
+      <div class="row">
+        <label>The home feed ends <select id="stopAfter"><option value="0">never</option><option value="10">after 10 posts</option><option value="20">after 20 posts</option><option value="30">after 30 posts</option><option value="50">after 50 posts</option><option value="100">after 100 posts</option></select></label>
+        <label>Loading more takes <select id="stopWait"><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="300">5 minutes</option></select></label>
+      </div>
+      <p>At the end there is a button to load more. Reloading the page does not get around it. After half an hour without new posts, the count starts again.</p>
       <div id="cleanup"></div>
     </section>
 

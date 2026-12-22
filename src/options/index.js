@@ -77,7 +77,7 @@ const CLEANUP = {
   hideForYouTab: 'Hide For You and open Following instead', hideExploreButton: 'Hide Explore', hideComposeArea: 'Hide the post button and post box',
   hideNotificationBadge: 'Hide the notification count', hideEngagementCounts: 'Hide like, repost and reply counts',
   disableLikes: 'Turn off the like button', disableRetweets: 'Turn off the repost button', disableComments: 'Turn off the reply button',
-  disableBookmarks: 'Turn off the bookmark button', scrollFriction: 'Fade posts in slowly',
+  disableBookmarks: 'Turn off the bookmark button',
 };
 
 function drawCleanup() {
@@ -133,7 +133,7 @@ async function drawStatus() {
 
 function drawSettings() {
   for (const id of ['enabled', 'hideRagebait', 'hideSensitive', 'community']) $(id).checked = settings[id];
-  for (const id of ['action', 'label', 'autoAction']) $(id).value = settings[id];
+  for (const id of ['action', 'label', 'autoAction', 'stopAfter', 'stopWait']) $(id).value = settings[id];
   $('whitelist').value = settings.whitelist.join('\n');
   drawPlaces(); drawTopics(); drawCleanup();
 }
@@ -157,6 +157,7 @@ async function refresh() {
     await save({ community: on });
   };
   for (const id of ['action', 'label', 'autoAction']) $(id).onchange = e => save({ [id]: e.target.value });
+  for (const id of ['stopAfter', 'stopWait']) $(id).onchange = e => save({ [id]: Number(e.target.value) });
   $('whitelist').onchange = async e => {
     const typed = lines(e.target.value).map(h => h.replace(/^@/, '').toLowerCase());
     settings = await ask({ type: 'whitelist', add: typed.filter(h => !settings.whitelist.includes(h)), remove: settings.whitelist.filter(h => !typed.includes(h)) });

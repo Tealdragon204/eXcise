@@ -24,9 +24,7 @@ const DISABLE = {
 function cleanupCss(c) {
   const hide = Object.keys(CLEANUP_CSS).filter(k => c[k]).map(k => `${CLEANUP_CSS[k]} { display: none !important; }`);
   const dead = Object.keys(DISABLE).filter(k => c[k]).map(k => `${DISABLE[k].map(off).join(', ')} { pointer-events: none !important; opacity: .35 !important; }`);
-  // Posts fade in slowly, so endless scrolling is less rewarding.
-  const slow = c.scrollFriction ? ['@keyframes xopt-fade { from, 35% { opacity: 0; } }', 'article[data-testid="tweet"] { animation: xopt-fade 1s; }'] : [];
-  return [...hide, ...dead, ...slow].join('\n');
+  return [...hide, ...dead].join('\n');
 }
 
 let cleanupStyle = null;

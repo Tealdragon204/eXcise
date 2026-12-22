@@ -1,7 +1,7 @@
 'use strict';
 // Runs the real background code against a pretend X on a pretend clock, so a whole day takes seconds.
 const load = require('./load');
-const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/mp4.js', 'background/combine.js', 'background/lookups.js', 'background/community.js', 'background/actions.js', 'background/store.js', 'background/index.js'];
+const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/mp4.js', 'background/combine.js', 'background/lookups.js', 'background/community.js', 'background/actions.js', 'background/portions.js', 'background/store.js', 'background/index.js'];
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
 
 // X: 50 country lookups per 15 minutes, counted from the first one.

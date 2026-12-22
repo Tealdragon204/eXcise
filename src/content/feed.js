@@ -135,6 +135,11 @@ const CSS = `
   .xopt-menu { position: fixed; box-sizing: border-box; max-height: calc(100vh - 16px); overflow: auto; z-index: 100000; display: flex; flex-direction: column; min-width: 220px; padding: 4px 0; border-radius: 12px; background: Canvas; color: CanvasText; color-scheme: light dark; box-shadow: 0 2px 16px rgba(128,128,128,.5); }
   .xopt-menu button { all: unset; padding: 10px 16px; cursor: pointer; font: 14px system-ui, sans-serif; }
   .xopt-menu button:hover, .xopt-menu button:focus-visible { background: rgba(128,128,128,.2); }
+  [data-xopt-cut] { min-height: 0 !important; height: var(--xopt-cut) !important; overflow: clip !important; }
+  .xopt-end { padding: 48px 16px 50vh; text-align: center; font: 15px system-ui, sans-serif; color: rgb(113,118,123); }
+  .xopt-end button { all: unset; margin-top: 16px; padding: 10px 20px; border: 1px solid rgb(113,118,123); border-radius: 999px; cursor: pointer; font-weight: 700; }
+  .xopt-end button:focus-visible { outline: 2px solid rgb(29,155,240); }
+  .xopt-end button:disabled { cursor: default; opacity: .6; }
   [data-xopt="hide"] { display: none !important; }
   [data-xopt="dim"] { opacity: .2 !important; }
   [data-xopt="dim"]:hover { opacity: .6 !important; }
@@ -169,6 +174,42 @@ async function drawPosts(all) {
   }
 }
 
+// ── End of the feed ───────────────────────────────────────────────
+
+// Cuts X's list short instead of hiding the posts after it: X would take hidden ones for an empty page and load more and more.
+let countdown = 0;
+async function drawEnd() {
+  const cells = () => here() === '/home' && settings.enabled && settings.stopAfter ? [...document.querySelectorAll('[aria-label="Home timeline"] [data-testid="cellInnerDiv"]')] : [];
+  const idOf = cell => { const a = cell.dataset.xopt !== 'hide' && cell.querySelector('article[data-testid="tweet"]'); return a && postId(a); };
+  let end = document.querySelector('.xopt-end');
+  const release = () => { end?.remove(); document.querySelector('[data-xopt-cut]')?.removeAttribute('data-xopt-cut'); };
+  if (!cells().length) return release();
+  const { stop, open, readyAt } = await ask({ type: 'portion', ids: cells().map(idOf).filter(Boolean) });
+  if (open) return release();
+  const cell = stop && cells().find(c => idOf(c) === stop), list = cell?.parentElement;
+  if (list) {
+    list.style.setProperty('--xopt-cut', `${cell.getBoundingClientRect().top - list.getBoundingClientRect().top}px`);
+    list.dataset.xoptCut = '';
+    if (end?.previousElementSibling !== list) {
+      end?.remove();
+      end = document.createElement('div');
+      end.className = 'xopt-end';
+      const text = document.createElement('p'), more = document.createElement('button');
+      text.textContent = 'That is all for now.';
+      more.onclick = async () => { await ask({ type: 'more' }); redraw(); };
+      end.append(text, more);
+      list.after(end);
+    }
+  }
+  if (!end) return;   // the end is further down than X has drawn yet
+  const seconds = Math.ceil((readyAt - Date.now()) / 1000), more = end.querySelector('button');
+  const says = readyAt ? `Loading ${settings.stopAfter} more in ${Math.max(0, seconds)} s` : `Load ${settings.stopAfter} more`;
+  if (more.textContent !== says) more.textContent = says;
+  more.disabled = !!readyAt;
+  clearTimeout(countdown);
+  if (readyAt) countdown = setTimeout(() => redraw(), 500);
+}
+
 async function drawProfile() {
   const name = document.querySelector('[data-testid="primaryColumn"] [data-testid="UserName"]');
   const handle = isProfile() && location.pathname.split('/')[1];
@@ -190,6 +231,7 @@ async function redraw(all = false) {
     try {
       cleanUp(settings);
       await drawPosts(everything);
+      await drawEnd();
       const name = document.querySelector('[data-testid="UserName"]');
       if (everything || lastProfile !== location.pathname || (name && !name.querySelector('.xopt-label'))) {
         lastProfile = location.pathname;

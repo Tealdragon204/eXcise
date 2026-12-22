@@ -136,6 +136,11 @@ const actions = createActions({
   onSettled: handle => mark(handle, { feed: false }),
 });
 
+const portions = createPortions({
+  now: Date.now, sleep, onOpen: () => tellTabs(),
+  size: () => store.settings.enabled ? store.settings.stopAfter : 0, wait: () => store.settings.stopWait * 1000,
+});
+
 // ── Whom to mute or block ─────────────────────────────────────────
 
 // Saved with what is known about an account: `feed`, it showed up in the feed as a stranger and has not been dealt with;
@@ -422,6 +427,8 @@ function savesFor(post) {
 }
 
 const MESSAGES = {
+  portion: m => portions.look(m.ids),
+  more: () => { portions.more(); },
   settings: () => store.settings,
   set: m => changeSettings(m.changes),
   posts(m) {

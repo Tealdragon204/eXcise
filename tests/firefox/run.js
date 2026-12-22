@@ -69,9 +69,43 @@ async function unattended() {
   } finally { await f.stop(); }
 }
 
+// The feed ends after the chosen number of posts, survives a reload, and goes on after the wait.
+async function end() {
+  const x = await pretendX({ windowMs: 900_000, perWindow: 50 }), f = await startFirefox(x.firefox);
+  const view = () => f.page(() => {
+    const list = document.querySelector('#feed'), bottom = list.getBoundingClientRect().bottom, wall = document.querySelector('.xopt-end');
+    return { seen: [...list.children].filter(c => c.getBoundingClientRect().top < bottom - 1).length, wall: wall?.innerText.replace(/\s+/g, ' ') ?? null, ends: getComputedStyle(list).overflowY === 'clip' };
+  });
+  try {
+    await f.openSettings();
+    await f.page(() => { const s = document.querySelector('#stopAfter'); s.value = '10'; s.dispatchEvent(new Event('change')); });
+    await wait(300);
+    assert.equal((await f.ask({ type: 'settings' })).stopAfter, 10);
+    await f.ask({ type: 'set', changes: { stopWait: 3 } });
+    x.posts = people(40, 1);
+    await f.open('https://x.com/home');
+    await load(f); await wait(600);
+    const first = await view();
+    assert.deepEqual([first.seen, first.ends], [10, true]);
+    assert.match(first.wall, /Load 10 more/);
+    await f.open('https://x.com/home'); x.posts = people(40, 100);
+    await load(f); await wait(600);
+    assert.equal((await view()).seen, 0, 'a reload brings nothing new');
+    await f.click('.xopt-end button'); await wait(1000);
+    const waiting = await view();
+    assert.equal(waiting.seen, 0);
+    assert.match(waiting.wall, /in \d s/);
+    await wait(3000);
+    assert.equal((await view()).seen, 10);
+    await f.ask({ type: 'set', changes: { stopAfter: 0 } });
+    await f.open('https://x.com/home'); await load(f); await wait(600);
+    assert.deepEqual(await view(), { seen: 40, wall: null, ends: false });
+  } finally { await f.stop(); }
+}
+
 (async () => {
   let failed = false;
-  await Promise.all(Object.entries({ consent, list, unattended }).map(async ([name, test]) => {
+  await Promise.all(Object.entries({ consent, list, end, unattended }).map(async ([name, test]) => {
     const start = Date.now();
     try { await test(); console.log(`ok      ${name} (${Math.round((Date.now() - start) / 1000)} s)`); }
     catch (e) { failed = true; console.log(`FAILED  ${name}: ${e.message}`); }
