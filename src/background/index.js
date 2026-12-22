@@ -73,9 +73,9 @@ const lookups = createLookups({
 
 const community = createCommunity({
   now: Date.now,
-  async get(url) {
-    // The feed waits for this, so not for long.
-    const r = await Promise.race([fetch(url, { credentials: 'omit' }), sleep(1500).then(() => { throw new Error('too slow'); })]);
+  async request(url, body) {
+    // The feed waits for lookups, so not for long.
+    const r = await Promise.race([fetch(url, { credentials: 'omit', ...(body && { method: 'POST', body, headers: { 'Content-Type': 'application/json' } }) }), sleep(body ? 10_000 : 1500).then(() => { throw new Error('too slow'); })]);
     if (!r.ok && r.status !== 200) throw new Error(`status ${r.status}`);
     return r.json();
   },
@@ -211,9 +211,11 @@ function withMarks(h, about, marks) {
   return { ...about, feed, topic, ...marks };
 }
 
+// Called with X's own answers only.
 function learnAccount(handleName, about, marks) {
-  const h = key(handleName);
-  store.saveAccount(h, withMarks(h, about, marks)).catch(fail('saving an account'));
+  const h = key(handleName), record = withMarks(h, about, marks);
+  store.saveAccount(h, record).catch(fail('saving an account'));
+  if (store.settings.community && record.feed && !following.get(about.id) && !isWhitelisted(h)) community.give(h, about);   // strangers from the feed
   consider(h);
   for (const p of posts.values()) if (p.inFeed && key(p.handle) === h) handle(p);
   tellTabs();
@@ -411,6 +413,8 @@ const ready = (async () => {
   topics = compileTopics(store.settings.topics);
   (function beat() {
     askCommunity(lookups.pending().map(w => w.handle));
+    if (store.settings.community) community.flush();
+    else community.forget();
     for (const h of store.accounts.keys()) consider(h);
     work();
     setTimeout(beat, HEARTBEAT);

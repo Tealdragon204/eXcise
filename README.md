@@ -5,7 +5,7 @@ A Firefox extension for a calmer X feed.
 - Hides posts by where the account really connects from, by country, region or broad area.
 - Hides posts on topics you choose, from everyone or only from places you blocked.
 - Keeps checking and muting on its own while Firefox is open, also with X closed, and goes on after a restart.
-- Can ask the [X-Posed](https://github.com/xaitax/x-account-location-device) community list, which knows millions of accounts. Off by default, because it learns which accounts turn up in your feed. Muting and blocking still wait for X's own answer.
+- Can ask the [X-Posed](https://github.com/xaitax/x-account-location-device) community list, which knows millions of accounts. XOpt also adds what X tells it about strangers in your feed. Off by default, because the list learns which accounts turn up there. Muting and blocking still wait for X's own answer.
 - Remembers every answer, and can save them to a file for friends to load, so nobody checks the same account twice.
 - Can hide posts X marks as sensitive.
 - Can mute or block those accounts on X, so your phone feed improves too. Off by default, with a log and Undo.

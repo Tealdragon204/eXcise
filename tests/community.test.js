@@ -72,3 +72,31 @@ test('files for friends hold only what X itself said', async () => {
   await F.feed(people(9)); await F.pass(HOUR);
   assert.deepEqual(Object.keys(await F.send({ type: 'exportAccounts' })).sort(), ['u0', 'u3', 'u6']);
 });
+
+const given = x => x.given.flatMap(e => Object.keys(e)).sort();
+test('gives back what X itself said, once, in few requests', async () => {
+  const x = pretendX({ accounts, unsure: h => h === 'u1' }), F = await startFirefox(x, { settings: { ...settings, autoAction: 'off' } });
+  await F.feed(people(40)); await F.pass(HOUR);
+  assert.deepEqual(given(x), people(40).map(p => p.handle).sort());
+  assert.ok(x.given.length <= 8, `${x.given.length} requests`);
+  const all = Object.assign({}, ...x.given.map(e => ({ ...e })));
+  assert.deepEqual([{ ...all.u0 }, { ...all.u1 }], [{ l: 'India', d: 'India App Store', a: true, id: 'idu0' }, { l: 'Canada', d: 'Web', a: false, id: 'idu1' }]);
+});
+test('does not give back what came from the list or a file, nor people the user follows, whitelisted or only visited', async () => {
+  const x = pretendX({ accounts, community: h => h === 'u1' ? 'Canada' : null }), F = await startFirefox(x, { settings });
+  await F.feed([{ id: 'a', handle: 'u1' }, { id: 'b', handle: 'u2', following: true }]);
+  await F.send({ type: 'importAccounts', accounts: { u3: { source: 'India App Store', account_based_in: 'India', at: x.t - 1 } } });
+  await F.send({ type: 'account', handle: 'u4' });
+  await F.send({ type: 'whitelist', add: ['u5'] }); await F.feed([{ id: 'c', handle: 'u5' }]);
+  await F.pass(HOUR);
+  assert.deepEqual(given(x), []);
+});
+test('gives nothing while the list is switched off, and tries again after a failure', async () => {
+  const off = pretendX({ accounts }), A = await startFirefox(off, { settings: { ...settings, community: false } });
+  await A.feed(people(9)); await A.pass(HOUR);
+  assert.deepEqual(off.given, []);
+  let broken = 500;
+  const x = pretendX({ accounts, list: () => broken }), B = await startFirefox(x, { settings: { ...settings, autoAction: 'off' } });
+  await B.feed(people(9)); await B.pass(10 * MINUTE); broken = null; await B.pass(HOUR);
+  assert.deepEqual(given(x), people(9).map(p => p.handle).sort());
+});

@@ -7,9 +7,15 @@ const MINUTE = 60_000, HOUR = 60 * MINUTE;
 // X: 50 country lookups per 15 minutes, counted from the first one.
 // community(handle): what the community list says, or null when it does not know the account. `list` can break it.
 function pretendX({ accounts, unsure = () => false, trouble = () => null, community = () => null, list = () => null }) {
-  const x = { t: Date.UTC(2027, 0, 1), used: 0, reset: 0, lookups: [], refused: 0, acted: [], checks: 0, sent: [] };
+  const x = { t: Date.UTC(2027, 0, 1), used: 0, reset: 0, lookups: [], refused: 0, acted: [], checks: 0, sent: [], given: [] };
   x.answer = (url, method, body) => {
     const say = (status, json = {}, headers = {}) => ({ status, headers: { get: h => headers[h] ?? null }, json: async () => json });
+    if (url.endsWith('/contribute')) {
+      const broken = list(x);
+      if (broken) return say(broken);
+      x.given.push(JSON.parse(body).entries);
+      return say(200, { accepted: 1 });
+    }
     if (url.includes('x-posed-cache')) {
       const names = new URL(url).searchParams.get('users').split(',');
       x.sent.push(names);
@@ -31,7 +37,7 @@ function pretendX({ accounts, unsure = () => false, trouble = () => null, commun
       x.used++;
       const h = JSON.parse(new URL(url).searchParams.get('variables')).screenName.toLowerCase();
       x.lookups.push({ h, t: x.t });
-      return say(200, { data: { user_result_by_screen_name: { result: { rest_id: 'id' + h, about_profile: { ...(unsure(h) ? { source: 'Web', account_based_in: accounts(h), location_accurate: false } : { source: accounts(h) + ' App Store' }) } } } } }, headers());
+      return say(200, { data: { user_result_by_screen_name: { result: { rest_id: 'id' + h, about_profile: { ...(unsure(h) ? { source: 'Web', account_based_in: accounts(h), location_accurate: false } : { source: accounts(h) + ' App Store', account_based_in: accounts(h) }) } } } } }, headers());
     }
     if (url.includes('friendships/lookup')) {
       x.checks++;
