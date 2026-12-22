@@ -1,0 +1,96 @@
+'use strict';
+const test = require('node:test'), assert = require('node:assert');
+const { resolveCountry, compileTopics, judge, DEFAULT_SETTINGS } = require('./load')(
+  ['shared/countries.js', 'shared/rules.js'], ['resolveCountry', 'compileTopics', 'judge', 'DEFAULT_SETTINGS']);
+
+const about = (source, account_based_in, location_accurate = true) => ({ source, account_based_in, location_accurate });
+const where = a => { const { country, region, via, sure } = resolveCountry(a); return [country, region, via, sure]; };
+
+test('app store country beats the stated location', () =>
+  assert.deepEqual(where(about('Brazil App Store', 'United States')), ['Brazil', 'Latin America', 'store', true]));
+test('app store country is trusted even when the location is unsure', () =>
+  assert.deepEqual(where(about('India Android App', 'United States', false)), ['India', 'South Asia', 'store', true]));
+test('"Web" falls back to the location', () =>
+  assert.deepEqual(where(about('Web', 'Pakistan')), ['Pakistan', 'South Asia', 'location', true]));
+test('an unsure location is reported as unsure', () =>
+  assert.deepEqual(where(about('Web', 'Pakistan', false)), ['Pakistan', 'South Asia', 'location', false]));
+test('Niger is not mistaken for Nigeria, nor Guinea for Guinea-Bissau', () => {
+  assert.equal(resolveCountry(about('Nigeria App Store')).country, 'Nigeria');
+  assert.equal(resolveCountry(about('Niger App Store')).country, 'Niger');
+  assert.equal(resolveCountry(about('Guinea-Bissau App Store')).country, 'Guinea-Bissau');
+});
+test('other spellings map to our names', () => {
+  assert.equal(resolveCountry(about('Türkiye App Store')).country, 'Turkey');
+  assert.equal(resolveCountry(about('Web', 'Czechia')).country, 'Czech Republic');
+  assert.equal(resolveCountry(about('Web', 'Viet Nam')).region, 'Southeast Asia');
+});
+test('a region name counts as that region', () =>
+  assert.deepEqual(where(about('Web', 'South Asia')), [null, 'South Asia', 'location', true]));
+test('no country listed', () => {
+  assert.deepEqual(where({}), [null, null, null, false]);
+  assert.deepEqual(where(null), [null, null, null, false]);
+});
+test('an unlisted place is still named for the label', () =>
+  assert.deepEqual(where(about('Web', 'Atlantis')), ['Atlantis', null, 'location', true]));
+
+const topics = compileTopics([
+  { name: 'Politics', scope: 'blocked', words: ['election', 'far right', '/dem(ocrat)?s/', '/broken(/'] },
+  { name: 'Crypto', scope: 'everyone', words: ['airdrop', 'c++'] },
+]);
+const hit = text => topics.filter(t => t.test(text)).map(t => t.name).join();
+test('topics match whole words, any case, any spacing', () => {
+  assert.equal(hit('The ELECTION is here'), 'Politics');
+  assert.equal(hit('reelection'), '');
+  assert.equal(hit('the far\nright did it'), 'Politics');
+  assert.equal(hit('#airdrop!'), 'Crypto');
+  assert.equal(hit('learn C++ now'), 'Crypto');
+});
+test('a broken regex is skipped and the rest still work', () => {
+  assert.equal(hit('the Dems said'), 'Politics');
+  assert.equal(hit('broken('), '');
+});
+test('an empty topic matches nothing', () =>
+  assert.equal(compileTopics([{ name: 'x', scope: 'everyone', words: ['', '  '] }])[0].test('anything'), false));
+
+const IN = about('India App Store'), US = about('United States App Store');
+const settings = over => ({ ...DEFAULT_SETTINGS, blocked: { India: 'all' }, whitelist: ['friend'], ...over });
+const post = over => ({ id: '1', handle: 'Someone', following: false, self: false, text: 'nice cat', ...over });
+const run = (p, a, s) => { const r = judge(post(p), a, settings(s), topics); return [r.verdict, r.act, r.lookup]; };
+
+test('followed, own and whitelisted accounts are always shown and never looked up', () => {
+  for (const p of [{ following: true }, { self: true }, { handle: 'Friend' }])
+    assert.deepEqual(run({ ...p, text: 'election airdrop' }, IN), ['show', false, 0]);
+});
+test('blocked country hides everything and may be acted on', () => assert.deepEqual(run({}, IN), ['hide', true, 0]));
+test('other countries are shown', () => assert.deepEqual(run({ text: 'election' }, US), ['show', false, 0]));
+test('blocked region covers its countries', () =>
+  assert.deepEqual(run({}, IN, { blocked: { 'South Asia': 'all' } }), ['hide', true, 0]));
+test('a country setting beats its region setting', () => {
+  const blocked = { 'South Asia': 'all', India: 'topics' };
+  assert.deepEqual(run({}, IN, { blocked }), ['show', false, 0]);
+  assert.deepEqual(run({ text: 'election' }, IN, { blocked }), ['hide', true, 0]);
+});
+test('a country can be allowed inside a blocked region', () =>
+  assert.deepEqual(run({}, IN, { blocked: { 'South Asia': 'all', India: 'off' } }), ['show', false, 0]));
+test('an "everyone" topic hides from anyone, and unknown accounts get a priority lookup', () => {
+  assert.deepEqual(run({ text: 'airdrop' }, US), ['hide', false, 0]);
+  assert.deepEqual(run({ text: 'airdrop' }, undefined), ['hide', false, 2]);
+});
+test('an "everyone" topic does not stop blocked countries from being acted on', () =>
+  assert.deepEqual(run({ text: 'airdrop' }, IN), ['hide', true, 0]));
+test('unknown account on a topic is dimmed and looked up first', () =>
+  assert.deepEqual(run({ text: 'election' }, undefined), ['dim', false, 1]));
+test('unknown account off topic is shown and looked up later', () =>
+  assert.deepEqual(run({}, undefined), ['show', false, 3]));
+test('unsure or missing countries are let through and never acted on', () => {
+  assert.deepEqual(run({ text: 'election' }, about('Web', 'India', false)), ['show', false, 0]);
+  assert.deepEqual(run({ text: 'election' }, {}), ['show', false, 0]);
+});
+test('nothing is dimmed when no place is blocked', () =>
+  assert.deepEqual(run({ text: 'election' }, undefined, { blocked: {} }), ['show', false, 3]));
+test('switched off means everything is shown', () =>
+  assert.deepEqual(run({ text: 'airdrop' }, IN, { enabled: false }), ['show', false, 0]));
+test('the reason names the place or topic', () => {
+  assert.equal(judge(post(), IN, settings(), topics).reason, 'India');
+  assert.equal(judge(post({ text: 'airdrop' }), US, settings(), topics).reason, 'Crypto');
+});

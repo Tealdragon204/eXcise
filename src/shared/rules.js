@@ -1,0 +1,87 @@
+'use strict';
+
+// Decides what happens to a post. No browser or page access here, so it can be tested on its own.
+
+const DEFAULT_SETTINGS = {
+  enabled:    true,
+  action:     'hide',   // hide | dim
+  label:      'both',   // both | country | region
+  blocked:    {},       // { [country or region]: 'all' | 'topics' | 'off' }; a country beats its region
+  whitelist:  [],
+  autoAction: 'off',    // off | mute | block
+  topics: [
+    { name: 'Politics', scope: 'blocked', words: [
+      'trump', 'biden', 'kamala', 'vance', 'maga', 'republican', 'republicans', 'gop', 'democrat', 'democrats',
+      'liberal', 'liberals', 'leftist', 'leftists', 'conservatives', 'right wing', 'left wing', 'far right', 'far left',
+      'congress', 'senate', 'election', 'elections', 'immigrant', 'immigrants', 'immigration', 'deport', 'deported',
+      'deportation', 'fascist', 'fascism', 'communist', 'communism', 'socialism', 'woke', 'antifa', 'white people',
+      'black people', 'the west', 'western civilization', 'islam', 'muslims', 'christians', 'jews', 'zionist', 'zionists',
+      'israel', 'palestine', 'gaza', 'abortion', 'gun control', 'racist', 'racism',
+    ] },
+    { name: 'Gender war', scope: 'blocked', words: [
+      'men are', 'all men', 'women are', 'all women', 'modern women', 'modern men', 'western women', 'western men',
+      'white women', 'white men', 'feminist', 'feminists', 'feminism', 'misogyny', 'misogynist', 'misogynistic',
+      'misandry', 'patriarchy', 'toxic masculinity', 'red pill', 'redpill', 'incel', 'incels', 'body count',
+      'high value man', 'high value men', 'high value woman', 'high value women', 'alpha male', 'simp', 'simps',
+      'gold digger', 'gold diggers', 'male loneliness', 'trad wife', 'tradwife', '50/50', 'split the bill',
+    ] },
+  ],
+  cleanup: { hideWhatsHappening: true, hideWhoToFollow: true, hidePremiumUpsell: true },
+};
+
+const REGIONS = new Set(Object.values(COUNTRY_DATA).map(d => d.region));
+const ALIASES = {
+  'Türkiye': 'Turkey', 'Czechia': 'Czech Republic', 'Viet Nam': 'Vietnam', 'Korea': 'South Korea',
+  'Republic of Korea': 'South Korea', 'Russian Federation': 'Russia', 'Ivory Coast': "Côte d'Ivoire",
+  'Cabo Verde': 'Cape Verde', 'Democratic Republic of the Congo': 'DR Congo', 'Congo': 'Republic of the Congo',
+};
+// Longest first, so "Guinea-Bissau" is tried before "Guinea".
+const PLACES = [...Object.keys(COUNTRY_DATA), ...REGIONS, ...Object.keys(ALIASES)].sort((a, b) => b.length - a.length);
+
+function toPlace(name) {
+  name = ALIASES[name] ?? name;
+  return REGIONS.has(name) ? { country: null, region: name } : { country: name, region: COUNTRY_DATA[name]?.region ?? null };
+}
+
+// The app store an account connects through is harder to fake than its location, so it wins.
+function resolveCountry(about) {
+  const store = PLACES.find(p => about?.source?.startsWith(p + ' '));
+  if (store) return { ...toPlace(store), via: 'store', sure: true };
+  const place = about?.account_based_in;
+  if (place) return { ...toPlace(place), via: 'location', sure: about.location_accurate !== false };
+  return { country: null, region: null, via: null, sure: false };
+}
+
+function compileTopics(topics) {
+  return topics.map(({ name, scope, words }) => {
+    const tests = [], plain = [];
+    for (const w of words.map(w => w.trim()).filter(Boolean)) {
+      const re = w.match(/^\/(.+)\/$/);
+      if (!re) { plain.push(w.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replace(/\s+/g, '\\s+')); continue; }
+      try { tests.push(new RegExp(re[1], 'iu')); } catch { /* a typo in one pattern must not disable the topic */ }
+    }
+    if (plain.length) tests.push(new RegExp(`(?<![\\p{L}\\p{N}])(?:${plain.join('|')})(?![\\p{L}\\p{N}])`, 'iu'));
+    return { name, scope, test: text => tests.some(t => t.test(text)) };
+  });
+}
+
+// about is undefined when the account was never looked up. lookup: 1 is most urgent, 0 is none.
+function judge(post, about, settings, topics) {
+  const show = lookup => ({ verdict: 'show', reason: null, act: false, lookup });
+  if (!settings.enabled || post.following || post.self) return show(0);
+  const handle = post.handle.toLowerCase();
+  if (settings.whitelist.some(w => w.toLowerCase() === handle)) return show(0);
+
+  const matches = topics.filter(t => t.test(post.text));
+  const anywhere = matches.find(t => t.scope === 'everyone');
+  const { country, region, sure } = resolveCountry(about);
+  const mode = sure ? settings.blocked[country] ?? settings.blocked[region] : undefined;
+  const placeHit = mode === 'all' || (mode === 'topics' && matches.length > 0);
+
+  if (anywhere) return { verdict: 'hide', reason: anywhere.name, act: placeHit, lookup: about ? 0 : 2 };
+  if (placeHit) return { verdict: 'hide', reason: country ?? region, act: true, lookup: 0 };
+  if (about) return show(0);
+  if (matches.length && Object.values(settings.blocked).some(m => m !== 'off'))
+    return { verdict: 'dim', reason: matches[0].name, act: false, lookup: 1 };
+  return show(3);
+}
