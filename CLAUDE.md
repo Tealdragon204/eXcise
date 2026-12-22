@@ -24,7 +24,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 - Country order, decided by the user: app store (`source`) first, then `account_based_in`, and let it through if X marks the location not accurate.
 - Catching up unattended is the point. No single account, error, hang or outage may stop a queue for good; `tests/catchup.test.js` runs whole days against a pretend X (`tests/simulate.js`) to prove it.
 - What people write as their location only decides who is looked up first, never who is blocked.
-- When testing on live X, only read and scroll. Leave `autoAction` off.
+- Test muting and blocking on live X only with the `firefox-mcp` test profile, which the user cleared for anything. On any other account, only read and scroll and leave `autoAction` off.
 
 ## Facts about X (checked live 2026-12-22)
 
@@ -32,7 +32,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 - `source` looks like "Turkey App Store", "Pakistan Android App" or "Web". X may name only an area: "Africa", "Europe", "West Asia".
 - The About answer's `result.rest_id` equals the user id in posts. It is saved with the answer, because handles change hands.
 - The lookup ID in the URL changes now and then. The extension learns the new one from any "About this account" page, and opens `x.com/X/about` in an unfocused tab for that when lookups break.
-- `1.1/friendships/lookup.json?screen_name=` allows 500 per 15 minutes and returns `connections`, such as `["none"]`. Not seen live: `following`, `muting`, `blocking` (from X's old API docs).
+- `1.1/friendships/lookup.json?screen_name=` allows 500 per 15 minutes and returns `connections`: `["none"]`, `["following"]`, `["muting"]` or `["blocking"]`, all seen live. An account that is gone gives an empty list.
 - A home batch with no posts left makes X show "Welcome to X!" and stop loading, so `filterFeed` always leaves one for the page script to hide.
 - X's MP4s are not fragmented, reorder their frames and use edit lists. Firefox encodes H.264 but not AAC, so sound is copied, never re-encoded.
 - Requests first fail with "ServiceWorker fallback redirection" and are then sent again. That is normal.
