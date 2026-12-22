@@ -4,7 +4,7 @@ const load = require('./load');
 const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/mp4.js', 'background/combine.js', 'background/lookups.js', 'background/community.js', 'background/actions.js', 'background/store.js', 'background/index.js'];
 
 // A fake Firefox. X answers lookups from `abouts`; everything sent to X is recorded in `calls`.
-async function start({ combine = null, cancels = false, webCodecs = false, settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
+async function start({ combine = null, refuses = () => null, cancels = false, webCodecs = false, settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
   const storage = { ...stored, ...(settings && { settings }) }, calls = [], hooks = {}, told = [], errors = [], badges = [];
   const event = name => ({ addListener: f => { hooks[name] = f; } });
   const browser = {
@@ -14,7 +14,7 @@ async function start({ combine = null, cancels = false, webCodecs = false, setti
     permissions: { onRemoved: event('permissionGone') },
     runtime: { getURL: () => 'moz-extension://me/', onMessage: event('message'), openOptionsPage() {} },
     browserAction: { onClicked: event('click'), setBadgeText: ({ text }) => badges.push(text) },
-    downloads: { download: async o => { calls.push({ download: { ...o } }); if (cancels) throw new Error('Download canceled by the user'); return 1; } },
+    downloads: { download: async o => { calls.push({ download: { ...o } }); if (cancels) throw new Error('Download canceled by the user'); return calls.length; }, search: async ({ id }) => { const error = refuses(calls[id - 1].download.url); return [{ id, state: error ? 'interrupted' : 'complete', error }]; }, erase: async ({ id }) => { calls[id - 1].erased = true; }, onChanged: { addListener() {}, removeListener() {} } },
     webRequest: { onBeforeRequest: { addListener: (f, filter) => { hooks[filter.urls[0].includes('friendships') ? 'follow' : 'request'] = f; } }, onBeforeSendHeaders: event('headers'), filterResponseData: () => browser.filter = { written: [], write(b) { this.written.push(b); }, close() { this.closed = true; }, disconnect() {} } },
   };
   const fetch = async (url, opts = {}) => {
@@ -35,7 +35,8 @@ async function start({ combine = null, cancels = false, webCodecs = false, setti
     structuredClone,
     ...(webCodecs && { VideoEncoder: class { static isConfigSupported = async () => ({ supported: webCodecs !== 'no H.264' }); }, VideoDecoder: class {} }) });
   await tick();
-  const send = m => hooks.message(m);
+  // Like the page: a save names the choice as the menu showed it.
+  const send = async m => hooks.message(m.type === 'save' && !m.text ? { ...m, text: (await hooks.message({ type: 'saves', id: m.id }))[m.n] } : m);
   const respond = async (op, body) => {
     hooks.request({ requestId: '1', url: `https://x.com/i/api/graphql/ID9/${op}?variables=%7B%22screenName%22%3A%22Opened%22%7D`, originUrl: 'https://x.com/home' });
     const f = browser.filter;
@@ -130,7 +131,7 @@ test('accounts on screen are looked up before ones further down the feed', async
 });
 
 const posted = b => b.calls.filter(c => c.method === 'POST').map(c => c.url.match(/1\.1\/(.+)\.json/)[1] + ' ' + c.body.get('screen_name'));
-const queued = (...hs) => ({ queue: hs.map(handle => ({ handle, country: 'India', topic: false, tries: 0 })), log: [] });
+const queued = (...hs) => ({ queue: hs.map(handle => ({ handle, country: 'India', tries: 0 })), log: [] });
 const blocking = { ...blockIndia, autoAction: 'block' };
 
 test('someone followed after their post loaded is not blocked, and their post stays', async () => {
@@ -167,7 +168,7 @@ test('switching from block to mute applies to accounts already queued', async ()
   assert.deepEqual(posted(b), ['mutes/users/create bad']);
 });
 test('switching a place to topics only spares queued accounts that matched no topic', async () => {
-  const b = await start({ settings: { ...blocking, blocked: { India: 'topics' } }, stored: { 'a:calm': IN, 'a:loud': IN, actions: { queue: [{ handle: 'calm', topic: false, tries: 0 }, { handle: 'loud', topic: true, tries: 0 }], log: [] } } });
+  const b = await start({ settings: { ...blocking, blocked: { India: 'topics' } }, stored: { 'a:calm': IN, 'a:loud': { ...IN, topic: true }, actions: queued('calm', 'loud') } });
   await tick(60);
   assert.deepEqual(posted(b), ['blocks/create loud']);
 });
@@ -210,6 +211,17 @@ test('saves the chosen file of a post under a readable name', async () => {
   assert.deepEqual([...await b.send({ type: 'saves', id: '1' })], ['Save video, 720p, up to 0 MB', 'Save video, 270p, up to 0 MB', 'Save post as picture'].map(t => t.replace(', up to 0 MB', '')));
   await b.send({ type: 'save', id: '1', n: 1 });
   assert.deepEqual(b.calls.filter(c => c.download).map(c => c.download), [{ url: 'https://cdn.example/480x270/low.mp4', filename: 'Ann-1.mp4', conflictAction: 'uniquify' }]);
+});
+
+test('a video the server refuses is tried in its other sizes, and if none comes the user hears about it', async () => {
+  const video = { type: 'video', video_info: { variants: [1, 2, 3].map(n => ({ content_type: 'video/mp4', bitrate: n, url: `https://cdn.example/${n}.mp4` })) } };
+  const run = async refuses => { const b = await start({ refuses }); await b.respond('HomeTimeline', home(withMedia('1', [video]))); const error = await b.send({ type: 'save', id: '1', n: 1 }).then(() => null, e => e.message); return [b.calls.filter(c => c.download).map(c => c.download.url.at(-5) + (c.erased ? ' erased' : '')).join(), error]; };
+  assert.deepEqual(await run(url => url.includes('2.mp4') ? 'SERVER_FORBIDDEN' : null), ['2 erased,3', null]);
+  const [tried, error] = await run(() => 'SERVER_FORBIDDEN');
+  assert.equal(tried, '2 erased,3 erased,1');
+  assert.match(error, /SERVER_FORBIDDEN/);
+  assert.deepEqual(await run(() => 'USER_CANCELED'), ['2', null]);
+  assert.match((await run(() => 'FILE_NO_SPACE')).join(), /^2,.*FILE_NO_SPACE/);
 });
 
 test('"Who to follow" inside the feed goes when it is switched off, and stays otherwise', async () => {
@@ -273,7 +285,7 @@ test('a handle that now belongs to someone else is neither judged by the old ans
   const b = await start({ settings: blocking, stored: { 'a:bad': { ...IN, id: 'uOld' } } });
   await b.respond('HomeTimeline', home(entry('1', 'bad', 'x')));
   assert.equal((await b.send({ type: 'posts', ids: ['1'] }))[0].known, false);
-  const c = await start({ settings: blocking, stored: { 'a:bad': { ...IN, id: 'uOld' }, actions: { queue: [{ handle: 'bad', topic: false, tries: 0 }], log: [] } } });
+  const c = await start({ settings: blocking, stored: { 'a:bad': { ...IN, id: 'uOld' }, actions: { queue: [{ handle: 'bad', tries: 0 }], log: [] } } });
   await tick(60);
   assert.deepEqual(posted(c), []);
 });
@@ -352,7 +364,7 @@ test('videos are made one after the other, and the one being made can be stopped
   await tick();
   assert.equal(jobs.length, 1);
   jobs[0].onProgress(.42);
-  assert.equal(await last('2'), 'Stop making the video, 42% done');
+  assert.equal(await last('2'), 'Stop making Ann-1-post.mp4, 42% done');
   assert.equal(jobs[0].stopped(), false);
   await b.send({ type: 'save', id: '2', n: [...await b.send({ type: 'saves', id: '2' })].length - 1 });
   assert.equal(jobs[0].stopped(), true);
@@ -374,4 +386,45 @@ test('a video that cannot be made does not hold up the next one', async () => {
   await assert.rejects(b.send({ type: 'save', id: '1', n: 0 }), /broken file/);
   await b.send({ type: 'save', id: '1', n: 0 });
   assert.equal(b.calls.filter(c => c.download).length, 1);
+});
+
+test('someone followed while X is being asked about them is not muted', async () => {
+  let b;
+  b = await start({ settings: blocking, stored: { 'a:bad': IN }, reply: url => {
+    if (!url.includes('friendships/lookup')) return;
+    b.hooks.follow({ requestId: '9', method: 'POST', url: 'https://x.com/i/api/1.1/friendships/create.json', originUrl: 'https://x.com/home', requestBody: { formData: { screen_name: ['bad'], user_id: ['ubad'] } } });
+    return [{ id_str: 'ubad', connections: ['none'] }];
+  } });
+  await b.respond('HomeTimeline', home(entry('1', 'bad', 'x')));
+  await tick(60);
+  assert.ok(b.calls.some(c => c.url?.includes('friendships/lookup')));
+  assert.deepEqual(posted(b), []);
+});
+test('taking a word out of a topic spares the accounts it had caught', async () => {
+  const topics = words => [{ name: 'T', scope: 'blocked', words }], at = Date.now();
+  const stored = { 'a:one': { ...IN, at, feed: true, topic: true }, waiting: [{ handle: 'two', priority: 3, seen: 1, marks: { feed: true, topic: true } }] };
+  const run = async words => { const b = await start({ settings: { ...blocking, autoAction: 'off', blocked: { India: 'topics' }, topics: topics(['the', 'war']) }, stored, abouts: { two: IN } }); await b.send({ type: 'set', changes: { topics: topics(words) } }); await b.send({ type: 'set', changes: { autoAction: 'mute' } }); await tick(80); return posted(b); };
+  assert.deepEqual(await run(['war']), []);
+  assert.equal((await run(['the', 'war', 'more'])).length, 1);
+});
+test('the save menu does what it said, though more was loaded or another video started since', async () => {
+  const jobs = [], combine = (card, file, dark, progress, stopped) => new Promise(done => jobs.push({ stopped, done: () => done(new Blob([])) }));
+  const b = await start({ webCodecs: true, combine });
+  await b.respond('HomeTimeline', home(withMedia('1', [videoOf(4000)]), withMedia('2', [videoOf(4000)])));
+  const first = b.send({ type: 'save', id: '1', n: 0 }), second = b.send({ type: 'save', id: '2', n: 0 });
+  await tick();
+  const menu = await b.send({ type: 'saves', id: '1' }), n = menu.length - 1;
+  assert.match(menu[n], /^Stop/);
+  await b.respond('TweetDetail', home(withMedia('3', [], { in_reply_to_status_id_str: '1' })));   // now there is a thread
+  jobs[0].done(); await first; await tick();
+  await b.send({ type: 'save', id: '1', n, text: menu[n] });
+  assert.equal(jobs[1].stopped(), false);
+  assert.equal(b.calls.filter(c => c.download).length, 1);
+  jobs[1].done(); await second;
+});
+test('a list answer without an app store does not keep X from being asked', async () => {
+  const b = await start({ settings: { ...blockIndia, community: true }, reply: url => url.includes('x-posed') && { results: { new: { l: 'United States', d: '', a: true, t: Date.now() / 1000 - 9, id: 'uNew' } } } });
+  await b.respond('HomeTimeline', home(entry('1', 'New', 'x')));
+  await tick(60);
+  assert.ok(b.calls.some(c => c.url?.includes('AboutAccountQuery')));
 });

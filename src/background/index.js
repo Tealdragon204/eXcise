@@ -82,10 +82,10 @@ const community = createCommunity({
     };
     return Promise.race([answer(), sleep(body ? 10_000 : 1500).then(() => { throw new Error('too slow'); })]);
   },
-  // Only for accounts X has not answered for, and only with a place: otherwise X is asked as usual.
+  // Only for accounts X has not answered for, and only with a place and an app store: otherwise X is asked as usual.
   learn: answers => learnMany(answers.map(([h, a]) => [h, tidy(a)]).filter(([h, a]) => {
     const { country, region } = resolveCountry(a), old = store.accounts.get(h);
-    return a && (country || region) && (!old || old.shared);
+    return a?.source && (country || region) && (!old || old.shared);
   }).map(([h, a]) => [h, { ...a, shared: true }])),
 });
 const communityOn = () => store.settings.enabled && store.settings.community;
@@ -117,7 +117,8 @@ const actions = createActions({
   send: (handle, action) => callX(`https://x.com/i/api/1.1/${ACTION_PATHS[action]}.json`, {
     method: 'POST', body: new URLSearchParams({ screen_name: handle }),
   }),
-  decide: e => store.accounts.get(e.handle)?.shared ? null : actionFor(e),   // only on X's own word
+  // Only on X's own word. The account knows best whether it matched a topic: the user may have changed those since.
+  decide({ handle }) { const a = store.accounts.get(handle); return a?.shared ? null : actionFor({ handle, topic: a?.topic }); },
   // Only X knows for sure whom the user follows: they may have followed someone a second ago, or on their phone.
   async check(handle) {
     const r = await callX(`https://x.com/i/api/1.1/friendships/lookup.json?${new URLSearchParams({ screen_name: handle })}`);
@@ -128,9 +129,10 @@ const actions = createActions({
     if (is.includes('following')) { following.set(user.id_str, true); tellTabs(); }
     // Already muted or blocked by the user themselves: not ours to log, or to undo later.
     if (!aboutFor(handle, user.id_str)) return { status: 200, skip: true };
-    return { status: 200, skip: ['following', 'following_requested', 'blocking'].some(c => is.includes(c)) || (is.includes('muting') && store.settings.autoAction === 'mute') };
+    return { status: 200, already: is.includes('blocking') ? 'block' : is.includes('muting') ? 'mute' : undefined, skip: ['following', 'following_requested', 'blocking'].some(c => is.includes(c)) || (is.includes('muting') && store.settings.autoAction === 'mute') };
   },
   onChange: () => store.saveSoon('actions', () => actions.state()),
+  persist: () => browser.storage.local.set({ actions: actions.state() }),
   onSettled: handle => mark(handle, { feed: false }),
 });
 
@@ -152,7 +154,7 @@ function consider(h, seen = false) {
     return;
   }
   const { country, region } = resolveCountry(a);
-  actions.add(h, country ?? region, a.topic);
+  actions.add(h, country ?? region);
 }
 
 // ── Judging ───────────────────────────────────────────────────────
@@ -173,6 +175,7 @@ function befriend(h) {
   lookups.forgetMarks(h);
   mark(h, { feed: false });
   community.drop(h);
+  actions.forget(h);
 }
 
 // For posts in a filtered feed: queue what the verdict asks for and note it in the activity list.
@@ -340,9 +343,20 @@ function describe(handleName, userId) {
   };
 }
 
+// The user took words out of a topic, maybe because they caught the wrong people. Posts still remembered are judged again.
+function forgetTopics() {
+  const marked = [...store.accounts].filter(([, a]) => a.topic).map(([h, a]) => [h, { ...a, topic: false }]);
+  if (marked.length) store.saveAccounts(marked).catch(fail('saving accounts'));
+  lookups.forgetTopics();
+  for (const p of posts.values()) if (p.inFeed) handle(p);
+}
+
 async function changeSettings(changes) {
+  const words = () => store.settings.topics.flatMap(t => t.words), before = words();
   await store.saveSettings(changes);
   topics = compileTopics(store.settings.topics);
+  const now = new Set(words());
+  if (before.some(w => !now.has(w))) forgetTopics();
   tellTabs();
   askAboutWaiting();
   for (const h of store.accounts.keys()) consider(h);   // people already known may be from a place blocked just now
@@ -351,10 +365,10 @@ async function changeSettings(changes) {
 }
 
 // Makes one video at a time: each keeps the processor busy. Shows how far along it is on the toolbar button.
-let making = null, lastVideo = Promise.resolve();   // making: { percent, stopped }
-function makeVideo(...args) {
+let making = null, lastVideo = Promise.resolve();   // making: { filename, percent, stopped }
+function makeVideo(filename, ...args) {
   const job = lastVideo.then(async () => {
-    making = { percent: 0, stopped: false };
+    making = { filename, percent: 0, stopped: false };
     const mine = making;
     const progress = part => {
       const percent = Math.floor(part * 100);
@@ -367,6 +381,32 @@ function makeVideo(...args) {
   return job;
 }
 
+// Firefox calls a download started even if the server then refuses it, so this waits for the end. Returns the error, if any.
+async function download(url, filename) {
+  const id = await browser.downloads.download({ url, filename, conflictAction: 'uniquify' });
+  const error = await new Promise(resolve => {
+    const check = async change => {
+      if (change && change.id !== id) return;
+      const [d] = await browser.downloads.search({ id });
+      if (d?.state === 'in_progress') return;
+      browser.downloads.onChanged.removeListener(check);
+      resolve(d?.error ?? null);
+    };
+    browser.downloads.onChanged.addListener(check);
+    check();
+  });
+  return { id, error };
+}
+// Tries the addresses in turn. Failed tries leave Firefox's list, except the last.
+async function downloadFirst(urls, filename) {
+  for (const [i, url] of urls.entries()) {
+    const { id, error } = await download(url, filename);
+    if (!error || error === 'USER_CANCELED') return;
+    if (i === urls.length - 1 || error.startsWith('FILE_')) throw new Error(`${error.startsWith('FILE_') ? 'Firefox could not write the file' : 'the server did not send it'} (${error})`);
+    await browser.downloads.erase({ id });
+  }
+}
+
 function savesFor(post) {
   if (!post) throw new Error('reload this page and try again');
   const thread = post.card ? threadOf(post, posts) : [], name = `${post.handle}-${post.id}`;
@@ -377,7 +417,7 @@ function savesFor(post) {
     ...saveChoices(post),
     ...(post.card ? [picture('Save post as picture', [post.card], name)] : []),
     ...(thread.length > 1 ? [picture(`Save thread as picture, ${thread.length} posts`, thread, `${name}-thread`)] : []),
-    ...(making ? [{ text: `Stop making the video, ${making.percent}% done`, stop: true }] : []),   // last, so that the others keep their numbers
+    ...(making ? [{ text: `Stop making ${making.filename}, ${making.percent}% done`, stop: true }] : []),
   ];
 }
 
@@ -394,17 +434,20 @@ const MESSAGES = {
   },
   saves: m => savesFor(posts.get(m.id)).map(s => s.text),
   async save(m) {
-    const s = savesFor(posts.get(m.id))[m.n];
-    if (!s) return;   // "Stop", but it was finished by then
+    // By name: since the menu opened, more of the thread may have loaded, or another video started.
+    const name = text => text.replace(/, \d+(% done| posts)$/, ''), stop = m.text.startsWith('Stop');
+    const all = savesFor(posts.get(m.id)), same = s => s && name(s.text) === name(m.text);
+    const s = same(all[m.n]) ? all[m.n] : all.find(same);   // the place tells apart sizes X says nothing about
+    if (!s && stop) return;   // it was finished by then
+    if (!s) throw new Error('reload this page and try again');
     if (s.stop) { making.stopped = true; return; }
-    let made = null, urls = [];
+    let made = null, files = [];   // for each file the addresses to try
     try {
-      made = s.cards ? await drawCards(s.cards, m.dark) : s.file ? [await makeVideo(s.card, s.file, m.dark)] : null;
-      urls = made?.map(b => URL.createObjectURL(b)) ?? [s.url];
-      for (const [i, url] of urls.entries())
-        await browser.downloads.download({ url, filename: urls.length > 1 ? s.filename.replace(/(?=\.\w+$)/, `-${i + 1}`) : s.filename, conflictAction: 'uniquify' });
+      made = s.cards ? await drawCards(s.cards, m.dark) : s.file ? [await makeVideo(s.filename, s.card, s.file, m.dark)] : null;
+      files = made?.map(b => [URL.createObjectURL(b)]) ?? [s.urls];
+      for (const [i, urls] of files.entries()) await downloadFirst(urls, files.length > 1 ? s.filename.replace(/(?=\.\w+$)/, `-${i + 1}`) : s.filename);
     } catch (e) { if (!/cancel/i.test(e.message)) throw e; }   // stopped by the user, or they closed Firefox's "Save as" window
-    finally { if (made) setTimeout(() => urls.forEach(u => URL.revokeObjectURL(u)), 60_000); }
+    finally { if (made) files.forEach(([u]) => URL.revokeObjectURL(u)); }
   },
   account: m => {
     if (!store.accounts.has(key(m.handle))) { lookups.add(m.handle, 0); work(); }   // the user is looking at it

@@ -188,3 +188,10 @@ test('ragebait hides the post but gives no reason to mute', () => {
   const j = judge({ id: '1', handle: 'x', userId: '1', following: false, text: 'White people, are you offended???', replies: 400, likes: 100 }, about('Canada App Store'), DEFAULT_SETTINGS, []);
   assert.deepEqual([j.verdict, j.reason, j.topic, j.lookup], ['hide', 'Ragebait', false, 0]);
 });
+
+test('hidden posts do not send their authors to the back of the lookups', () => {
+  const settings = { ...DEFAULT_SETTINGS, enabled: true, blocked: { India: 'all' }, hideSensitive: true };
+  const lookup = more => judge({ handle: 'a', text: 'x', following: false, location: 'Mumbai, India', replies: 0, likes: 0, ...more }, undefined, settings, []).lookup;
+  assert.equal(lookup({}), 2);
+  assert.equal(lookup({ sensitive: true }), 2);
+});

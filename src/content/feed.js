@@ -13,6 +13,8 @@ let page = null;
 const here = () => page && /^\/(compose|i\/flow)\/|\/(photo|video)\/\d+/.test(location.pathname) ? page : page = location.pathname;
 const hidesHere = () => /^\/(home|search|hashtag\/[^/]+|\w+\/status\/\d+)(\/|$)/.test(here());
 const openedPost = () => location.pathname.match(/\/status\/(\d+)/)?.[1];
+// In a conversation: the opened post and those above it, which it answers. ids: the posts on the page, from the top.
+const spared = (id, ids) => ids.indexOf(id) <= ids.indexOf(openedPost());
 const postId = article => article.querySelector('a[href*="/status/"] time')?.closest('a').getAttribute('href').match(/\/status\/(\d+)/)?.[1];
 
 // ── Labels ────────────────────────────────────────────────────────
@@ -110,14 +112,14 @@ function drawSave(article, p) {
   }
   const dark = !/rgb\(255, 255, 255\)/.test(getComputedStyle(document.body).backgroundColor);
   const sorry = e => alert(`XOpt could not save this: ${e.message}`);
-  const save = n => ask({ type: 'save', id: p.id, n, dark }).catch(sorry);
+  const save = (text, n) => ask({ type: 'save', id: p.id, n, text, dark }).catch(sorry);
   b.onclick = async e => {
     e.preventDefault();
     e.stopPropagation();
     const saves = await ask({ type: 'saves', id: p.id }).catch(sorry);
     if (!saves) return;
-    if (saves.length === 1) save(0);
-    else showMenu(b, saves.map((text, n) => [text, () => save(n)]));
+    if (saves.length === 1) save(saves[0], 0);
+    else showMenu(b, saves.map((text, n) => [text, () => save(text, n)]));
   };
 }
 
@@ -147,9 +149,10 @@ function mark(article, verdict) {
 const drawn = new WeakMap();   // article -> post id last drawn; X reuses articles for other posts
 
 async function drawPosts(all) {
-  const todo = new Map();
+  const todo = new Map(), ids = [];
   for (const article of document.querySelectorAll('article[data-testid="tweet"]')) {
     const id = postId(article);
+    ids.push(id);
     if (id && (all || drawn.get(article) !== id || !article.querySelector('.xopt-label'))) todo.set(article, id);
   }
   if (!todo.size) return;
@@ -160,7 +163,7 @@ async function drawPosts(all) {
     const p = info.get(id);
     const name = article.querySelector('[data-testid="User-Name"]');
     if (!p || !settings.enabled) { mark(article, 'show'); article.querySelector('.xopt-label')?.remove(); drawSave(article, null); continue; }
-    mark(article, !hidesHere() || id === openedPost() || !p.inFeed ? 'show' : p.verdict);
+    mark(article, !hidesHere() || spared(id, ids) || !p.inFeed ? 'show' : p.verdict);
     if (name) drawLabel(name, p);
     drawSave(article, p);
   }

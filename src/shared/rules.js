@@ -153,11 +153,11 @@ function judge(post, about, settings, topics) {
   const { country, region, sure } = resolveCountry(about);
   const mode = blockMode({ country, region, sure }, settings);
 
+  const lookup = about ? 0 : topic && Object.values(settings.blocked).some(m => m !== 'off') ? 1 : claimsBlocked(post.location, settings) ? 2 : 3;
+
   if (anywhere) return say('hide', anywhere.name, about ? 0 : 2);
   if (mode === 'all' || (mode === 'topics' && topic)) return say('hide', country ?? region, 0);
-  if (settings.hideRagebait && isRagebait(post, topic)) return say('hide', 'Ragebait', about ? 0 : 3);
-  if (post.sensitive && settings.hideSensitive) return say('hide', 'Sensitive', about ? 0 : 3);
-  if (about) return say('show', null, 0);
-  if (topic && Object.values(settings.blocked).some(m => m !== 'off')) return say('dim', matches[0].name, 1);
-  return say('show', null, claimsBlocked(post.location, settings) ? 2 : 3);
+  if (settings.hideRagebait && isRagebait(post, topic)) return say('hide', 'Ragebait', lookup);
+  if (post.sensitive && settings.hideSensitive) return say('hide', 'Sensitive', lookup);
+  return lookup === 1 ? say('dim', matches[0].name, 1) : say('show', null, lookup);
 }

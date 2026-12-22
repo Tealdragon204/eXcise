@@ -29,3 +29,12 @@ test('hiding For You leaves the toolbar of the post box alone: X marks that as a
   const { cleanupCss } = load(['content/cleanup.js'], ['cleanupCss']);
   assert.match(cleanupCss({ hideForYouTab: true }), /:first-child:has\(\[role="tab"\]\) \{ display: none/);
 });
+
+test('in a conversation, what the opened post answers stays', () => {
+  const location = { pathname: '/Ann/status/3' };
+  const { spared } = load(['content/feed.js'], ['spared'], { browser: { runtime: { sendMessage: () => new Promise(() => {}) } }, addEventListener() {}, location });
+  assert.deepEqual(['1', '3', '4'].map(id => spared(id, ['1', '3', '4'])), [true, true, false]);
+  assert.equal(spared('4', ['4']), false);   // scrolled down
+  location.pathname = '/home';
+  assert.equal(spared('1', ['1', '3']), false);
+});

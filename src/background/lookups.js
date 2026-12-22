@@ -86,7 +86,8 @@ function createLookups({ fetchAbout, save, now, sleep, onChange, on = () => true
     },
     // For adding one again and again, which should not count as seeing it often.
     hasRoomFor: h => !waiting.has(h) && waiting.size < WAITING_MAX && !(now() - gaveUp.get(h) < GIVE_UP),
-    forgetMarks(h) { if (waiting.has(h)) waiting.get(h).marks = undefined; },
+    forgetMarks(h) { if (waiting.get(h)?.marks) { waiting.get(h).marks = undefined; onChange(); } },
+    forgetTopics() { for (const w of waiting.values()) delete w.marks?.topic; },
     // Returns the marks of the account.
     drop(handle) {
       const h = handle.toLowerCase(), marks = waiting.get(h)?.marks;

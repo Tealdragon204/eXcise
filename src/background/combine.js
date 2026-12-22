@@ -12,7 +12,7 @@ if (typeof VideoEncoder === 'function' && typeof VideoDecoder === 'function')
 const canCombine = file => hasEncoder && file.ms <= COMBINE_MAX;
 // For a square card. Most are flatter, and encoders use less than they may.
 const combinedMegabytes = file => Math.ceil((OUT_WIDTH * OUT_WIDTH * VIDEO_BITS + SOUND_BITRATE) * file.ms / 8e9);
-const shorten = text => text.length <= 500 ? text : text.slice(0, 500).replace(/\s+\S*$/, '') + '…';   // or the video would be tiny
+const shorten = text => { const parts = textParts(text, 9); return parts.length > 1 ? parts[0].trimEnd() + '…' : text; };   // or the video would be tiny
 
 // The best version that is not much larger than the hole it goes in. Versions come best first.
 function versionFor(file) {
@@ -27,10 +27,33 @@ function cardWithHole(card, file) {
   return { ...card, quote: card.quote && { ...card.quote, text: shorten(card.quote.text ?? '') }, images: [{ ...card.images[file.media], hole: true }] };
 }
 
+// Videos are made one at a time, so one that stops coming in must not hold up the others.
+async function loadVideo(url, stopped, patience = 30_000) {
+  const giveUp = new AbortController(), chunks = [];
+  let last = Date.now();
+  const watch = setInterval(() => {
+    if (stopped()) giveUp.abort(new Error('canceled'));
+    else if (Date.now() - last > patience) giveUp.abort(new Error('the video stopped loading'));
+  }, 100);
+  try {
+    const r = await fetch(url, { credentials: 'omit', signal: giveUp.signal });
+    if (!r.ok) throw new Error(`the video did not load (${r.status})`);
+    for await (const chunk of r.body) { chunks.push(chunk); last = Date.now(); }
+    return new Uint8Array(await new Blob(chunks).arrayBuffer());
+  } finally { clearInterval(watch); }
+}
+// The other versions are for when the server refuses the best one, or it cannot be read.
+async function readVideo(file, stopped) {
+  let error;
+  for (const { url } of new Set([versionFor(file), ...file.versions])) {
+    try { return readMp4(await loadVideo(url, stopped)); } catch (e) { error = e; }
+    if (stopped()) break;
+  }
+  throw error;
+}
+
 async function combineVideo(card, file, dark, onProgress, stopped = () => false) {
-  const r = await fetch(versionFor(file).url, { credentials: 'omit' });
-  if (!r.ok) throw new Error(`the video did not load (${r.status})`);
-  const { video, audio } = readMp4(new Uint8Array(await r.arrayBuffer()));
+  const { video, audio } = await readVideo(file, stopped);
 
   const { canvas, hole } = await paint(await buildPosts([cardWithHole(card, file)]), dark, height => Math.min(OUT_WIDTH / CARD_WIDTH, OUT_HEIGHT_MAX / height));
   const { width, height } = canvas, ctx = canvas.getContext('2d');
@@ -74,8 +97,10 @@ async function combineVideo(card, file, dark, onProgress, stopped = () => false)
 
   try {
     for (const s of video.samples) {
-      while (!broken && decoder.decodeQueueSize + encoder.encodeQueueSize > 16) await sleep(5);
-      if (stopped()) fail(new Error('canceled'));
+      do {
+        if (stopped()) fail(new Error('canceled'));
+        else if (decoder.decodeQueueSize + encoder.encodeQueueSize > 16) await sleep(5);
+      } while (!broken && decoder.decodeQueueSize + encoder.encodeQueueSize > 16);
       if (broken) break;
       decoder.decode(new EncodedVideoChunk({ type: s.key ? 'key' : 'delta', timestamp: s.time, duration: s.duration, data: s.data }));
     }

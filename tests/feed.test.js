@@ -1,6 +1,6 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert');
-const { readPosts, filterFeed, saveChoices } = require('./load')(['background/feed.js'], ['readPosts', 'filterFeed', 'saveChoices']);
+const { readPosts, filterFeed, saveChoices, toPost } = require('./load')(['background/feed.js'], ['readPosts', 'filterFeed', 'saveChoices', 'toPost']);
 
 // Shapes copied from live X on 2026-12-22.
 const user = (handle, following = false) => ({ result: { __typename: 'User', rest_id: 'u-' + handle, core: { screen_name: handle }, relationship_perspectives: { following } } });
@@ -85,11 +85,11 @@ const choices = t => saveChoices(readPosts(home(entry(t)))[0]).map(c => ({ ...c 
 
 test('lists every quality of a video, best first, with its largest possible size', () =>
   assert.deepEqual(choices(withMedia('7', 'Ann', [video(mp4('480x270', 256_000), mp4('720x1280', 2_176_000))])), [
-    { text: 'Save video, 720p, up to 8.2 MB', url: 'https://cdn.example/vid/avc1/720x1280/x.mp4?tag=29', filename: 'Ann-7.mp4' },
-    { text: 'Save video, 270p, up to 1 MB', url: 'https://cdn.example/vid/avc1/480x270/x.mp4?tag=29', filename: 'Ann-7.mp4' },
+    { text: 'Save video, 720p, up to 8.2 MB', urls: ['https://cdn.example/vid/avc1/720x1280/x.mp4?tag=29', 'https://cdn.example/vid/avc1/480x270/x.mp4?tag=29'], filename: 'Ann-7.mp4' },
+    { text: 'Save video, 270p, up to 1 MB', urls: ['https://cdn.example/vid/avc1/480x270/x.mp4?tag=29', 'https://cdn.example/vid/avc1/720x1280/x.mp4?tag=29'], filename: 'Ann-7.mp4' },
   ]));
 test('a GIF has one choice and no made-up size', () =>
-  assert.deepEqual(choices(withMedia('8', 'Ann', [{ type: 'photo' }, gif])), [{ text: 'Save GIF', url: 'https://cdn.example/tweet_video/G.mp4', filename: 'Ann-8.mp4' }]));
+  assert.deepEqual(choices(withMedia('8', 'Ann', [{ type: 'photo' }, gif])), [{ text: 'Save GIF', urls: ['https://cdn.example/tweet_video/G.mp4'], filename: 'Ann-8.mp4' }]));
 test('several videos in one post, and one in a quoted post, are told apart', () => {
   const quoted = withMedia('5', 'Bob', [gif]);
   assert.deepEqual(choices(withMedia('9', 'Ann', [gif, gif], { quoted_status_result: { result: quoted } })).map(c => [c.text, c.filename]),
@@ -99,4 +99,13 @@ test('anything that is not an https MP4 link is left out', () => {
   assert.deepEqual(choices(withMedia('1', 'A', [video()])), []);
   assert.deepEqual(choices(withMedia('1', 'A', [video({ content_type: 'video/mp4', bitrate: 1, url: 'http://cdn.example/x.mp4' })])), []);
   assert.deepEqual(choices(withMedia('1', 'A', [{ type: 'video' }])), []);
+});
+test('finds videos that X keeps in a card instead of the post, as in ads', () => {
+  const m = { type: 'video', media_url_https: 'https://pbs.twimg.com/a.jpg', video_info: { duration_millis: 5, variants: [{ content_type: 'video/mp4', bitrate: 1, url: 'https://cdn.example/a.mp4' }] } };
+  const t = { rest_id: '1', core: { user_results: { result: { core: { screen_name: 'Ann' } } } }, legacy: { full_text: 'x' }, card: { legacy: { name: 'unified_card', binding_values: [{ key: 'unified_card', value: { string_value: JSON.stringify({ media_entities: { 'm1': m } }) } }] } } };
+  const p = toPost({ tweet_results: { result: t } });
+  assert.equal(p.files[0].versions[0].url, 'https://cdn.example/a.mp4');
+  assert.equal(p.card.images.length, 1);
+  t.card.legacy.binding_values[0].value.string_value = 'not json';
+  assert.equal(toPost({ tweet_results: { result: t } }).files.length, 0);
 });

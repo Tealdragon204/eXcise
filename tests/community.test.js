@@ -150,7 +150,7 @@ test('only authors from feeds are asked about, not from profiles or bookmarks', 
 });
 test('odd rows do no harm: the names of JavaScript built-ins, null, and rows without a place', async () => {
   const x = pretendX({ accounts }), F = await startFirefox(x, { settings: { ...settings, autoAction: 'off' } }), t = x.t / 1000 - 60;
-  listSays(x, () => say({ results: { u0: { l: 'constructor', d: '', t }, u1: null, u2: { t }, u3: { l: 'India', d: '', a: true, t }, u4: { l: '__proto__', d: 'toString App Store', t }, u5: 7 } }));
+  listSays(x, () => say({ results: { u0: { l: 'constructor', d: 'constructor', t }, u1: null, u2: { t }, u3: { l: 'India', d: 'India App Store', a: true, t }, u4: { l: '__proto__', d: 'toString App Store', t }, u5: 7 } }));
   const left = await F.feed(people(6));
   assert.deepEqual(left, ['1', '2', '3', '5', '6']);
   const drawn = structuredClone(await F.send({ type: 'posts', ids: left }));

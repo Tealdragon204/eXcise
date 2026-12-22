@@ -176,3 +176,28 @@ test('adding to a very long queue stays fast', () => {
   assert.equal(A.state().queue.length, 30_000);
   assert.ok(Date.now() - start < 1000, `${Date.now() - start} ms`);
 });
+
+test('a mute whose answer got lost, or that came just before Firefox closed, still shows up and can be undone', async () => {
+  let muted = false;
+  const check = () => ({ status: 200, skip: muted, already: muted ? 'mute' : undefined });
+  const lost = setup({ check, reply: () => { muted = true; return new Error('connection lost'); } });
+  lost.A.add('a', 'India'); await lost.A.run();
+  assert.deepEqual(lost.x.sent, ['mute a']);
+  assert.deepEqual(log(lost.A), { a: 'done' });
+  const again = setup({ check });
+  again.x.action = null;   // switched off since: it was muted all the same
+  again.A.restore({ queue: [{ handle: 'b', country: 'India', tries: 0, sent: 'mute' }], log: [] });
+  await again.A.run();
+  assert.deepEqual([again.x.sent, log(again.A)], [[], { b: 'done' }]);
+  const own = setup({ check });
+  own.A.add('c', 'India'); await own.A.run();
+  assert.deepEqual(log(own.A), {});   // muted by the user themselves: not ours
+});
+test('what is about to be sent is saved first', async () => {
+  const { x, A } = setup();
+  let saved = null;
+  const B = createActions({ now: () => 0, sleep: async () => {}, onChange() {}, decide: () => 'block', check: async () => ({ status: 200 }),
+    persist: async () => { saved = JSON.stringify(B.state().queue); }, send: async () => { assert.match(saved, /"sent":"block"/); return { status: 200 }; } });
+  B.add('a', 'X'); await B.run();
+  assert.deepEqual(log(B), { a: 'done' });
+});

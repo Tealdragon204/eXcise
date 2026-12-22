@@ -12,7 +12,7 @@ const raw = (text, legacy = {}, extra = {}) => ({
 
 test('takes what a card shows', () => assert.deepEqual(plain(toCard(raw('hi'))), {
   id: '10', handle: 'Ann', name: 'Ann & co', verified: true, avatar: 'https://pbs.twimg.com/profile_images/1/a_200x200.jpg',
-  time: Date.UTC(2026, 11, 18, 17, 17, 12), text: 'hi', images: [], replyTo: null, replyingTo: null, quote: null,
+  time: Date.UTC(2026, 11, 18, 17, 17, 12), text: 'hi', images: [], replyTo: null, replyingTo: null, attached: null, quote: null,
 }));
 test('links read as on X; media links, reply names and HTML codes are cleaned up', () => {
   const t = raw('@Bob 👍 R&amp;B https://t.co/aa https://t.co/pic', {
@@ -42,6 +42,61 @@ test('a quoted post comes along once, and the link to it goes', () => {
   assert.equal(c.quote.quote, null);
 });
 
+// X keeps these apart from the text. Without them a picture of the post is just a name and a link.
+const linked = (url, expanded) => ({ entities: { urls: [{ url, display_url: 'shown…', expanded_url: expanded ?? url }] } });
+const preview = (name, values) => ({ card: { legacy: { name, binding_values: Object.entries(values).map(([key, v]) => ({ key, value: typeof v === 'string' ? { string_value: v } : { image_value: v } })) } } });
+const pic = { url: 'https://pbs.twimg.com/card_img/1/a?format=jpg&name=800x419', width: 800, height: 419 };
+test('an article brings its title, first lines and cover', () => {
+  const article = { article_results: { result: { title: 'How', preview_text: 'It began', cover_media: { media_info: { original_img_url: 'https://pbs.twimg.com/media/c.jpg', original_img_width: 2250, original_img_height: 900 } } } } };
+  const c = toCard(raw('https://t.co/a', linked('https://t.co/a', 'http://x.com/i/article/5'), { article }));
+  assert.equal(c.text, '');
+  assert.deepEqual(plain(c.attached), { title: 'How', text: 'It began', site: 'Article on X', video: false, image: { url: 'https://pbs.twimg.com/media/c.jpg?name=medium', width: 2250, height: 900 } });
+});
+test('a link brings its preview, and goes from the end of the text only', () => {
+  const card = preview('summary_large_image', { title: 'News', description: 'About it', vanity_url: 'example.com', card_url: 'https://t.co/a', photo_image_full_size_large: pic });
+  const c = toCard(raw('read https://t.co/a', linked('https://t.co/a'), card));
+  assert.equal(c.text, 'read');
+  assert.deepEqual(plain(c.attached), { title: 'News', text: 'About it', site: 'example.com', video: false, image: pic });
+  assert.equal(toCard(raw('https://t.co/a is odd', linked('https://t.co/a'), card)).text, 'shown… is odd');
+});
+test('live and outside videos show their still with a play button', () => {
+  const live = toCard(raw('x', {}, preview('745291183405076480:broadcast', { broadcast_title: 'Flight', broadcast_thumbnail_large: pic }))).attached;
+  assert.deepEqual([live.title, live.video, live.site], ['Flight', true, 'Live video on X']);
+  assert.equal(toCard(raw('x', {}, preview('player', { title: 'Song', player_image_large: pic, vanity_url: 'youtube.com' }))).attached.video, true);
+});
+test('a poll brings its choices', () => {
+  const poll = (a, b) => toCard(raw('x', {}, preview('poll2choice_text_only', { choice1_label: 'Yes', choice2_label: 'No', choice1_count: a, choice2_count: b }))).attached.text;
+  assert.equal(poll('30', '10'), 'Yes: 75%\nNo: 25%');
+  assert.equal(poll('0', '0'), 'Yes\nNo');
+});
+test('unknown previews are left out, and never break the post', () => {
+  assert.equal(toCard(raw('x', {}, preview('something_new', { a: 'b' }))).attached, null);
+  assert.equal(toCard(raw('x', {}, { card: { legacy: { name: 'x', binding_values: {} } } })).attached, null);
+});
+
+test('a very long text is spread over parts that can be read, losing nothing', () => {
+  const { splitLong } = require('./load')(['background/feed.js', 'background/cards.js'], ['splitLong']);
+  const card = text => ({ id: '1', text, images: ['photo'], quote: 'q', attached: null });
+  assert.equal(splitLong(card('short')).length, 1);
+  for (const text of ['word '.repeat(5000).trim(), 'x\n'.repeat(3000).trim(), '漢'.repeat(9000)]) {
+    const parts = splitLong(card(text));
+    assert.ok(parts.length > 3 && parts.length < 80, String(parts.length));
+    assert.equal(parts.map(p => p.text).join('').replace(/\s/g, ''), text.replace(/\s/g, ''));
+    assert.deepEqual(parts.map(p => p.images.length + (p.quote ? 1 : 0)), [...Array(parts.length - 1).fill(0), 2]);   // they come last, as on X
+  }
+});
+test('an image that never answers or fails once does not hold up the picture', async () => {
+  let n = 0, signals = 0;
+  const { inline } = require('./load')(['background/feed.js', 'background/cards.js'], ['inline'], {
+    AbortSignal: { timeout: ms => { assert.ok(ms <= 20_000); signals++; return {}; } },
+    fetch: async () => { if (!n++) throw new Error('timed out'); return { ok: true, blob: async () => 'B' }; },
+    FileReader: class { readAsDataURL(b) { this.result = 'data:' + b; setTimeout(() => this.onload()); } },
+  });
+  assert.equal(await inline('https://pbs.twimg.com/a.jpg'), 'data:B');
+  assert.deepEqual([n, signals], [2, 2]);
+  assert.equal(await inline(null), null);
+});
+
 const posts = list => new Map(list.map(([id, handle, replyTo]) => [id, { id, handle, card: { id, handle, replyTo } }]));
 const thread = (all, id) => threadOf(all.get(id), all).map(c => c.id).join();
 test('a thread is what came before, the post, and the author\'s own follow-ups', () => {
@@ -58,7 +113,7 @@ test('threads stop at 20 posts each way', () => {
   assert.equal(threadOf(all.get('50'), all).length, 41);
 });
 
-const { cardWithHole, versionFor } = require('./load')(['background/combine.js'], ['cardWithHole', 'versionFor']);
+const { cardWithHole, versionFor } = require('./load')(['background/feed.js', 'background/cards.js', 'background/combine.js'], ['cardWithHole', 'versionFor']);
 test('the video takes the place of its own still, in the post or the quoted one', () => {
   const card = { id: '1', images: ['a', 'b', 'c'].map(url => ({ url })), quote: { id: '2', images: [{ url: 'q' }], quote: null } };
   assert.deepEqual(plain(cardWithHole(card, { id: '1', media: 1 })).images, [{ url: 'b', hole: true }]);
@@ -77,16 +132,22 @@ test('threads are split into pictures of a readable height, whole posts only', (
   assert.deepEqual(plain(pagesOf([500, 900, 700, 5000, 100, 100])), [[0, 1], [2], [3], [4, 5]]);
   assert.deepEqual(plain(pagesOf([100])), [[0]]);
 });
-test('long text is cut in videos', () => {
-  const { shorten } = require('./load')(['background/combine.js'], ['shorten']);
-  assert.equal(shorten('short'), 'short');
-  const s = shorten('word '.repeat(300));
-  assert.ok(s.length <= 501 && s.endsWith('word…'), s.slice(-10));
-});
 test('a card says whom it answers, and copes with links and dates that look different', () => {
   const t = { rest_id: '1', core: { user_results: { result: { rest_id: 'u', core: { screen_name: 'Ann' } } } }, legacy: { full_text: 'a https://t.co/q https://t.co/x', in_reply_to_status_id_str: '9', in_reply_to_screen_name: 'Bob',
     entities: { urls: [{ url: 'https://t.co/q', expanded_url: 'https://x.com/Z/status/2?s=20' }, { url: 'https://t.co/x', display_url: 'a.b/$&' }] } },
     quoted_status_result: { result: { rest_id: '2', core: { user_results: { result: { rest_id: 'z', core: { screen_name: 'Z' } } } }, legacy: { full_text: 'q' } } } };
   const card = toCard(t);
   assert.deepEqual([card.text, card.replyingTo, card.time], ['a  a.b/$&', 'Bob', null]);
+});
+
+test('all images of a post load at the same time', async () => {
+  let now = 0, most = 0;
+  const node = () => ({ style: {}, append() {}, prepend() {} });
+  const { cardBody } = require('./load')(['background/feed.js', 'background/cards.js'], ['cardBody'], {
+    AbortSignal: { timeout() {} }, document: { createElement: node },
+    fetch: async () => { most = Math.max(most, ++now); await new Promise(r => setTimeout(r, 10)); now--; return { ok: false }; },
+  });
+  const card = quote => ({ handle: 'a', name: 'A', avatar: 'a', text: '', images: [{ url: 'b' }, { url: 'c' }], attached: { image: { url: 'd' } }, quote });
+  await cardBody(card(card(null)), false);
+  assert.equal(most, 8);
 });

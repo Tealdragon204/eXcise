@@ -13,9 +13,22 @@ const ownText = t => decode(longText(t)?.text ?? t?.legacy?.full_text ?? '');
 
 const handleOf = t => t?.core?.user_results?.result?.core?.screen_name ?? t?.core?.user_results?.result?.legacy?.screen_name;
 
+const attempt = f => { try { return f(); } catch { return null; } };
+
+// A post's link preview, poll, live video or ad: X keeps their content as a list of named values.
+function previewOf(t) {
+  const card = t?.card?.legacy, list = card?.binding_values;
+  if (!Array.isArray(list)) return null;
+  const values = Object.fromEntries(list.map(b => [b.key, b.value]));
+  return { name: card.name ?? '', say: k => values[k]?.string_value, image: k => values[k]?.image_value };
+}
+// Ads keep their photos and videos in there too.
+const mediaOf = t => t?.legacy?.extended_entities?.media
+  ?? attempt(() => Object.values(JSON.parse(previewOf(t).say('unified_card')).media_entities)) ?? [];
+
 // Videos and GIFs of one post: { media: its place among the post's images, gif, handle, id, nth, of, ms, versions: [{ url, bitrate }] }, best version first.
 function ownFiles(t) {
-  const files = (t?.legacy?.extended_entities?.media ?? []).map((m, media) => ({
+  const files = mediaOf(t).map((m, media) => ({
     media, gif: m.type === 'animated_gif', ms: m.video_info?.duration_millis ?? 0,
     versions: (m.video_info?.variants ?? []).filter(v => v.content_type === 'video/mp4' && v.url?.startsWith('https://'))
       .map(v => ({ url: v.url, bitrate: v.bitrate ?? 0 })).sort((a, b) => b.bitrate - a.bitrate),
@@ -25,22 +38,45 @@ function ownFiles(t) {
 
 // What the save menu offers for a post.
 function saveChoices(post) {
-  return post.files.flatMap(f => f.versions.map(({ url, bitrate }) => {
+  return post.files.flatMap(f => f.versions.map(({ url, bitrate }, i) => {
     const size = url.match(/\/(\d+)x(\d+)\//);
     const what = `Save ${f.gif ? 'GIF' : 'video'}${f.of > 1 ? ' ' + f.nth : ''}${f.id === post.id ? '' : ` from @${f.handle}`}`;
     const megabytes = Number((bitrate * f.ms / 8e9).toFixed(1));
     return {
       text: [what, size && !f.gif && `${Math.min(size[1], size[2])}p`, megabytes && `up to ${megabytes} MB`].filter(Boolean).join(', '),
-      url,
+      urls: [url, ...f.versions.toSpliced(i, 1).map(v => v.url)],   // the others in case the server refuses this one
       filename: `${f.handle}-${f.id}${f.nth > 1 ? '-' + f.nth : ''}`.replace(/[^\w-]/g, '') + '.mp4',
     };
   }));
 }
 
-// The text as X shows it: readable links, and no links to the photos or the quoted post that are shown anyway.
-function shownText(t, quoted) {
+const PREVIEW_IMAGES = ['photo_image_full_size_large', 'summary_photo_image_large', 'player_image_large', 'broadcast_thumbnail_large', 'image_large', 'thumbnail_image_large'];
+// What X shows below the text, other than photos and videos: { title, text, site, image, video }, or null.
+function attachedTo(t) {
+  const article = t.article?.article_results?.result, cover = article?.cover_media?.media_info;
+  if (article?.title) return {
+    title: article.title, text: article.preview_text ?? '', site: 'Article on X', video: false,
+    image: cover?.original_img_url ? { url: cover.original_img_url + '?name=medium', width: cover.original_img_width, height: cover.original_img_height } : null,
+  };
+  const p = previewOf(t);
+  if (!p) return null;
+  const image = PREVIEW_IMAGES.map(p.image).find(i => i?.url), shown = image ? { url: image.url, width: image.width, height: image.height } : null;
+  if (/^poll\d/.test(p.name)) {
+    const choices = [1, 2, 3, 4].map(n => [p.say(`choice${n}_label`), Number(p.say(`choice${n}_count`) ?? 0)]).filter(([label]) => label);
+    const all = choices.reduce((sum, [, n]) => sum + n, 0);
+    return { title: '', text: choices.map(([label, n]) => all ? `${label}: ${Math.round(n / all * 100)}%` : label).join('\n'), site: 'Poll', video: false, image: shown };
+  }
+  const live = p.name.endsWith('broadcast'), title = p.say('title') ?? p.say('broadcast_title');
+  if (!title) return null;
+  return { title, text: p.say('description') ?? '', site: live ? 'Live video on X' : p.say('vanity_url') ?? p.say('domain') ?? '', video: live || p.name === 'player', image: shown };
+}
+
+// The text as X shows it: readable links, and no links to things that are shown anyway.
+function shownText(t, quoted, attached) {
   const long = longText(t), full = t.legacy?.full_text ?? '', entities = t.legacy?.entities ?? {};
   let text = long?.text ?? [...full].slice(...t.legacy?.display_text_range ?? []).join('');
+  const isShown = u => attached && (u.url === previewOf(t)?.say('card_url') || /\/article\/\d/.test(u.expanded_url));
+  for (const u of (long?.entity_set ?? entities).urls ?? []) if (isShown(u) && text.trimEnd().endsWith(u.url)) text = text.trimEnd().slice(0, -u.url.length);
   for (const u of (long?.entity_set ?? entities).urls ?? [])
     text = text.replaceAll(u.url, () => quoted && u.expanded_url?.match(/\/status\/(\d+)/)?.[1] === quoted.rest_id ? '' : u.display_url ?? u.url);
   for (const m of entities.media ?? []) text = text.replaceAll(m.url, '');
@@ -51,6 +87,7 @@ function shownText(t, quoted) {
 function toCard(t, isQuoted = false) {
   const user = t?.core?.user_results?.result, quoted = unwrap(t?.quoted_status_result?.result);
   if (!t?.rest_id || !handleOf(t)) return null;
+  const attached = attempt(() => attachedTo(t));
   return {
     id: t.rest_id,
     handle: handleOf(t),
@@ -58,16 +95,15 @@ function toCard(t, isQuoted = false) {
     verified: !!user.is_blue_verified,
     avatar: user.avatar?.image_url?.replace('_normal.', '_200x200.') ?? null,
     time: Date.parse(t.legacy?.created_at) || null,
-    text: shownText(t, quoted),
-    images: (t.legacy?.extended_entities?.media ?? []).filter(m => m.media_url_https).map(m => ({
+    text: shownText(t, quoted, attached),
+    images: mediaOf(t).filter(m => m.media_url_https).map(m => ({
       url: m.media_url_https + '?name=medium', width: m.original_info?.width ?? 16, height: m.original_info?.height ?? 9, video: m.type !== 'photo',
     })),
     replyTo: t.legacy?.in_reply_to_status_id_str ?? null, replyingTo: t.legacy?.in_reply_to_screen_name ?? null,
+    attached,
     quote: isQuoted ? null : toCard(quoted, true),
   };
 }
-
-const attempt = f => { try { return f(); } catch { return null; } };
 
 function toPost(itemContent) {
   let t = unwrap(itemContent?.tweet_results?.result);

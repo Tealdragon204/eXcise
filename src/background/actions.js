@@ -2,7 +2,8 @@
 
 // Mutes or blocks accounts on X, one at a time.
 // decide(entry) -> 'mute' | 'block' | null, from the settings as they are now
-// check(handle) -> { status, reset, skip }, asks X; skip means leave this account alone
+// check(handle) -> { status, reset, skip, already }, asks X; skip means leave this account alone, already is 'mute' or 'block' if it is
+// persist(): saves state() at once
 // send(handle, 'mute' | 'block' | 'unmute' | 'unblock') -> { status, reset }
 // onSettled(handle): done, or X says to leave the account alone
 
@@ -11,8 +12,8 @@ const RETRY_AFTER = 24 * 60 * 60_000;
 const LOG_MAX     = 5000;
 const REFUSED_REST = 60 * 60_000, TROUBLE_REST = 5 * 60_000;
 
-function createActions({ send, decide, check, now, sleep, onChange, onSettled = () => {} }) {
-  let queue = new Map();       // handle -> { handle, country, topic, tries, since }, or with `undo`: 'unmute' | 'unblock'
+function createActions({ send, decide, check, now, sleep, onChange, onSettled = () => {}, persist = async () => {} }) {
+  let queue = new Map();       // handle -> { handle, country, tries, since, sent }, or with `undo`: 'unmute' | 'unblock'
   const log = new Map();       // handle -> { handle, action, country, status: done | failed | undone, time }
   let running = false, worked = 0, failsInARow = 0;
   let restUntil = 0, refused = false;   // after trouble; run() does nothing until then
@@ -32,16 +33,26 @@ function createActions({ send, decide, check, now, sleep, onChange, onSettled = 
 
   async function step(entry) {
     let action = entry.undo ?? decide(entry), r = { status: 200 };
-    if (!action) return drop(entry);
+    if (!action && !entry.sent) return drop(entry);
     try {
       if (!entry.undo) r = await check(entry.handle);
       if (ok(r)) {
+        // It worked last time, but the answer was lost or Firefox closed: note it, so that it can be undone.
+        if (entry.sent && r.already === entry.sent) {
+          finish(entry, entry.sent, true);
+          onChange();
+          return sleep(1000);
+        }
         // Things may have changed while X was answering.
         if (!entry.undo) action = !r.skip && queued(entry) && decide(entry);
         if (!action) {
           drop(entry);
           if (r.skip) onSettled(entry.handle);
           return sleep(1000);
+        }
+        if (!entry.undo && entry.sent !== action) {
+          entry.sent = action;
+          await persist();
         }
         r = await send(entry.handle, action);
       }
@@ -72,14 +83,16 @@ function createActions({ send, decide, check, now, sleep, onChange, onSettled = 
   }
 
   return {
-    add(handle, country, topic = false) {
+    add(handle, country) {
       const h = handle.toLowerCase();
-      const old = log.get(h), waiting = queue.get(h);
-      if (waiting) { waiting.topic ||= topic; return; }
+      const old = log.get(h);
+      if (queue.has(h)) return;
       if (old && !(old.status === 'failed' && now() - old.time >= RETRY_AFTER)) return;
-      queue.set(h, { handle: h, country, topic, tries: 0 });
+      queue.set(h, { handle: h, country, tries: 0 });
       onChange();
     },
+    // The user follows them now. One already sent stays, to be noted.
+    forget(h) { const e = queue.get(h); if (e && !e.undo && !e.sent) drop(e); },
     undo(handle) {
       const h = handle.toLowerCase(), done = log.get(h);
       queue.delete(h);
