@@ -1,6 +1,6 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert');
-const { readPosts, filterFeed } = require('./load')(['background/feed.js'], ['readPosts', 'filterFeed']);
+const { readPosts, filterFeed, saveChoices } = require('./load')(['background/feed.js'], ['readPosts', 'filterFeed', 'saveChoices']);
 
 // Shapes copied from live X on 2026-12-22.
 const user = (handle, following = false) => ({ result: { __typename: 'User', rest_id: 'u-' + handle, core: { screen_name: handle }, relationship_perspectives: { following } } });
@@ -13,7 +13,7 @@ const ids = j => j.data.home.home_timeline_urt.instructions[0].entries.map(e => 
 
 test('reads id, handle, following and text', () => {
   const [p] = readPosts(home(entry(tweet('1', 'Ann', 'hi', { following: true }))));
-  assert.deepEqual({ ...p }, { id: '1', handle: 'Ann', userId: 'u-Ann', following: true, text: 'hi' });
+  assert.deepEqual({ ...p }, { id: '1', handle: 'Ann', userId: 'u-Ann', following: true, text: 'hi', files: [] });
 });
 test('a repost is judged by its original author', () => {
   const orig = tweet('2', 'Bob', 'original');
@@ -70,3 +70,27 @@ test('replies loaded by "show more" arrive as module items and are filtered too'
   assert.equal(j.data.x.instructions[0].moduleItems.length, 1);
 });
 test('data without a timeline is left alone', () => assert.equal(filterFeed({ errors: [] }, 'HomeTimeline', () => false), 0));
+
+const mp4 = (size, bitrate) => ({ content_type: 'video/mp4', bitrate, url: `https://cdn.example/vid/avc1/${size}/x.mp4?tag=29` });
+const video = (...variants) => ({ type: 'video', video_info: { duration_millis: 30_000, variants: [{ content_type: 'application/x-mpegURL', url: 'https://cdn.example/x.m3u8' }, ...variants] } });
+const gif = { type: 'animated_gif', video_info: { variants: [{ content_type: 'video/mp4', bitrate: 0, url: 'https://cdn.example/tweet_video/G.mp4' }] } };
+const withMedia = (id, handle, media, fields) => tweet(id, handle, 'x', { fields }, { extended_entities: { media } });
+const choices = t => saveChoices(readPosts(home(entry(t)))[0]).map(c => ({ ...c }));
+
+test('lists every quality of a video, best first, with its largest possible size', () =>
+  assert.deepEqual(choices(withMedia('7', 'Ann', [video(mp4('480x270', 256_000), mp4('720x1280', 2_176_000))])), [
+    { text: 'Save video, 720p, up to 8.2 MB', url: 'https://cdn.example/vid/avc1/720x1280/x.mp4?tag=29', filename: 'Ann-7.mp4' },
+    { text: 'Save video, 270p, up to 1 MB', url: 'https://cdn.example/vid/avc1/480x270/x.mp4?tag=29', filename: 'Ann-7.mp4' },
+  ]));
+test('a GIF has one choice and no made-up size', () =>
+  assert.deepEqual(choices(withMedia('8', 'Ann', [{ type: 'photo' }, gif])), [{ text: 'Save GIF', url: 'https://cdn.example/tweet_video/G.mp4', filename: 'Ann-8.mp4' }]));
+test('several videos in one post, and one in a quoted post, are told apart', () => {
+  const quoted = withMedia('5', 'Bob', [gif]);
+  assert.deepEqual(choices(withMedia('9', 'Ann', [gif, gif], { quoted_status_result: { result: quoted } })).map(c => [c.text, c.filename]),
+    [['Save GIF 1', 'Ann-9.mp4'], ['Save GIF 2', 'Ann-9-2.mp4'], ['Save GIF from @Bob', 'Bob-5.mp4']]);
+});
+test('anything that is not an https MP4 link is left out', () => {
+  assert.deepEqual(choices(withMedia('1', 'A', [video()])), []);
+  assert.deepEqual(choices(withMedia('1', 'A', [video({ content_type: 'video/mp4', bitrate: 1, url: 'http://cdn.example/x.mp4' })])), []);
+  assert.deepEqual(choices(withMedia('1', 'A', [{ type: 'video' }])), []);
+});

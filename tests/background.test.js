@@ -13,6 +13,7 @@ async function start({ settings, abouts = {}, stored = {}, follows = [], reply }
     tabs: { query: async () => [{ id: 1 }], sendMessage: async (_, m) => { told.push(m); } },
     runtime: { getURL: () => 'moz-extension://me/', onMessage: event('message'), openOptionsPage() {} },
     browserAction: { onClicked: event('click') },
+    downloads: { download: async o => { calls.push({ download: { ...o } }); return 1; } },
     webRequest: { onBeforeRequest: { addListener: (f, filter) => { hooks[filter.urls[0].includes('friendships') ? 'follow' : 'request'] = f; } }, onBeforeSendHeaders: event('headers'), filterResponseData: () => browser.filter = { written: [], write(b) { this.written.push(b); }, close() { this.closed = true; }, disconnect() {} } },
   };
   const fetch = async (url, opts = {}) => {
@@ -195,4 +196,23 @@ test('Activity lists posts hidden after a place is blocked, and drops posts that
   await b.send({ type: 'place', name: 'Ghana', mode: 'all' });
   await b.send({ type: 'posts', ids: ['1', '2'] });
   assert.deepEqual((await b.send({ type: 'status' })).activity.map(a => [a.handle, a.verdict]), [['Late', 'hide']]);
+});
+
+test('saves the chosen file of a post under a readable name', async () => {
+  const b = await start({});
+  const e = entry('1', 'Ann', 'x');
+  e.content.itemContent.tweet_results.result.legacy.extended_entities = { media: [{ type: 'video', video_info: { duration_millis: 1000, variants: [
+    { content_type: 'video/mp4', bitrate: 800, url: 'https://cdn.example/480x270/low.mp4' }, { content_type: 'video/mp4', bitrate: 900, url: 'https://cdn.example/1280x720/high.mp4' }] } }] };
+  await b.respond('UserTweets', home(e));
+  const [p] = await b.send({ type: 'posts', ids: ['1'] });
+  assert.equal(p.saves.length, 2);
+  await b.send({ type: 'save', id: '1', n: 1 });
+  assert.deepEqual(b.calls.filter(c => c.download).map(c => c.download), [{ url: 'https://cdn.example/480x270/low.mp4', filename: 'Ann-1.mp4', conflictAction: 'uniquify' }]);
+});
+
+test('"Who to follow" inside the feed goes when it is switched off, and stays otherwise', async () => {
+  const wtf = { entryId: 'who-to-follow-123', content: { items: [{ item: { itemContent: { user_results: {} } } }] } };
+  const left = async cleanup => shown(await (await start({ settings: { cleanup } })).respond('HomeTimeline', home(entry('1', 'A', 'x'), wtf)));
+  assert.equal(await left({ hideWhoToFollow: true }), '1');
+  assert.notEqual(await left({}), '1');
 });

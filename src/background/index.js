@@ -143,6 +143,7 @@ function processFeed(op, json) {
     inFeed.add(p.id);
     return !(handle(p).verdict === 'hide' && store.settings.action === 'hide');
   });
+  const tidied = filtered && store.settings.cleanup.hideWhoToFollow && dropWhoToFollow(json);
   for (const p of found) {
     if (inFeed.has(p.id)) continue;
     const { lookup } = look(p);
@@ -154,7 +155,7 @@ function processFeed(op, json) {
     if (a?.at && Date.now() - a.at > RECHECK_AFTER && !p.following) lookups.add(p.handle, 4);
   }
   work();
-  return !!removed;
+  return !!(removed || tidied);
 }
 
 function learnFrom(url, json) {
@@ -236,10 +237,14 @@ const MESSAGES = {
     const found = m.ids.map(id => posts.get(id)).filter(Boolean).map(p => {
       const j = p.inFeed ? handle(p) : look(p);   // judged again: the settings may have changed since it loaded
       if (j.lookup) lookups.add(p.handle, j.lookup);   // on screen right now, so it goes first
-      return { id: p.id, ...describe(p.handle), inFeed: p.inFeed, reason: j.reason, verdict: j.verdict === 'hide' && store.settings.action === 'dim' ? 'dim' : j.verdict };
+      return { id: p.id, ...describe(p.handle), saves: saveChoices(p).map(c => c.text), inFeed: p.inFeed, reason: j.reason, verdict: j.verdict === 'hide' && store.settings.action === 'dim' ? 'dim' : j.verdict };
     });
     work();
     return found;
+  },
+  save: m => {
+    const { url, filename } = saveChoices(posts.get(m.id))[m.n];
+    return browser.downloads.download({ url, filename, conflictAction: 'uniquify' });
   },
   account: m => {
     if (!store.accounts.has(key(m.handle))) { lookups.add(m.handle, 2); work(); }

@@ -4,7 +4,7 @@
   "version": "2.0.0",
   "description": "A calmer X feed: filter by country and topic",
   "browser_specific_settings": { "gecko": { "id": "xopt@tealdragon204", "strict_min_version": "128.0" } },
-  "permissions": ["storage", "unlimitedStorage", "cookies", "webRequest", "webRequestBlocking", "https://x.com/*", "https://twitter.com/*"],
+  "permissions": ["storage", "unlimitedStorage", "cookies", "downloads", "webRequest", "webRequestBlocking", "https://x.com/*", "https://twitter.com/*"],
   "background": {
     "scripts": [
       "src/shared/countries.js",

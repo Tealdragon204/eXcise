@@ -52,19 +52,15 @@ function drawLabel(parent, a) {
 let menu = null;
 const closeMenu = () => { menu?.remove(); menu = null; };
 
-function openMenu(anchor, a) {
+// items: [text, action]
+function showMenu(anchor, items) {
   closeMenu();
-  const items = [[a.whitelisted ? `Remove @${a.handle} from whitelist` : `Always show @${a.handle}`, { type: 'whitelist', [a.whitelisted ? 'remove' : 'add']: [a.handle] }]];
-  for (const name of [a.country, a.region].filter(Boolean)) {
-    const on = ['all', 'topics'].includes(settings.blocked[name]);
-    items.push([on ? `Stop hiding ${name}` : `Hide everything from ${name}`, { type: 'place', name, mode: on ? 'off' : 'all' }]);
-  }
   menu = document.createElement('div');
   menu.className = 'xopt-menu';
-  for (const [text, msg] of items) {
+  for (const [text, action] of items) {
     const b = document.createElement('button');
     b.textContent = text;
-    b.onclick = e => { e.stopPropagation(); closeMenu(); ask(msg); };
+    b.onclick = e => { e.stopPropagation(); closeMenu(); action(); };
     menu.append(b);
   }
   document.body.append(menu);
@@ -73,9 +69,46 @@ function openMenu(anchor, a) {
   menu.style.top = Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8) + 'px';
   menu.querySelector('button').focus();
 }
+
+function openMenu(anchor, a) {
+  const items = [[a.whitelisted ? `Remove @${a.handle} from whitelist` : `Always show @${a.handle}`, { type: 'whitelist', [a.whitelisted ? 'remove' : 'add']: [a.handle] }]];
+  for (const name of [a.country, a.region].filter(Boolean)) {
+    const on = ['all', 'topics'].includes(settings.blocked[name]);
+    items.push([on ? `Stop hiding ${name}` : `Hide everything from ${name}`, { type: 'place', name, mode: on ? 'off' : 'all' }]);
+  }
+  showMenu(anchor, items.map(([text, msg]) => [text, () => ask(msg)]));
+}
 addEventListener('click', e => { if (menu && !menu.contains(e.target)) closeMenu(); }, true);
 addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); }, true);
 addEventListener('scroll', closeMenu, { passive: true });
+
+// ── Save button ───────────────────────────────────────────────────
+
+const SAVE_ICON = 'M11 3h2v9.6l3.3-3.3 1.4 1.4L12 16.4l-5.7-5.7 1.4-1.4 3.3 3.3V3zM4 15h2v4h12v-4h2v6H4v-6z';
+
+function drawSave(article, p) {
+  const bar = article.querySelector('[data-testid="reply"]')?.closest('[role="group"]');
+  let b = article.querySelector('.xopt-save');
+  if (!p?.saves.length || !bar) return b?.remove();
+  if (!b) {
+    b = document.createElement('button');
+    b.className = 'xopt-save';
+    b.title = b.ariaLabel = 'Save video or GIF';
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    path.setAttribute('d', SAVE_ICON);
+    svg.append(path);
+    b.append(svg);
+    bar.append(b);
+  }
+  const save = n => ask({ type: 'save', id: p.id, n }).catch(e => alert(`XOpt could not save this: ${e.message}`));
+  b.onclick = e => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (p.saves.length === 1) save(0);
+    else showMenu(b, p.saves.map((text, n) => [text, () => save(n)]));
+  };
+}
 
 // ── Drawing ───────────────────────────────────────────────────────
 
@@ -83,6 +116,9 @@ const CSS = `
   .xopt-label { all: unset; align-self: flex-start; width: fit-content; margin-left: 4px; white-space: nowrap; cursor: pointer; font: 13px/1.5 system-ui, sans-serif; color: rgb(113,118,123); }
   .xopt-label:hover, .xopt-label:focus-visible { text-decoration: underline; }
   .xopt-label.xopt-ok { color: rgb(0,150,100); }
+  .xopt-save { all: unset; display: flex; align-items: center; margin-left: 12px; cursor: pointer; }
+  .xopt-save svg { width: 18.75px; height: 18.75px; fill: rgb(113,118,123); }
+  .xopt-save:hover svg, .xopt-save:focus-visible svg { fill: rgb(29,155,240); }
   .xopt-menu { position: fixed; z-index: 100000; display: flex; flex-direction: column; min-width: 220px; padding: 4px 0; border-radius: 12px; background: Canvas; color: CanvasText; color-scheme: light dark; box-shadow: 0 2px 16px rgba(128,128,128,.5); }
   .xopt-menu button { all: unset; padding: 10px 16px; cursor: pointer; font: 14px system-ui, sans-serif; }
   .xopt-menu button:hover, .xopt-menu button:focus-visible { background: rgba(128,128,128,.2); }
@@ -112,9 +148,10 @@ async function drawPosts(all) {
     drawn.set(article, id);
     const p = info.get(id);
     const name = article.querySelector('[data-testid="User-Name"]');
-    if (!p || !settings.enabled) { mark(article, 'show'); article.querySelector('.xopt-label')?.remove(); continue; }
+    if (!p || !settings.enabled) { mark(article, 'show'); article.querySelector('.xopt-label')?.remove(); drawSave(article, null); continue; }
     mark(article, isProfile() || id === openedPost() || !p.inFeed ? 'show' : p.verdict);
     if (name) drawLabel(name, p);
+    drawSave(article, p);
   }
 }
 

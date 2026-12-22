@@ -2,7 +2,7 @@
 
 Firefox extension (Manifest V2) that makes the X feed calmer: it filters posts by the author's country and by topic, and can mute or block those accounts on X so the phone feed improves too.
 
-Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Later features, in the user's order: video/GIF saver, tweet cards, video + tweet combiner, ragebait detection, NSFW.
+Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: `docs/superpowers/specs/2026-12-22-video-saver-design.md`. Later features, in the user's order: tweet cards, video + tweet combiner, ragebait detection, NSFW.
 
 ## How it works
 
@@ -11,6 +11,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Later feature
 3. Unknown authors go to `background/lookups.js`. When an answer arrives, posts already on screen are judged again.
 4. `content/feed.js` only draws: country labels, the click menu, dimming, and hiding posts already on screen.
 5. `background/actions.js` mutes or blocks, if the user turned that on.
+6. Save button: `saveChoices()` in `background/feed.js` lists a post's video files, and Firefox downloads the chosen one.
 
 `shared/rules.js`, `background/feed.js`, `lookups.js` and `actions.js` never touch the browser directly, so they can be tested in Node.
 
@@ -31,7 +32,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Later feature
 - `1.1/friendships/lookup.json?screen_name=` allows 500 per 15 minutes and returns `connections`, such as `["none"]`. Not seen live: `following`, `muting`, `blocking` (from X's old API docs).
 - A home batch with no posts left makes X show "Welcome to X!" and stop loading, so `filterFeed` always leaves one for the page script to hide.
 - Requests first fail with "ServiceWorker fallback redirection" and are then sent again. That is normal.
-- Post data already holds direct MP4 links (`extended_entities.media[].video_info.variants`) and X's own `possibly_sensitive` flag.
+- Post data holds direct MP4 links (`extended_entities.media[].video_info.variants`), also for GIFs, which are silent MP4s. The server varies (seen: `fred-x.global.ssl.fastly.net`), so never check for a fixed host. It also holds X's own `possibly_sensitive` flag.
 
 ## Working on it
 

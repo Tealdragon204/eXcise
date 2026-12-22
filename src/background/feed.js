@@ -12,18 +12,46 @@ function ownText(t) {
   return text.replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ENTITIES[e]);
 }
 
+const handleOf = t => t?.core?.user_results?.result?.core?.screen_name ?? t?.core?.user_results?.result?.legacy?.screen_name;
+
+// Videos and GIFs of one post: { gif, handle, id, nth, of, ms, versions: [{ url, bitrate }] }, best version first.
+function ownFiles(t) {
+  const files = (t?.legacy?.extended_entities?.media ?? []).map(m => ({
+    gif: m.type === 'animated_gif', ms: m.video_info?.duration_millis ?? 0,
+    versions: (m.video_info?.variants ?? []).filter(v => v.content_type === 'video/mp4' && v.url?.startsWith('https://'))
+      .map(v => ({ url: v.url, bitrate: v.bitrate ?? 0 })).sort((a, b) => b.bitrate - a.bitrate),
+  })).filter(f => f.versions.length);
+  return files.map((f, i) => ({ ...f, handle: handleOf(t), id: t.rest_id, nth: i + 1, of: files.length }));
+}
+
+// What the save menu offers for a post.
+function saveChoices(post) {
+  return post.files.flatMap(f => f.versions.map(({ url, bitrate }) => {
+    const size = url.match(/\/(\d+)x(\d+)\//);
+    const what = `Save ${f.gif ? 'GIF' : 'video'}${f.of > 1 ? ' ' + f.nth : ''}${f.id === post.id ? '' : ` from @${f.handle}`}`;
+    const megabytes = Number((bitrate * f.ms / 8e9).toFixed(1));
+    return {
+      text: [what, size && !f.gif && `${Math.min(size[1], size[2])}p`, megabytes && `up to ${megabytes} MB`].filter(Boolean).join(', '),
+      url,
+      filename: `${f.handle}-${f.id}${f.nth > 1 ? '-' + f.nth : ''}`.replace(/[^\w-]/g, '') + '.mp4',
+    };
+  }));
+}
+
 function toPost(itemContent) {
   let t = unwrap(itemContent?.tweet_results?.result);
   t = unwrap(t?.legacy?.retweeted_status_result?.result) ?? t;
   const user = t?.core?.user_results?.result;
-  const handle = user?.core?.screen_name ?? user?.legacy?.screen_name;
+  const handle = handleOf(t);
   if (!t?.rest_id || !handle) return null;
+  const quoted = unwrap(t.quoted_status_result?.result);
   return {
     id: t.rest_id,
     handle,
     userId: user.rest_id,
     following: user.relationship_perspectives?.following ?? user.legacy?.following,   // undefined: X did not say
-    text: [ownText(t), ownText(unwrap(t.quoted_status_result?.result))].filter(Boolean).join('\n'),
+    text: [ownText(t), ownText(quoted)].filter(Boolean).join('\n'),
+    files: [...ownFiles(t), ...ownFiles(quoted)],
   };
 }
 
@@ -48,6 +76,16 @@ function readPosts(json) {
     ins.moduleItems?.forEach(i => take(i.item?.itemContent));
   }
   return posts;
+}
+
+// X's "Who to follow" block between posts. Returns whether there was one.
+function dropWhoToFollow(json) {
+  let dropped = false;
+  for (const ins of findInstructions(json)) {
+    const left = ins.entries?.filter(e => !e.entryId?.startsWith('who-to-follow'));
+    if (left && left.length < ins.entries.length) { ins.entries = left; dropped = true; }
+  }
+  return dropped;
 }
 
 // keep(post) decides. Returns how many posts were removed.
