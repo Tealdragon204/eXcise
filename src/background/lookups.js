@@ -11,7 +11,7 @@ const LOOKUP_WINDOW    = 15 * 60_000;
 function createLookups({ fetchAbout, save, now, sleep, onChange }) {
   const waiting = new Map();       // handle -> { priority, seen, tries }
   let remaining = null, reset = 0; // null: not known yet for this window
-  let running = false, broken = false;
+  let running = false, broken = false, wake = null;
 
   function next() {
     let best = null;
@@ -27,8 +27,10 @@ function createLookups({ fetchAbout, save, now, sleep, onChange }) {
   }
 
   async function step({ handle, priority }) {
-    // Short naps, so an urgent account added meanwhile does not wait behind this one.
-    if (!affordable(priority)) return sleep(Math.min(5000, Math.max(1, reset - now())));
+    if (!affordable(priority)) {
+      const nap = Math.min(5000, Math.max(1, reset - now()));
+      return Promise.race([sleep(nap), new Promise(r => { wake = r; })]);
+    }
 
     let r;
     try { r = await fetchAbout(handle); }
@@ -59,6 +61,7 @@ function createLookups({ fetchAbout, save, now, sleep, onChange }) {
       const h = handle.toLowerCase(), w = waiting.get(h);
       if (w) { w.seen++; w.priority = Math.min(w.priority, priority); }
       else waiting.set(h, { priority, seen: 1, tries: 0 });
+      if (priority < 3) wake?.();   // do not let an urgent account wait out a nap
     },
     drop: handle => waiting.delete(handle.toLowerCase()),
     async run() {

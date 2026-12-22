@@ -13,7 +13,7 @@ const postId = article => article.querySelector('a[href*="/status/"] time')?.clo
 // ── Labels ────────────────────────────────────────────────────────
 
 function labelText(a) {
-  if (!a.known) return '· not checked yet';
+  if (!a.known) return '· ?';
   if (!a.country && !a.region) return '· no country listed';
   const flag = COUNTRY_DATA[a.country]?.flag ?? '';
   const place = settings.label === 'region' ? a.region ?? a.country
@@ -24,6 +24,7 @@ function labelText(a) {
 
 function labelTitle(a) {
   return [
+    !a.known && 'Country not checked yet',
     a.basedIn && `Based in: ${a.basedIn}`,
     a.source && `Connected via: ${a.source}`,
     a.renamed && `Changed username ${a.renamed} times`,
@@ -79,7 +80,7 @@ addEventListener('scroll', closeMenu, { passive: true });
 // ── Drawing ───────────────────────────────────────────────────────
 
 const CSS = `
-  .xopt-label { all: unset; align-self: flex-start; width: fit-content; cursor: pointer; font: 12px/1.5 system-ui, sans-serif; color: rgb(113,118,123); }
+  .xopt-label { all: unset; align-self: flex-start; width: fit-content; margin-left: 4px; white-space: nowrap; cursor: pointer; font: 13px/1.5 system-ui, sans-serif; color: rgb(113,118,123); }
   .xopt-label:hover, .xopt-label:focus-visible { text-decoration: underline; }
   .xopt-label.xopt-ok { color: rgb(0,150,100); }
   .xopt-menu { position: fixed; z-index: 100000; display: flex; flex-direction: column; min-width: 220px; padding: 4px 0; border-radius: 12px; background: Canvas; color: CanvasText; color-scheme: light dark; box-shadow: 0 2px 16px rgba(128,128,128,.5); }
@@ -124,22 +125,27 @@ async function drawProfile() {
   drawLabel(name, await ask({ type: 'account', handle }));
 }
 
-let timer = null, drawAll = false, lastProfile = null;
-function redraw(all = false) {
+// No timer here: Firefox slows timers in background tabs, which left labels missing for a long time.
+let busy = false, again = false, drawAll = false, lastProfile = null;
+async function redraw(all = false) {
   drawAll ||= all;
-  timer ??= setTimeout(async () => {
+  again = true;
+  if (busy) return;
+  busy = true;
+  while (again) {
     const everything = drawAll;
-    timer = null; drawAll = false;
+    again = drawAll = false;
     try {
+      cleanUp(settings);
       await drawPosts(everything);
       const name = document.querySelector('[data-testid="UserName"]');
       if (everything || lastProfile !== location.pathname || (name && !name.querySelector('.xopt-label'))) {
         lastProfile = location.pathname;
         await drawProfile();
       }
-      cleanUp(settings);
     } catch (e) { console.error('[XOpt]', e); }
-  }, 100);
+  }
+  busy = false;
 }
 
 async function start() {

@@ -133,3 +133,16 @@ test('an account dropped from the list is not looked up', async () => {
   await L.run();
   assert.deepEqual(x.sent, []);
 });
+test('an urgent account wakes a napping queue at once', async () => {
+  const sent = [];
+  const L = createLookups({
+    now: () => 0, save: () => {}, onChange: () => {},
+    sleep: ms => ms > 1000 ? new Promise(() => {}) : Promise.resolve(),   // naps never end by themselves
+    fetchAbout: async h => { sent.push(h); return { status: 200, about: {}, remaining: 15, reset: 900_000 }; },
+  });
+  L.add('first', 1); L.add('later', 3);
+  L.run(); await settle();
+  assert.deepEqual(sent, ['first']);
+  L.add('now', 2); await settle();
+  assert.deepEqual(sent, ['first', 'now']);
+});

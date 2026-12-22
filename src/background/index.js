@@ -213,7 +213,8 @@ const MESSAGES = {
   settings: () => store.settings,
   set: m => changeSettings(m.changes),
   posts: m => m.ids.map(id => posts.get(id)).filter(Boolean).map(p => {
-    const { verdict, reason } = look(p);
+    const { verdict, reason, lookup } = look(p);
+    if (lookup) lookups.add(p.handle, lookup);   // on screen right now, so it counts as seen again
     return { id: p.id, ...describe(p.handle), inFeed: p.inFeed, reason, verdict: verdict === 'hide' && store.settings.action === 'dim' ? 'dim' : verdict };
   }),
   account: m => {

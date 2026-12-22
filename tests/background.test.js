@@ -108,3 +108,11 @@ test('login tokens are never stored', async () => {
   await tick(700);
   assert.ok(!JSON.stringify(b.storage).includes('CSRF'));
 });
+test('accounts on screen are looked up before ones further down the feed', async () => {
+  const b = await start({ settings: blockIndia, stored: { waiting: [{ handle: 'warm', priority: 1, seen: 1 }] } });
+  await b.respond('HomeTimeline', home(entry('1', 'First', 'x'), entry('2', 'Second', 'x'), entry('3', 'Third', 'x')));
+  await b.send({ type: 'posts', ids: ['3'] });
+  await tick(2300);
+  const asked = b.calls.filter(c => c.url.includes('AboutAccountQuery')).map(c => JSON.parse(new URL(c.url).searchParams.get('variables')).screenName);
+  assert.deepEqual(asked.slice(0, 2), ['warm', 'third']);
+});

@@ -3,7 +3,8 @@
 // Mutes or blocks accounts on X, one at a time.
 // send(handle, 'mute' | 'block' | 'unmute' | 'unblock') -> { status, reset }
 
-const ACTION_GAP = 8000;
+const ACTION_GAP  = 8000;
+const RETRY_AFTER = 24 * 60 * 60_000;
 
 function createActions({ send, allowed, now, sleep, onChange }) {
   let queue = [];              // { handle, action, country, tries }
@@ -34,13 +35,15 @@ function createActions({ send, allowed, now, sleep, onChange }) {
     if (r.status >= 200 && r.status < 300) finish(entry, true);
     else if (++entry.tries >= 3) finish(entry, false);
     onChange();
-    return sleep(ACTION_GAP);
+    return sleep(r.status >= 500 ? 60_000 : ACTION_GAP);
   }
 
   return {
     add(handle, action, country) {
       const h = handle.toLowerCase();
-      if (log.has(h) || queue.some(e => e.handle === h)) return;
+      const old = log.get(h);
+      if (queue.some(e => e.handle === h)) return;
+      if (old && !(old.status === 'failed' && now() - old.time >= RETRY_AFTER)) return;
       queue.push({ handle: h, action, country, tries: 0 });
       onChange();
     },

@@ -105,3 +105,19 @@ test('the queue and log survive a restart', async () => {
   c.A.add('x', 'mute', 'India'); await c.A.run();
   assert.deepEqual(c.x.sent, []);
 });
+test('a failed account may be tried again a day later, not sooner', async () => {
+  let bad = true;
+  const { x, A } = setup({ reply: () => bad ? { status: 500 } : null });
+  A.add('a', 'mute', 'X'); await A.run();
+  bad = false;
+  A.add('a', 'mute', 'X'); await A.run();
+  assert.deepEqual(log(A), { a: 'failed' });
+  x.t += 24 * 60 * 60_000;
+  A.add('a', 'mute', 'X'); await A.run();
+  assert.deepEqual(log(A), { a: 'done' });
+});
+test('server trouble slows the queue down instead of burning through it', async () => {
+  const { x, A } = setup({ reply: () => ({ status: 503 }) });
+  A.add('a', 'mute', 'X'); await A.run();
+  assert.ok(x.t >= 3 * 60_000);
+});
