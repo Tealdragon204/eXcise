@@ -26,6 +26,37 @@ const PAGE = `<!doctype html><title>X</title><body><div data-testid="primaryColu
     }
     return { took, handles: entries.map(e => e.content.itemContent.tweet_results.result.core.user_results.result.core.screen_name) };
   };
+  // Like X's own list: only posts near the screen exist, each at a fixed place, and more are fetched near the end.
+  window.endless = async () => {
+    const TALL = 300, all = [], drawn = new Map(), list = document.createElement('div');
+    let fetching = false;
+    window.fetches = 0;
+    list.style.position = 'relative';
+    feed.append(list);
+    const more = async () => {
+      if (fetching) return;
+      fetching = true; window.fetches++;
+      const json = await (await new Promise(done => { const q = new XMLHttpRequest(); q.open('GET', '/i/api/graphql/AAA/HomeTimeline?from=' + all.length); q.onload = () => done(new Response(q.responseText)); q.send(); })).json();
+      all.push(...json.data.home.home_timeline_urt.instructions[0].entries.map(e => e.content.itemContent.tweet_results.result));
+      list.style.minHeight = all.length * TALL + 'px';
+      fetching = false; draw();
+    };
+    const draw = () => {
+      const top = scrollY - list.offsetTop, from = Math.max(0, Math.floor((top - innerHeight) / TALL)), to = Math.min(all.length, Math.ceil((top + 2 * innerHeight) / TALL));
+      for (const [i, cell] of drawn) if (i < from || i >= to) { cell.remove(); drawn.delete(i); }
+      for (let i = from; i < to; i++) if (!drawn.has(i)) {
+        const post = all[i], handle = post.core.user_results.result.core.screen_name, cell = document.createElement('div');
+        cell.dataset.testid = 'cellInnerDiv'; cell.dataset.n = i;
+        cell.style.cssText = 'position:absolute;width:100%;height:' + TALL + 'px;transform:translateY(' + i * TALL + 'px)';
+        cell.innerHTML = '<article data-testid="tweet"><div data-testid="User-Name">' + handle + '</div><a href="/' + handle + '/status/' + post.rest_id + '"><time>now</time></a><div role="group"><button data-testid="reply"></button></div></article>';
+        drawn.set(i, cell);
+        list.append(cell);
+      }
+      if (all.length * TALL - (top + innerHeight) < 2 * innerHeight) more();
+    };
+    addEventListener('scroll', draw);
+    await more();
+  };
 </script>`;
 
 // Accounts are u1, u2, ...; every third is from India, the others from Canada. x.posts: [{ id, handle, text, replies, likes }]
@@ -47,7 +78,7 @@ async function pretendX({ windowMs, perWindow }) {
         if (x.list === 'stalls') { r.writeHead(200, { 'content-type': 'application/json' }); return r.write('{"results":{'); }
         return say({ results: Object.fromEntries(handles.map(h => [h, { l: countryOf(h), d: `${countryOf(h)} App Store`, a: true, t: Math.floor(Date.now() / 1000) - 60, id: idOf(h) }])) });
       }
-      if (is('HomeTimeline')) return say({ data: { home: { home_timeline_urt: { instructions: [{ type: 'TimelineAddEntries', entries: x.posts.map(p => ({ entryId: `tweet-${p.id}`, content: { itemContent: { tweet_results: { result: {
+      if (is('HomeTimeline')) return say({ data: { home: { home_timeline_urt: { instructions: [{ type: 'TimelineAddEntries', entries: (url.searchParams.has('from') ? x.posts.slice(Number(url.searchParams.get('from'))).slice(0, 20) : x.posts).map(p => ({ entryId: `tweet-${p.id}`, content: { itemContent: { tweet_results: { result: {
         rest_id: p.id, legacy: { full_text: p.text ?? 'hello', reply_count: p.replies ?? 0, favorite_count: p.likes ?? 0 },
         core: { user_results: { result: { rest_id: idOf(p.handle), core: { screen_name: p.handle }, relationship_perspectives: { following: x.follows.has(p.handle) } } } },
       } } } } })) }] } } } });

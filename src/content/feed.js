@@ -178,11 +178,12 @@ async function drawPosts(all) {
 
 // Cuts X's list short instead of hiding the posts after it: X would take hidden ones for an empty page and load more and more.
 let countdown = 0;
+const endMoved = new MutationObserver(() => redraw());   // the first post after the end moves when one above grows, as with "Show more"
 async function drawEnd() {
   const cells = () => here() === '/home' && settings.enabled && settings.stopAfter ? [...document.querySelectorAll('[aria-label="Home timeline"] [data-testid="cellInnerDiv"]')] : [];
   const idOf = cell => { const a = cell.dataset.xopt !== 'hide' && cell.querySelector('article[data-testid="tweet"]'); return a && postId(a); };
   let end = document.querySelector('.xopt-end');
-  const release = () => { end?.remove(); document.querySelector('[data-xopt-cut]')?.removeAttribute('data-xopt-cut'); };
+  const release = () => { endMoved.disconnect(); end?.remove(); document.querySelector('[data-xopt-cut]')?.removeAttribute('data-xopt-cut'); };
   if (!cells().length) return release();
   const { stop, open, readyAt } = await ask({ type: 'portion', ids: cells().map(idOf).filter(Boolean) });
   if (open) return release();
@@ -190,6 +191,8 @@ async function drawEnd() {
   if (list) {
     list.style.setProperty('--xopt-cut', `${cell.getBoundingClientRect().top - list.getBoundingClientRect().top}px`);
     list.dataset.xoptCut = '';
+    endMoved.disconnect();
+    endMoved.observe(cell, { attributes: true, attributeFilter: ['style'] });
     if (end?.previousElementSibling !== list) {
       end?.remove();
       end = document.createElement('div');

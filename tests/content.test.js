@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert');
-const load = require('./load');
+const plainLoad = require('./load');
+const load = (files, names, globals) => plainLoad(files, names, { MutationObserver: class { observe() {} disconnect() {} }, ...globals });
 
 test('the page script keeps asking when the background is not up yet', async () => {
   let asked = 0, observing = false;
@@ -8,7 +9,7 @@ test('the page script keeps asking when the background is not up yet', async () 
   const stub = { createElement: () => ({}), head: { append() {} }, body: {}, querySelector: () => null, querySelectorAll: () => [] };
   load(['content/feed.js'], ['start'], {
     browser: { runtime: { sendMessage, onMessage: { addListener() {} } } }, document: stub, location: { pathname: '/home' },
-    addEventListener() {}, cleanUp() {}, setTimeout: f => setTimeout(f, 1), MutationObserver: class { observe() { observing = true; } },
+    addEventListener() {}, cleanUp() {}, setTimeout: f => setTimeout(f, 1), MutationObserver: class { observe() { observing = true; } disconnect() {} },
   });
   await new Promise(r => setTimeout(r, 50));
   assert.equal(observing, true);

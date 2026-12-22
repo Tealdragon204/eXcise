@@ -1,6 +1,6 @@
 'use strict';
 // XOpt in a real Firefox against a pretend X. Takes a minute and needs Firefox and openssl, so it is not part of `node --test`:
-//   node tests/firefox/run.js
+//   node tests/firefox/run.js [name of one test]
 const assert = require('node:assert'), { startFirefox, wait } = require('./firefox'), { pretendX, countryOf } = require('./pretend-x');
 const people = (n, from) => Array.from({ length: n }, (_, i) => ({ id: String(1000 + from + i), handle: `u${from + i}` }));
 const load = f => f.page(() => (window.wrappedJSObject ?? window).load());
@@ -103,9 +103,53 @@ async function end() {
   } finally { await f.stop(); }
 }
 
+// Several rounds on a list that works like X's: scrolls as far as allowed, never past it, and never makes X load on and on.
+async function rounds() {
+  const x = await pretendX({ windowMs: 900_000, perWindow: 50 }), f = await startFirefox(x.firefox);
+  // Scrolls to the end like a person holding Page Down, and notes every post that came on the screen.
+  const scroll = () => f.page(async () => {
+    const w = window.wrappedJSObject ?? window, seen = new Set(), pause = ms => new Promise(r => setTimeout(r, ms));
+    for (let still = 0, last = -1; still < 5; still = scrollY === last ? still + 1 : 0, last = scrollY, scrollBy(0, innerHeight * .8), await pause(60)) {
+      const cut = document.querySelector('[data-xopt-cut]')?.getBoundingClientRect().bottom ?? Infinity;
+      for (const c of document.querySelectorAll('[data-n]')) { const r = c.getBoundingClientRect(); if (r.top < Math.min(innerHeight, cut) - 1 && r.bottom > 0) seen.add(Number(c.dataset.n)); }
+    }
+    return { last: Math.max(...seen), seen: seen.size, y: scrollY, fetches: w.fetches, wall: document.querySelector('.xopt-end button')?.textContent ?? null };
+  });
+  try {
+    await f.ask({ type: 'set', changes: { stopAfter: 30, stopWait: 1 } });
+    x.posts = people(400, 1);
+    await f.open('https://x.com/home');
+    await f.page(() => (window.wrappedJSObject ?? window).endless());
+    let before = null;
+    for (const end of [30, 60, 90]) {
+      const r = await scroll();
+      assert.equal(r.last, end - 1);
+      assert.equal(r.wall, 'Load 30 more');
+      const idle = await f.page(async () => { const w = window.wrappedJSObject ?? window, n = w.fetches; await new Promise(r => setTimeout(r, 700)); return w.fetches - n; });
+      assert.equal(idle, 0, 'nothing loads while it waits');
+      await f.page(() => scrollTo(0, 0)); await wait(200);   // up to the top and back: the end stays where it is
+      assert.equal((await scroll()).last, end - 1);
+      // "Show more" makes a post taller: X moves those below, and the end moves along.
+      const moved = await f.page(async () => {
+        const cut = () => document.querySelector('[data-xopt-cut]').getBoundingClientRect().height, old = cut();
+        const move = by => { for (const c of document.querySelectorAll('[data-n]')) c.style.transform = `translateY(${c.dataset.n * 300 + by}px)`; };
+        move(120); await new Promise(r => setTimeout(r, 300));
+        const now = cut();
+        move(0); await new Promise(r => setTimeout(r, 300));
+        return [now - old, cut() - old];
+      });
+      assert.deepEqual(moved.map(Math.round), [120, 0], 'the end moves along');
+      before = await f.page(() => scrollY);
+      await f.click('.xopt-end button'); await wait(1500);
+      assert.ok(Math.abs(await f.page(() => scrollY) - before) < 2, 'the page does not jump');
+    }
+  } finally { await f.stop(); }
+}
+
 (async () => {
   let failed = false;
-  await Promise.all(Object.entries({ consent, list, end, unattended }).map(async ([name, test]) => {
+  await Promise.all(Object.entries({ consent, list, end, rounds, unattended }).map(async ([name, test]) => {
+    if (process.argv[2] && process.argv[2] !== name) return;
     const start = Date.now();
     try { await test(); console.log(`ok      ${name} (${Math.round((Date.now() - start) / 1000)} s)`); }
     catch (e) { failed = true; console.log(`FAILED  ${name}: ${e.message}`); }
