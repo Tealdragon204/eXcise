@@ -7,10 +7,9 @@ const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
 
 const unwrap = r => r?.tweet ?? r;   // TweetWithVisibilityResults keeps the post one level down
 
-function ownText(t) {
-  const text = t?.note_tweet?.note_tweet_results?.result?.text ?? t?.legacy?.full_text ?? '';
-  return text.replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ENTITIES[e]);
-}
+const decode = text => text.replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ENTITIES[e]);
+const longText = t => t?.note_tweet?.note_tweet_results?.result;
+const ownText = t => decode(longText(t)?.text ?? t?.legacy?.full_text ?? '');
 
 const handleOf = t => t?.core?.user_results?.result?.core?.screen_name ?? t?.core?.user_results?.result?.legacy?.screen_name;
 
@@ -38,6 +37,36 @@ function saveChoices(post) {
   }));
 }
 
+// The text as X shows it: readable links, and no links to the photos or the quoted post that are shown anyway.
+function shownText(t, quoted) {
+  const { full_text = '', display_text_range: range = [], entities = {} } = t.legacy ?? {}, long = longText(t);
+  let text = long?.text ?? [...full_text].slice(...range).join('');
+  for (const u of (long?.entity_set ?? entities).urls ?? [])
+    text = text.replaceAll(u.url, quoted && u.expanded_url?.endsWith('/' + quoted.rest_id) ? '' : u.display_url ?? u.url);
+  for (const m of entities.media ?? []) text = text.replaceAll(m.url, '');
+  return decode(text).trim();
+}
+
+// What a picture of the post needs.
+function toCard(t, isQuoted = false) {
+  const user = t?.core?.user_results?.result, quoted = unwrap(t?.quoted_status_result?.result);
+  if (!t?.rest_id || !handleOf(t)) return null;
+  return {
+    id: t.rest_id,
+    handle: handleOf(t),
+    name: user.core?.name ?? user.legacy?.name ?? handleOf(t),
+    verified: !!user.is_blue_verified,
+    avatar: user.avatar?.image_url?.replace('_normal.', '_200x200.') ?? null,
+    time: Date.parse(t.legacy?.created_at),
+    text: shownText(t, quoted),
+    images: (t.legacy?.extended_entities?.media ?? []).filter(m => m.media_url_https).map(m => ({
+      url: m.media_url_https + '?name=medium', width: m.original_info?.width ?? 16, height: m.original_info?.height ?? 9, video: m.type !== 'photo',
+    })),
+    replyTo: t.legacy?.in_reply_to_status_id_str ?? null,
+    quote: isQuoted ? null : toCard(quoted, true),
+  };
+}
+
 function toPost(itemContent) {
   let t = unwrap(itemContent?.tweet_results?.result);
   t = unwrap(t?.legacy?.retweeted_status_result?.result) ?? t;
@@ -52,6 +81,7 @@ function toPost(itemContent) {
     following: user.relationship_perspectives?.following ?? user.legacy?.following,   // undefined: X did not say
     text: [ownText(t), ownText(quoted)].filter(Boolean).join('\n'),
     files: [...ownFiles(t), ...ownFiles(quoted)],
+    card: toCard(t),
   };
 }
 

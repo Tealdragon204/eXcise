@@ -2,7 +2,7 @@
 
 Firefox extension (Manifest V2) that makes the X feed calmer: it filters posts by the author's country and by topic, and can mute or block those accounts on X so the phone feed improves too.
 
-Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: `docs/superpowers/specs/2026-12-22-video-saver-design.md`. Later features, in the user's order: tweet cards, video + tweet combiner, ragebait detection, NSFW.
+Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: `docs/superpowers/specs/2026-12-22-video-saver-design.md`. Cards: `docs/superpowers/specs/2026-12-22-tweet-cards-design.md`. Later features, in the user's order: video + tweet combiner, ragebait detection, NSFW.
 
 ## How it works
 
@@ -11,7 +11,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 3. Unknown authors go to `background/lookups.js`. When an answer arrives, posts already on screen are judged again.
 4. `content/feed.js` only draws: country labels, the click menu, dimming, and hiding posts already on screen.
 5. `background/actions.js` mutes or blocks, if the user turned that on.
-6. Save button: `saveChoices()` in `background/feed.js` lists a post's video files, and Firefox downloads the chosen one.
+6. Save button: `savesFor()` in `background/index.js` lists what can be saved. Video files come from `saveChoices()` in `background/feed.js`; pictures of posts and threads are drawn by `background/cards.js`.
 
 `shared/rules.js`, `background/feed.js`, `lookups.js` and `actions.js` never touch the browser directly, so they can be tested in Node.
 

@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert');
 const load = require('./load');
-const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/lookups.js', 'background/actions.js', 'background/store.js', 'background/index.js'];
+const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/lookups.js', 'background/actions.js', 'background/store.js', 'background/index.js'];
 
 // A fake Firefox. X answers lookups from `abouts`; everything sent to X is recorded in `calls`.
 async function start({ settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
@@ -28,7 +28,8 @@ async function start({ settings, abouts = {}, stored = {}, follows = [], reply }
     return { status: 200, headers: { get: h => ({ 'x-rate-limit-remaining': '40', 'x-rate-limit-reset': String(Date.now() / 1000 + 900) })[h] ?? null },
       json: async () => ({ data: { user_result_by_screen_name: { result: { about_profile: abouts[handle] } } } }) };
   };
-  load(FILES, ['judge'], { console: { error: (...a) => errors.push(a) }, browser, fetch, URL, URLSearchParams, TextDecoder, TextEncoder, Blob, clearTimeout,
+  load(FILES, ['x: drawCards = async () => new Blob([])'],   // no page to draw on here
+    { console: { error: (...a) => errors.push(a) }, browser, fetch, URL, URLSearchParams, TextDecoder, TextEncoder, Blob, clearTimeout,
     setTimeout: (...a) => setTimeout(...a).unref(),   // the queues nap for seconds; do not make Node wait for that
     structuredClone });
   await tick();
@@ -204,8 +205,7 @@ test('saves the chosen file of a post under a readable name', async () => {
   e.content.itemContent.tweet_results.result.legacy.extended_entities = { media: [{ type: 'video', video_info: { duration_millis: 1000, variants: [
     { content_type: 'video/mp4', bitrate: 800, url: 'https://cdn.example/480x270/low.mp4' }, { content_type: 'video/mp4', bitrate: 900, url: 'https://cdn.example/1280x720/high.mp4' }] } }] };
   await b.respond('UserTweets', home(e));
-  const [p] = await b.send({ type: 'posts', ids: ['1'] });
-  assert.equal(p.saves.length, 2);
+  assert.deepEqual([...await b.send({ type: 'saves', id: '1' })], ['Save video, 720p, up to 0 MB', 'Save video, 270p, up to 0 MB', 'Save post as picture'].map(t => t.replace(', up to 0 MB', '')));
   await b.send({ type: 'save', id: '1', n: 1 });
   assert.deepEqual(b.calls.filter(c => c.download).map(c => c.download), [{ url: 'https://cdn.example/480x270/low.mp4', filename: 'Ann-1.mp4', conflictAction: 'uniquify' }]);
 });
@@ -215,4 +215,24 @@ test('"Who to follow" inside the feed goes when it is switched off, and stays ot
   const left = async cleanup => shown(await (await start({ settings: { cleanup } })).respond('HomeTimeline', home(entry('1', 'A', 'x'), wtf)));
   assert.equal(await left({ hideWhoToFollow: true }), '1');
   assert.notEqual(await left({}), '1');
+});
+
+test('offers the whole thread once X has loaded more of it', async () => {
+  const b = await start({});
+  const reply = entry('2', 'Ann', 'more');
+  reply.content.itemContent.tweet_results.result.legacy.in_reply_to_status_id_str = '1';
+  await b.respond('HomeTimeline', home(reply));
+  assert.deepEqual([...await b.send({ type: 'saves', id: '2' })], ['Save post as picture']);
+  await b.respond('TweetDetail', home(entry('1', 'Bob', 'first'), reply));
+  assert.deepEqual([...await b.send({ type: 'saves', id: '2' })], ['Save post as picture', 'Save thread as picture, 2 posts']);
+});
+
+test('pictures with photos are saved as JPEG, text alone as PNG', async () => {
+  const b = await start({});
+  const photo = entry('1', 'Ann', 'x'), quoting = entry('2', 'Bob', 'y');
+  photo.content.itemContent.tweet_results.result.legacy.extended_entities = { media: [{ type: 'photo', media_url_https: 'https://pbs.twimg.com/media/a.jpg' }] };
+  quoting.content.itemContent.tweet_results.result.quoted_status_result = { result: photo.content.itemContent.tweet_results.result };
+  await b.respond('HomeTimeline', home(photo, quoting, entry('3', 'Cy', 'z')));
+  for (const [id, name] of [['1', 'Ann-1.jpg'], ['2', 'Bob-2.jpg'], ['3', 'Cy-3.png']]) await b.send({ type: 'save', id, n: 0 });
+  assert.deepEqual(b.calls.filter(c => c.download).map(c => c.download.filename), ['Ann-1.jpg', 'Bob-2.jpg', 'Cy-3.png']);
 });

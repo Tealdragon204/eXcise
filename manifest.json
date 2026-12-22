@@ -10,6 +10,7 @@
       "src/shared/countries.js",
       "src/shared/rules.js",
       "src/background/feed.js",
+      "src/background/cards.js",
       "src/background/lookups.js",
       "src/background/actions.js",
       "src/background/store.js",

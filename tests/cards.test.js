@@ -1,0 +1,59 @@
+'use strict';
+const test = require('node:test'), assert = require('node:assert');
+const { toCard, threadOf } = require('./load')(['background/feed.js', 'background/cards.js'], ['toCard', 'threadOf']);
+const plain = x => JSON.parse(JSON.stringify(x));
+
+// Shapes copied from live X on 2026-12-22.
+const raw = (text, legacy = {}, extra = {}) => ({
+  rest_id: '10',
+  core: { user_results: { result: { core: { name: 'Ann & co', screen_name: 'Ann' }, avatar: { image_url: 'https://pbs.twimg.com/profile_images/1/a_normal.jpg' }, is_blue_verified: true } } },
+  legacy: { full_text: text, created_at: 'Fri Dec 18 17:17:12 +0000 2026', display_text_range: [0, [...text].length], entities: {}, ...legacy }, ...extra,
+});
+
+test('takes what a card shows', () => assert.deepEqual(plain(toCard(raw('hi'))), {
+  id: '10', handle: 'Ann', name: 'Ann & co', verified: true, avatar: 'https://pbs.twimg.com/profile_images/1/a_200x200.jpg',
+  time: Date.UTC(2026, 11, 18, 17, 17, 12), text: 'hi', images: [], replyTo: null, quote: null,
+}));
+test('links read as on X; media links, reply names and HTML codes are cleaned up', () => {
+  const t = raw('@Bob 👍 R&amp;B https://t.co/aa https://t.co/pic', {
+    display_text_range: [5, 30], in_reply_to_status_id_str: '9',
+    entities: { urls: [{ url: 'https://t.co/aa', display_url: 'example.com/x…' }], media: [{ url: 'https://t.co/pic' }] },
+  });
+  const c = toCard(t);
+  assert.equal(c.text, '👍 R&B example.com/x…');
+  assert.equal(c.replyTo, '9');
+});
+test('long posts use their full text', () => {
+  const note = { note_tweet_results: { result: { text: 'long https://t.co/b text', entity_set: { urls: [{ url: 'https://t.co/b', display_url: 'b.com' }] } } } };
+  assert.equal(toCard(raw('long…', {}, { note_tweet: note })).text, 'long b.com text');
+});
+test('photos and video stills with their shape', () => {
+  const media = type => ({ type, media_url_https: `https://pbs.twimg.com/media/${type}.jpg`, original_info: { width: 800, height: 600 } });
+  assert.deepEqual(plain(toCard(raw('x', { extended_entities: { media: [media('photo'), media('video')] } })).images), [
+    { url: 'https://pbs.twimg.com/media/photo.jpg?name=medium', width: 800, height: 600, video: false },
+    { url: 'https://pbs.twimg.com/media/video.jpg?name=medium', width: 800, height: 600, video: true },
+  ]);
+});
+test('a quoted post comes along once, and the link to it goes', () => {
+  const q = raw('inner', {}, { rest_id: '5', quoted_status_result: { result: raw('deeper') } });
+  const c = toCard(raw('look https://t.co/q', { entities: { urls: [{ url: 'https://t.co/q', display_url: 'x.com/i/status/5', expanded_url: 'https://x.com/i/status/5' }] } }, { quoted_status_result: { result: q } }));
+  assert.equal(c.text, 'look');
+  assert.equal(c.quote.text, 'inner');
+  assert.equal(c.quote.quote, null);
+});
+
+const posts = list => new Map(list.map(([id, handle, replyTo]) => [id, { id, handle, card: { id, handle, replyTo } }]));
+const thread = (all, id) => threadOf(all.get(id), all).map(c => c.id).join();
+test('a thread is what came before, the post, and the author\'s own follow-ups', () => {
+  const all = posts([['1', 'Ann', null], ['2', 'Bob', '1'], ['3', 'Cy', '2'], ['4', 'Dee', '3'], ['5', 'Cy', '3'], ['6', 'cy', '5'], ['7', 'Bob', '6']]);
+  assert.equal(thread(all, '3'), '1,2,3,5,6');
+  assert.equal(thread(all, '1'), '1');
+});
+test('a missing or circular reply link just ends the thread', () => {
+  assert.equal(thread(posts([['2', 'Bob', '1']]), '2'), '2');
+  assert.equal(thread(posts([['1', 'Bob', '2'], ['2', 'Bob', '1']]), '2').split(',').length, 2);
+});
+test('threads stop at 20 posts each way', () => {
+  const all = posts(Array.from({ length: 100 }, (_, i) => [String(i), 'Ann', i ? String(i - 1) : null]));
+  assert.equal(threadOf(all.get('50'), all).length, 41);
+});

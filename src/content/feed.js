@@ -89,11 +89,11 @@ const SAVE_ICON = 'M11 3h2v9.6l3.3-3.3 1.4 1.4L12 16.4l-5.7-5.7 1.4-1.4 3.3 3.3V
 function drawSave(article, p) {
   const bar = article.querySelector('[data-testid="reply"]')?.closest('[role="group"]');
   let b = article.querySelector('.xopt-save');
-  if (!p?.saves.length || !bar) return b?.remove();
+  if (!p || !bar) return b?.remove();
   if (!b) {
     b = document.createElement('button');
     b.className = 'xopt-save';
-    b.title = b.ariaLabel = 'Save video or GIF';
+    b.title = b.ariaLabel = 'Save';
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     svg.setAttribute('viewBox', '0 0 24 24');
     path.setAttribute('d', SAVE_ICON);
@@ -101,12 +101,14 @@ function drawSave(article, p) {
     b.append(svg);
     bar.append(b);
   }
-  const save = n => ask({ type: 'save', id: p.id, n }).catch(e => alert(`XOpt could not save this: ${e.message}`));
-  b.onclick = e => {
+  const dark = !/rgb\(255, 255, 255\)/.test(getComputedStyle(document.body).backgroundColor);
+  const save = n => ask({ type: 'save', id: p.id, n, dark }).catch(e => alert(`XOpt could not save this: ${e.message}`));
+  b.onclick = async e => {
     e.preventDefault();
     e.stopPropagation();
-    if (p.saves.length === 1) save(0);
-    else showMenu(b, p.saves.map((text, n) => [text, () => save(n)]));
+    const saves = await ask({ type: 'saves', id: p.id });
+    if (saves.length === 1) save(0);
+    else showMenu(b, saves.map((text, n) => [text, () => save(n)]));
   };
 }
 

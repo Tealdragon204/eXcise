@@ -230,6 +230,16 @@ async function changeSettings(changes) {
   return store.settings;
 }
 
+function savesFor(post) {
+  const thread = threadOf(post, posts), name = `${post.handle}-${post.id}`;
+  const picture = (text, cards, filename) => ({ text, cards, filename: `${filename}.${hasImages(cards) ? 'jpg' : 'png'}` });
+  return [
+    ...saveChoices(post),
+    picture('Save post as picture', [post.card], name),
+    ...(thread.length > 1 ? [picture(`Save thread as picture, ${thread.length} posts`, thread, `${name}-thread`)] : []),
+  ];
+}
+
 const MESSAGES = {
   settings: () => store.settings,
   set: m => changeSettings(m.changes),
@@ -237,14 +247,17 @@ const MESSAGES = {
     const found = m.ids.map(id => posts.get(id)).filter(Boolean).map(p => {
       const j = p.inFeed ? handle(p) : look(p);   // judged again: the settings may have changed since it loaded
       if (j.lookup) lookups.add(p.handle, j.lookup);   // on screen right now, so it goes first
-      return { id: p.id, ...describe(p.handle), saves: saveChoices(p).map(c => c.text), inFeed: p.inFeed, reason: j.reason, verdict: j.verdict === 'hide' && store.settings.action === 'dim' ? 'dim' : j.verdict };
+      return { id: p.id, ...describe(p.handle), inFeed: p.inFeed, reason: j.reason, verdict: j.verdict === 'hide' && store.settings.action === 'dim' ? 'dim' : j.verdict };
     });
     work();
     return found;
   },
-  save: m => {
-    const { url, filename } = saveChoices(posts.get(m.id))[m.n];
-    return browser.downloads.download({ url, filename, conflictAction: 'uniquify' });
+  saves: m => savesFor(posts.get(m.id)).map(s => s.text),
+  async save(m) {
+    const s = savesFor(posts.get(m.id))[m.n];
+    const url = s.url ?? URL.createObjectURL(await drawCards(s.cards, m.dark));
+    await browser.downloads.download({ url, filename: s.filename, conflictAction: 'uniquify' });
+    if (s.cards) setTimeout(() => URL.revokeObjectURL(url), 60_000);
   },
   account: m => {
     if (!store.accounts.has(key(m.handle))) { lookups.add(m.handle, 2); work(); }
