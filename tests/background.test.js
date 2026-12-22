@@ -21,7 +21,9 @@ async function start({ settings, abouts = {}, stored = {} } = {}) {
     return { status: 200, headers: { get: h => ({ 'x-rate-limit-remaining': '40', 'x-rate-limit-reset': String(Date.now() / 1000 + 900) })[h] ?? null },
       json: async () => ({ data: { user_result_by_screen_name: { result: { about_profile: abouts[handle] } } } }) };
   };
-  load(FILES, ['judge'], { console: { error: (...a) => errors.push(a) }, browser, fetch, URL, URLSearchParams, TextDecoder, TextEncoder, Blob, setTimeout, clearTimeout, structuredClone });
+  load(FILES, ['judge'], { console: { error: (...a) => errors.push(a) }, browser, fetch, URL, URLSearchParams, TextDecoder, TextEncoder, Blob, clearTimeout,
+    setTimeout: (...a) => setTimeout(...a).unref(),   // the queues nap for seconds; do not make Node wait for that
+    structuredClone });
   await tick();
   const send = m => hooks.message(m);
   const respond = async (op, body) => {
