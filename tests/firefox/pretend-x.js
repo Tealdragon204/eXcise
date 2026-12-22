@@ -13,7 +13,7 @@ function certificates() {
 }
 
 // Only what XOpt needs of X's page. load() gets the feed like X does and draws it.
-const PAGE = `<!doctype html><title>X</title><body><div data-testid="primaryColumn"><div aria-label="Home timeline" id="feed"></div></div><script>
+const PAGE = `<!doctype html><title>X</title><body><a data-testid="AppTabBar_Profile_Link" href="/me"></a><div data-testid="primaryColumn"><div aria-label="Home timeline" id="feed"></div></div><script>
   window.load = async () => {
     const start = performance.now();
     const json = await new Promise((done, failed) => { const q = new XMLHttpRequest(); q.open('GET', '/i/api/graphql/AAA/HomeTimeline'); q.onload = () => done(JSON.parse(q.responseText)); q.onerror = failed; q.send(); });
@@ -49,12 +49,16 @@ const PAGE = `<!doctype html><title>X</title><body><div data-testid="primaryColu
         cell.dataset.testid = 'cellInnerDiv'; cell.dataset.n = i;
         cell.style.cssText = 'position:absolute;width:100%;height:' + TALL + 'px;transform:translateY(' + i * TALL + 'px)';
         cell.innerHTML = '<article data-testid="tweet"><div data-testid="User-Name">' + handle + '</div><a href="/' + handle + '/status/' + post.rest_id + '"><time>now</time></a><div role="group"><button data-testid="reply"></button></div></article>';
+        const next = [...drawn.keys()].filter(j => j > i);
+        list.insertBefore(cell, next.length ? drawn.get(Math.min(...next)) : null);
         drawn.set(i, cell);
-        list.append(cell);
       }
       if (all.length * TALL - (top + innerHeight) < 2 * innerHeight) more();
     };
     addEventListener('scroll', draw);
+    const change = (...how) => { all.splice(...how); for (const c of drawn.values()) c.remove(); drawn.clear(); list.style.minHeight = all.length * TALL + 'px'; draw(); };
+    window.insert = (at, id, handle) => change(at, 0, { rest_id: id, core: { user_results: { result: { core: { screen_name: handle } } } } });
+    window.drop = at => change(at, 1);
     await more();
   };
 </script>`;

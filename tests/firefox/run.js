@@ -146,9 +146,72 @@ async function rounds() {
   } finally { await f.stop(); }
 }
 
+// The end of the feed never takes away what the user is reading, and other tabs and new posts do not get around it.
+async function edges() {
+  const x = await pretendX({ windowMs: 900_000, perWindow: 50 }), f = await startFirefox(x.firefox);
+  const other = await f.tab().then(async first => f.tab(first));   // the settings stay in a tab of their own
+  const set = async changes => { const tab = await f.tab(other); await f.ask({ type: 'set', changes }); await f.tab(tab); await wait(400); };
+  const open = async () => { await f.open('https://x.com/home'); await f.page(() => (window.wrappedJSObject ?? window).endless()); await wait(500); };
+  const call = async (name, ...args) => { await f.page((name, args) => { (window.wrappedJSObject ?? window)[name](...args); }, name, args); await wait(500); };
+  const view = () => f.page(() => {
+    const bottom = Math.min(innerHeight, document.querySelector('[data-xopt-cut]')?.getBoundingClientRect().bottom ?? Infinity);
+    return { y: Math.round(scrollY), wall: !!document.querySelector('.xopt-end'), posts: [...document.querySelectorAll('[data-n]')].filter(c => { const r = c.getBoundingClientRect(); return r.top < bottom - 1 && r.bottom > 1; }).map(c => Number(c.dataset.n)) };
+  });
+  const to = async y => { await f.page(y => scrollTo(0, y), y); await wait(200); return view(); };
+  const by = async dy => { await f.page(dy => scrollBy(0, dy), dy); await wait(150); return view(); };
+  const down = async () => { let v = await view(); for (let y = -1; y !== v.y;) { y = v.y; v = await by(500); } return v; };
+  const up = async (steps, why) => { let { y } = await view(); for (let i = 0; i < steps; i++) { const v = await by(-600); assert.deepEqual([v.y, v.posts.length > 1], [y - 600, true], why); y = v.y; } };
+  try {
+    x.posts = people(400, 1);
+    await open();
+    for (let i = 0; i < 20; i++) await by(600);
+    const deep = Math.max(...(await view()).posts);
+    await set({ stopAfter: 10, stopWait: 1 });
+    await up(8, 'switched on far down, then back up');
+    assert.equal((await to(0)).posts[0], 0);
+    const end = await down();
+    assert.ok(end.wall && Math.max(...end.posts) >= deep, 'what was shown stays');
+
+    await set({ stopAfter: 20 });
+    await open(); await to(1e7); await to(1e7);
+    await up(6, 'End key, then back up');
+
+    await set({ stopAfter: 11 });
+    await open(); await down();
+    const top = await to(0);
+    await call('insert', 0, '9001', 'me');
+    assert.deepEqual((await view()).posts, top.posts, 'an own post');
+    await call('insert', 3, '9002', 'me');
+    assert.deepEqual((await view()).posts, top.posts, 'an own reply');
+    assert.ok((await down()).wall, 'the end is still there');
+    await to(0);
+    await call('insert', 0, '9003', 'stranger');
+    assert.deepEqual((await view()).posts, [], 'new posts on top wait for the button');
+    await call('drop', 0);
+    assert.deepEqual((await view()).posts, top.posts, 'the feed is back when the new post is gone');
+
+    await set({ stopAfter: 12 });
+    await open();
+    const a = Math.max(...(await down()).posts), first = await f.tab();
+    x.posts = people(400, 1001);
+    await open();
+    assert.deepEqual((await view()).posts, []);
+    const second = await f.tab(first);
+    await f.click('.xopt-end button'); await wait(1500);
+    assert.equal(Math.max(...(await down()).posts), a + 12, 'a second tab takes nothing');
+    await f.tab(second); await wait(400);
+    assert.deepEqual((await view()).posts, [], 'and gets nothing');
+  } finally { await f.stop(); }
+}
+
 // What only a browser can do: read and write video, and draw posts.
 async function saves() {
-  const f = await startFirefox();
+  const files = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'xopt-saved-')), f = await startFirefox({ prefs: { 'browser.download.folderList': 2, 'browser.download.dir': files } });
+  const server = require('node:http').createServer((q, r) => {
+    r.writeHead(200, { 'content-type': 'video/mp4', 'content-length': 50_000 });
+    if (q.url === '/whole') return r.end(Buffer.alloc(50_000));
+    r.write(Buffer.alloc(5000)); setTimeout(() => r.destroy(), 300);   // the connection breaks
+  }).listen(0, '127.0.0.1');
   try {
     const host = await f.browser(() => WebExtensionPolicy.getByID('xopt@tealdragon204').mozExtensionHostname);
     await f.open(`moz-extension://${host}/_generated_background_page.html`);
@@ -169,12 +232,14 @@ async function saves() {
     assert.ok(made.gif[1] && made.video[1]);
     assert.ok(made.pages > 2);
     assert.equal(made.width, 1200, 'long posts stay readable');
-  } finally { await f.stop(); }
+    await f.page(async at => { const w = window.wrappedJSObject ?? window; await w.downloadFirst(w.JSON.parse(JSON.stringify([at + '/broken', at + '/whole'])), 'Ann-1.mp4'); }, `http://127.0.0.1:${server.address().port}`);
+    assert.deepEqual(fs.readdirSync(files).map(n => [n, fs.statSync(path.join(files, n)).size]), [['Ann-1.mp4', 50_000]], 'nothing is left of a broken download');
+  } finally { server.close(); await f.stop(); }
 }
 
 (async () => {
   let failed = false;
-  await Promise.all(Object.entries({ consent, saves, list, end, rounds, unattended }).map(async ([name, test]) => {
+  await Promise.all(Object.entries({ consent, saves, list, end, rounds, edges, unattended }).map(async ([name, test]) => {
     if (process.argv[2] && process.argv[2] !== name) return;
     const start = Date.now();
     try { await test(); console.log(`ok      ${name} (${Math.round((Date.now() - start) / 1000)} s)`); }

@@ -62,6 +62,13 @@ async function startFirefox({ profile = fs.mkdtempSync(path.join(os.tmpdir(), 'x
       const { value } = await send('WebDriver:FindElement', { using: 'css selector', value: selector });
       await send('WebDriver:ElementClick', { id: Object.values(value)[0] });
     },
+    // Goes to another tab, or a new one, and returns the one it left.
+    async tab(handle) {
+      await send('Marionette:SetContext', { value: 'content' });
+      const left = (await send('WebDriver:GetWindowHandle')).value;
+      await send('WebDriver:SwitchToWindow', { handle: handle ?? (await send('WebDriver:NewWindow', { type: 'tab' })).handle, focus: true });
+      return left;
+    },
     async openSettings() {
       const host = await f.browser(id => WebExtensionPolicy.getByID(id).mozExtensionHostname, ID);
       await f.open(`moz-extension://${host}/src/options/index.html`);

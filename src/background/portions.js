@@ -9,15 +9,16 @@ const BREAK = 30 * 60_000;   // after so long without new posts, start afresh
 function createPortions({ now, sleep, size, wait, onOpen }) {
   let shown = new Set(), left = 0, last = -Infinity, portion = 0, readyAt = 0;
   return {
-    // ids: the posts on the page, from the top. stop: the first that is too many, or null.
-    look(ids) {
+    // ids: the posts on the page, from the top; the first `passed` of them are no further down than the user already was.
+    // stop: the first that is too many, or null.
+    look(ids, passed = 0) {
       let stop = null;
       if (portion !== size() || now() - last >= BREAK) { portion = left = size(); shown = new Set(); last = now(); }
-      if (portion) for (const id of ids) {
+      if (portion) for (const [i, id] of ids.entries()) {
         if (shown.has(id)) continue;
-        if (!left) { stop = id; break; }
+        if (!left && i >= passed) { stop = id; break; }
         shown.add(id);
-        left--;
+        if (left) left--;
         last = now();
       }
       return { stop, open: !portion || left > 0, readyAt };

@@ -12,9 +12,9 @@ const isProfile = () => !/^\/(home|search|explore|notifications|messages|setting
 let page = null;
 const here = () => page && /^\/(compose|i\/flow)\/|\/(photo|video)\/\d+/.test(location.pathname) ? page : page = location.pathname;
 const hidesHere = () => /^\/(home|search|hashtag\/[^/]+|\w+\/status\/\d+)(\/|$)/.test(here());
-const openedPost = () => location.pathname.match(/\/status\/(\d+)/)?.[1];
+const openedPost = () => here().match(/\/status\/(\d+)/)?.[1];
 // In a conversation: the opened post and those above it, which it answers. ids: the posts on the page, from the top.
-const spared = (id, ids) => ids.indexOf(id) <= ids.indexOf(openedPost());
+const spared = (id, ids) => !!openedPost() && ids.indexOf(id) <= ids.indexOf(openedPost());
 const postId = article => article.querySelector('a[href*="/status/"] time')?.closest('a').getAttribute('href').match(/\/status\/(\d+)/)?.[1];
 
 // ── Labels ────────────────────────────────────────────────────────
@@ -179,17 +179,35 @@ async function drawPosts(all) {
 // Cuts X's list short instead of hiding the posts after it: X would take hidden ones for an empty page and load more and more.
 let countdown = 0;
 const endMoved = new MutationObserver(() => redraw());   // the first post after the end moves when one above grows, as with "Show more"
+const reached = new WeakMap();   // X's list -> how far down it was shown: { ids, last: the lowest post, deep: its place, atTop }
 async function drawEnd() {
-  const cells = () => here() === '/home' && settings.enabled && settings.stopAfter ? [...document.querySelectorAll('[aria-label="Home timeline"] [data-testid="cellInnerDiv"]')] : [];
-  const idOf = cell => { const a = cell.dataset.xopt !== 'hide' && cell.querySelector('article[data-testid="tweet"]'); return a && postId(a); };
+  if (document.hidden) return;   // a tab in the background must not use up posts; it catches up when it is looked at
+  const cells = here() === '/home' && settings.enabled && settings.stopAfter ? [...document.querySelectorAll('[aria-label="Home timeline"] [data-testid="cellInnerDiv"]')] : [];
   let end = document.querySelector('.xopt-end');
-  const release = () => { endMoved.disconnect(); end?.remove(); document.querySelector('[data-xopt-cut]')?.removeAttribute('data-xopt-cut'); };
-  if (!cells().length) return release();
-  const { stop, open, readyAt } = await ask({ type: 'portion', ids: cells().map(idOf).filter(Boolean) });
+  const cut = document.querySelector('[data-xopt-cut]');
+  const release = () => { endMoved.disconnect(); end?.remove(); cut?.removeAttribute('data-xopt-cut'); };
+  if (!cells.length) return release();
+  const list = cells[0].parentElement, start = list.getBoundingClientRect().top, me = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]')?.getAttribute('href');
+  const posts = [];   // neither hidden ones nor the user's own, which X adds by itself
+  for (const cell of cells) {
+    const article = cell.dataset.xopt !== 'hide' && cell.querySelector('article[data-testid="tweet"]'), id = article && postId(article);
+    if (id && !(me && article.querySelector(`a[href^="${me}/status/${id}"]`))) posts.push({ id, cell, at: cell.getBoundingClientRect().top - start });
+  }
+  const r = reached.get(list) ?? { ids: new Set(), last: null, deep: -1, atTop: false };
+  reached.set(list, r);
+  r.deep = posts.find(p => p.id === r.last)?.at ?? r.deep;   // places change when posts above grow or come in
+  if (cells[0].getBoundingClientRect().top - start < 1 && posts.length) {
+    if (r.atTop && !r.ids.has(posts[0].id)) r.deep = -1;   // new posts on top were not scrolled past
+    r.atTop = true;
+  }
+  const { stop, open, readyAt } = await ask({ type: 'portion', ids: posts.map(p => p.id), passed: posts.filter(p => p.at <= r.deep).length });
+  const shown = stop ? posts.slice(0, posts.findIndex(p => p.id === stop)) : posts, lowest = shown[shown.length - 1];
+  for (const p of shown) r.ids.add(p.id);
+  if (lowest && lowest.at >= r.deep) { r.last = lowest.id; r.deep = lowest.at; }
   if (open) return release();
-  const cell = stop && cells().find(c => idOf(c) === stop), list = cell?.parentElement;
-  if (list) {
-    list.style.setProperty('--xopt-cut', `${cell.getBoundingClientRect().top - list.getBoundingClientRect().top}px`);
+  if (stop) {
+    const { cell, at } = posts[shown.length];
+    list.style.setProperty('--xopt-cut', `${at}px`);
     list.dataset.xoptCut = '';
     endMoved.disconnect();
     endMoved.observe(cell, { attributes: true, attributeFilter: ['style'] });
@@ -204,6 +222,7 @@ async function drawEnd() {
       list.after(end);
     }
   }
+  else if (lowest && parseFloat(list.style.getPropertyValue('--xopt-cut')) <= lowest.at) return release();   // what stood at the end is gone
   if (!end) return;   // the end is further down than X has drawn yet
   const seconds = Math.ceil((readyAt - Date.now()) / 1000), more = end.querySelector('button');
   const says = readyAt ? `Loading ${settings.stopAfter} more in ${Math.max(0, seconds)} s` : `Load ${settings.stopAfter} more`;
@@ -252,6 +271,7 @@ async function start() {
   style.textContent = CSS;
   document.head.append(style);
   new MutationObserver(() => redraw()).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('visibilitychange', () => redraw());
   browser.runtime.onMessage.addListener(async m => {
     if (m.type !== 'changed') return;
     settings = await ask({ type: 'settings' });

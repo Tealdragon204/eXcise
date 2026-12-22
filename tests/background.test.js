@@ -14,7 +14,7 @@ async function start({ combine = null, gif = null, refuses = () => null, cancels
     permissions: { onRemoved: event('permissionGone') },
     runtime: { getURL: () => 'moz-extension://me/', onMessage: event('message'), openOptionsPage() {} },
     browserAction: { onClicked: event('click'), setBadgeText: ({ text }) => badges.push(text) },
-    downloads: { download: async o => { calls.push({ download: { ...o } }); if (cancels) throw new Error('Download canceled by the user'); return calls.length; }, search: async ({ id }) => { const error = refuses(calls[id - 1].download.url); return [{ id, state: error ? 'interrupted' : 'complete', error }]; }, erase: async ({ id }) => { calls[id - 1].erased = true; }, onChanged: { addListener() {}, removeListener() {} } },
+    downloads: { download: async o => { calls.push({ download: { ...o } }); if (cancels) throw new Error('Download canceled by the user'); return calls.length; }, cancel: async () => {}, search: async ({ id }) => { const error = refuses(calls[id - 1].download.url); return [{ id, state: error ? 'interrupted' : 'complete', error }]; }, erase: async ({ id }) => { calls[id - 1].erased = true; }, onChanged: { addListener() {}, removeListener() {} } },
     webRequest: { onBeforeRequest: { addListener: (f, filter) => { hooks[filter.urls[0].includes('friendships') ? 'follow' : 'request'] = f; } }, onBeforeSendHeaders: event('headers'), filterResponseData: () => browser.filter = { written: [], write(b) { this.written.push(b); }, close() { this.closed = true; }, disconnect() {} } },
   };
   const fetch = async (url, opts = {}) => {

@@ -408,6 +408,7 @@ async function downloadFirst(urls, filename) {
     const { id, error } = await download(url, filename);
     if (!error || error === 'USER_CANCELED') return;
     if (i === urls.length - 1 || error.startsWith('FILE_')) throw new Error(`${error.startsWith('FILE_') ? 'Firefox could not write the file' : 'the server did not send it'} (${error})`);
+    await browser.downloads.cancel(id).catch(() => {});   // removes what did arrive
     await browser.downloads.erase({ id });
   }
 }
@@ -428,7 +429,7 @@ function savesFor(post) {
 }
 
 const MESSAGES = {
-  portion: m => portions.look(m.ids),
+  portion: m => portions.look(m.ids, m.passed),
   more: () => { portions.more(); },
   settings: () => store.settings,
   set: m => changeSettings(m.changes),

@@ -56,3 +56,11 @@ test('switched off nothing ends; a new number counts from now', () => {
   x.size = 20;
   assert.equal(stop(ids(501, 560)), '521');
 });
+test('posts the user already scrolled past are never too many, but do count while there are some left', () => {
+  const { x, P, stop } = setup();
+  stop(ids(31, 38));
+  assert.equal(P.look(ids(29, 38), 10).stop, null);   // the last two
+  assert.equal(P.look(ids(20, 30), 11).stop, null);
+  assert.equal(P.look(ids(35, 45), 4).stop, '39');
+  assert.equal(P.look(['99', ...ids(20, 30)], 0).stop, '99');
+});

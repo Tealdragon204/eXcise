@@ -6,7 +6,7 @@ const load = (files, names, globals) => plainLoad(files, names, { MutationObserv
 test('the page script keeps asking when the background is not up yet', async () => {
   let asked = 0, observing = false;
   const sendMessage = async () => { if (++asked < 3) throw new Error('Receiving end does not exist'); return { enabled: true, cleanup: {} }; };
-  const stub = { createElement: () => ({}), head: { append() {} }, body: {}, querySelector: () => null, querySelectorAll: () => [] };
+  const stub = { addEventListener() {}, createElement: () => ({}), head: { append() {} }, body: {}, querySelector: () => null, querySelectorAll: () => [] };
   load(['content/feed.js'], ['start'], {
     browser: { runtime: { sendMessage, onMessage: { addListener() {} } } }, document: stub, location: { pathname: '/home' },
     addEventListener() {}, cleanUp() {}, setTimeout: f => setTimeout(f, 1), MutationObserver: class { observe() { observing = true; } disconnect() {} },
@@ -37,5 +37,8 @@ test('in a conversation, what the opened post answers stays', () => {
   assert.deepEqual(['1', '3', '4'].map(id => spared(id, ['1', '3', '4'])), [true, true, false]);
   assert.equal(spared('4', ['4']), false);   // scrolled down
   location.pathname = '/home';
+  assert.equal(spared('1', ['1', '3']), false);
+  assert.equal(spared('1', ['1', undefined, '3']), false);   // an ad without a time
+  location.pathname = '/Ann/status/3/photo/1';   // a photo opened over the feed
   assert.equal(spared('1', ['1', '3']), false);
 });

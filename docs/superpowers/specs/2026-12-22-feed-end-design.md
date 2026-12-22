@@ -13,6 +13,9 @@
 - Reloading, a second tab or "Show new posts" bring nothing new, or the stop would be easy to get around. The count starts again after half an hour without new posts, or when Firefox restarts.
 - Only the home feed. Search, profiles and conversations are places the user went to on purpose.
 - The wait goes on if the user leaves the page.
+- The end never moves above where the user already was: posts they jumped over stay when they scroll back up. New posts on top do wait for the button.
+- The user's own posts are never counted or held back.
+- A tab in the background uses up nothing; it catches up when the user looks at it.
 
 ## Known limits
 
