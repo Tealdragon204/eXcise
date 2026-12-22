@@ -1,14 +1,23 @@
 'use strict';
 // Runs the real background code against a pretend X on a pretend clock, so a whole day takes seconds.
 const load = require('./load');
-const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/mp4.js', 'background/combine.js', 'background/lookups.js', 'background/actions.js', 'background/store.js', 'background/index.js'];
+const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/mp4.js', 'background/combine.js', 'background/lookups.js', 'background/community.js', 'background/actions.js', 'background/store.js', 'background/index.js'];
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
 
 // X: 50 country lookups per 15 minutes, counted from the first one.
-function pretendX({ accounts, unsure = () => false, trouble = () => null }) {
-  const x = { t: Date.UTC(2027, 0, 1), used: 0, reset: 0, lookups: [], refused: 0, acted: [], checks: 0 };
+// community(handle): what the community list says, or null when it does not know the account. `list` can break it.
+function pretendX({ accounts, unsure = () => false, trouble = () => null, community = () => null, list = () => null }) {
+  const x = { t: Date.UTC(2027, 0, 1), used: 0, reset: 0, lookups: [], refused: 0, acted: [], checks: 0, sent: [] };
   x.answer = (url, method, body) => {
     const say = (status, json = {}, headers = {}) => ({ status, headers: { get: h => headers[h] ?? null }, json: async () => json });
+    if (url.includes('x-posed-cache')) {
+      const names = new URL(url).searchParams.get('users').split(',');
+      x.sent.push(names);
+      const broken = list(x);
+      if (broken === 'hangs') return new Promise(() => {});
+      if (broken) return say(broken);
+      return say(200, { results: Object.fromEntries(names.filter(community).map(h => [h, { l: 'Somewhere', d: community(h) + ' App Store', a: true, t: Math.floor(x.t / 1000) - 60, id: 'id' + h }])) });
+    }
     if (url.includes('About')) x.asked = (x.asked ?? 0) + 1;
     const bad = trouble(x, url, body);
     if (bad === 'hangs') return new Promise(() => {});
@@ -51,7 +60,7 @@ async function startFirefox(x, storage) {
   class PretendDate extends Date { constructor(...a) { super(...(a.length ? a : [x.t])); } static now() { return x.t; } }
   load(FILES, ['ready'], {
     console: { error: (...a) => errors.push(a.map(String).join(' ')) }, browser, URL, URLSearchParams, TextDecoder, TextEncoder, Blob, structuredClone, Date: PretendDate,
-    fetch: async (url, o = {}) => { if (!alive) return new Promise(() => {}); return x.answer(url, o.method ?? 'GET', o.body); },
+    fetch: async (url, o = {}) => { if (!alive) return new Promise(() => {}); if (url.includes('x-posed') && o.credentials !== 'omit') throw new Error('cookies sent'); return x.answer(url, o.method ?? 'GET', o.body); },
     setTimeout: (f, ms = 0) => { timers.push({ at: x.t + ms, n: n++, f }); return n; }, clearTimeout() {},
   });
   const settle = async () => { for (let i = 0; i < 3; i++) await new Promise(setImmediate); };

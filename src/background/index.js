@@ -13,6 +13,7 @@ let lookupId = 'TzOG2twZEfhr9KmClvVVqA';   // X changes this now and then; see l
 let selfId = null;
 
 const key = handle => handle.toLowerCase();
+const isWhitelisted = h => store.settings.whitelist.some(w => key(w) === h);
 const HEARTBEAT = 5 * 60_000, REPAIR_AGAIN = 6 * 60 * 60_000, DAY = 24 * 60 * 60_000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const fail = what => e => console.error(`[XOpt] ${what}:`, e);
@@ -66,9 +67,21 @@ const lookups = createLookups({
   save: learnAccount,
   onChange: () => store.saveSoon('waiting', () => lookups.pending()),
   on: () => store.settings.enabled,
-  wanted: handle => !store.settings.whitelist.some(w => key(w) === handle),
+  wanted: handle => !isWhitelisted(handle),
   inUse: async () => (await xTabs()).length > 0,
 });
+
+const community = createCommunity({
+  now: Date.now,
+  async get(url) {
+    // The feed waits for this, so not for long.
+    const r = await Promise.race([fetch(url, { credentials: 'omit' }), sleep(1500).then(() => { throw new Error('too slow'); })]);
+    if (!r.ok && r.status !== 200) throw new Error(`status ${r.status}`);
+    return r.json();
+  },
+  learn: answers => learnMany(answers.map(([h, a]) => [h, tidy(a)]).filter(([h, a]) => a && (store.accounts.get(h)?.shared ?? true)).map(([h, a]) => [h, { ...a, shared: true }])),
+});
+const askCommunity = async handles => { if (store.settings.enabled && store.settings.community) await community.ask(handles.map(key).filter(h => !store.accounts.has(h) && !isWhitelisted(h))); };
 
 // What is known about an account. Handles change hands: an answer about another user id does not count.
 function aboutFor(handle, userId) {
@@ -84,7 +97,7 @@ const ACTION_PATHS = {
 // 'mute', 'block' or null, from the settings as they are now.
 function actionFor({ handle, topic }) {
   const { settings, accounts } = store;
-  if (!settings.enabled || settings.autoAction === 'off' || settings.whitelist.some(w => key(w) === handle)) return null;
+  if (!settings.enabled || settings.autoAction === 'off' || isWhitelisted(handle)) return null;
   const mode = blockMode(resolveCountry(accounts.get(handle)), settings);
   return mode === 'all' || (mode === 'topics' && topic) ? settings.autoAction : null;
 }
@@ -94,7 +107,7 @@ const actions = createActions({
   send: (handle, action) => callX(`https://x.com/i/api/1.1/${ACTION_PATHS[action]}.json`, {
     method: 'POST', body: new URLSearchParams({ screen_name: handle }),
   }),
-  decide: actionFor,
+  decide: e => store.accounts.get(e.handle)?.shared ? null : actionFor(e),   // only on X's own word
   // Only X knows for sure whom the user follows: they may have followed someone a second ago, or on their phone.
   async check(handle) {
     const r = await callX(`https://x.com/i/api/1.1/friendships/lookup.json?${new URLSearchParams({ screen_name: handle })}`);
@@ -123,6 +136,7 @@ function mark(h, marks) {
 function consider(h) {
   const a = store.accounts.get(h);
   if (!a?.feed || !actionFor({ handle: h, topic: a.topic })) return;
+  if (a.shared) return lookups.add(h, 2);   // the community list says so: have X confirm it
   const { country, region } = resolveCountry(a);
   actions.add(h, country ?? region, a.topic);
 }
@@ -144,7 +158,8 @@ function handle(post) {
   const j = look(post), h = key(post.handle), about = aboutFor(post.handle, post.userId), { country, region } = resolveCountry(about);
   const marks = j.stranger && { feed: true, ...(j.topic && { topic: true }) };
   // An answer that is about someone else, though it is new: the post is from before the handle changed hands.
-  if (j.lookup && !(Date.now() - store.accounts.get(h)?.at < DAY)) lookups.add(h, j.lookup, marks || undefined);
+  const saved = store.accounts.get(h);
+  if (j.lookup && (saved?.shared || !(Date.now() - saved?.at < DAY))) lookups.add(h, j.lookup, marks || undefined);
   if (marks && about) { mark(h, marks); consider(h); }
   if (j.verdict === 'show') store.dropDimmed(post.id);
   else store.addActivity({ id: post.id, handle: post.handle, reason: j.reason, country: country ?? region, verdict: j.verdict, text: post.text.slice(0, 200), time: Date.now() });
@@ -174,6 +189,23 @@ function tellTabs() {
   xTabs().then(tabs => tabs.forEach(t => browser.tabs.sendMessage(t.id, { type: 'changed' }).catch(() => {})));
 }
 
+// An answer from a file or the community list, which may hold anything: only what is understood. null without a usable date.
+function tidy(a) {
+  const text = v => typeof v === 'string' && v ? v.slice(0, 100) : undefined, renamed = Number(a?.username_changes?.count);
+  if (typeof a?.at !== 'number' || !(a.at <= Date.now())) return null;
+  return JSON.parse(JSON.stringify({ id: text(a.id), source: text(a.source), account_based_in: text(a.account_based_in),
+    location_accurate: a.location_accurate === false ? false : undefined, username_changes: renamed ? { count: renamed } : undefined, at: a.at }));
+}
+
+// [handle, about], tidied
+function learnMany(answers) {
+  if (!answers.length) return;
+  store.saveAccounts(answers.map(([h, about]) => [h, withMarks(h, about, lookups.drop(h))])).catch(fail('saving accounts'));
+  for (const [h] of answers) consider(h);
+  tellTabs();   // has the posts on screen judged again
+  work();
+}
+
 function withMarks(h, about, marks) {
   const old = store.accounts.get(h), { feed = false, topic = false } = !old || (old.id && old.id !== about.id) ? {} : old;   // a new owner starts afresh
   return { ...about, feed, topic, ...marks };
@@ -191,8 +223,9 @@ function learnAccount(handleName, about, marks) {
 // ── X's data on its way to the page ───────────────────────────────
 
 // Returns true when the data was changed.
-function processFeed(op, json) {
+async function processFeed(op, json) {
   const found = readPosts(json);
+  await askCommunity(found.filter(p => p.following === false && !following.get(p.userId) && p.userId !== selfId).map(p => p.handle));
   found.forEach(remember);
   const filtered = FILTERED_OPS.has(op);   // also while XOpt is off, so that turning it on can hide these posts
   const inFeed = new Set();
@@ -247,7 +280,7 @@ browser.webRequest.onBeforeRequest.addListener(req => {
       selfId = (await cookie('twid'))?.match(/\d+$/)?.[0] ?? null;   // looks like "u%3D12345"
       const json = JSON.parse(new TextDecoder().decode(original));
       if (op === 'AboutAccountQuery') learnFrom(req.url, json);
-      else if (processFeed(op, json)) changed = new TextEncoder().encode(JSON.stringify(json));
+      else if (await processFeed(op, json)) changed = new TextEncoder().encode(JSON.stringify(json));
     } catch (e) { fail(`reading ${op}`)(e); }
     f.write(changed ?? original);   // whatever went wrong, the page still gets X's data
     f.close();
@@ -264,8 +297,9 @@ browser.webRequest.onBeforeRequest.addListener(req => {
 browser.webRequest.onBeforeSendHeaders.addListener(req => {
   if (!req.originUrl?.startsWith(EXTENSION)) return;
   const headers = req.requestHeaders.filter(h => !/^(origin|referer)$/i.test(h.name));
+  if (!req.url.startsWith('https://x.com/')) return { requestHeaders: headers };   // that address is different in every Firefox, so it identifies the user
   return { requestHeaders: [...headers, { name: 'Origin', value: 'https://x.com' }, { name: 'Referer', value: 'https://x.com/' }] };
-}, { urls: ['https://x.com/i/api/*'] }, ['blocking', 'requestHeaders']);
+}, { urls: ['https://x.com/i/api/*', 'https://x-posed-cache.xaitax.workers.dev/*'] }, ['blocking', 'requestHeaders']);
 
 // ── Messages from the page and the settings page ──────────────────
 
@@ -275,7 +309,7 @@ function describe(handleName, userId) {
     handle: handleName, known: !!about, ...resolveCountry(about),
     source: about?.source ?? null, basedIn: about?.account_based_in ?? null,
     renamed: Number(about?.username_changes?.count ?? 0),
-    whitelisted: store.settings.whitelist.some(w => key(w) === key(handleName)),
+    whitelisted: isWhitelisted(key(handleName)), shared: !!about?.shared,
   };
 }
 
@@ -283,6 +317,7 @@ async function changeSettings(changes) {
   await store.saveSettings(changes);
   topics = compileTopics(store.settings.topics);
   tellTabs();
+  askCommunity(lookups.pending().map(w => w.handle));
   for (const h of store.accounts.keys()) consider(h);   // people already known may be from a place blocked just now
   work();
   return store.settings;
@@ -349,23 +384,13 @@ const MESSAGES = {
     return changeSettings({ blocked });
   },
   // To keep a copy, or to share: every answer from someone else saves a lookup. Without the marks, which are about the user.
-  exportAccounts: () => Object.fromEntries([...store.accounts].map(([h, { feed, topic, ...about }]) => [h, about])),
-  // Returns how many were new. The file may come from anyone, so only what is understood is taken over.
+  exportAccounts: () => Object.fromEntries([...store.accounts].filter(([, a]) => !a.shared).map(([h, { feed, topic, ...about }]) => [h, about])),
+  // Returns how many were new. The file may come from anyone, so only what tidy() understands is taken over.
   async importAccounts({ accounts }) {
-    const records = [], text = v => typeof v === 'string' && v ? v.slice(0, 100) : undefined;
-    for (const [name, a] of Object.entries(accounts ?? {})) {
-      const h = key(name), at = a?.at;
-      if (!/^\w{1,15}$/.test(h) || typeof at !== 'number' || at > Date.now() || store.accounts.get(h)?.at >= at) continue;
-      const about = { id: text(a.id), source: text(a.source), account_based_in: text(a.account_based_in), location_accurate: a.location_accurate === false ? false : undefined, at };
-      const renamed = Number(a.username_changes?.count);
-      if (renamed) about.username_changes = { count: renamed };
-      records.push([h, withMarks(h, JSON.parse(JSON.stringify(about)), lookups.drop(h))]);
-    }
-    await store.saveAccounts(records);
-    for (const [h] of records) consider(h);
-    tellTabs();   // has the posts on screen judged again
-    work();
-    return records.length;
+    const news = Object.entries(accounts ?? {}).map(([name, a]) => [key(name), tidy(a)])
+      .filter(([h, a]) => a && /^\w{1,15}$/.test(h) && !(!store.accounts.get(h)?.shared && store.accounts.get(h)?.at >= a.at));
+    learnMany(news);
+    return news.length;
   },
   undo: async m => {
     actions.undo(m.handle);
@@ -385,6 +410,7 @@ const ready = (async () => {
   actions.restore(store.saved.actions);
   topics = compileTopics(store.settings.topics);
   (function beat() {
+    askCommunity(lookups.pending().map(w => w.handle));
     for (const h of store.accounts.keys()) consider(h);
     work();
     setTimeout(beat, HEARTBEAT);

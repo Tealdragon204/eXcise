@@ -33,6 +33,7 @@ function labelTitle(a) {
     a.basedIn && `Based in: ${a.basedIn}`,
     a.source && `Connected via: ${a.source}`,
     a.renamed && `Changed username ${a.renamed} times`,
+    a.shared && 'From the community list, not checked with X',
     a.whitelisted && 'Whitelisted',
     'Click for options',
   ].filter(Boolean).join('\n');

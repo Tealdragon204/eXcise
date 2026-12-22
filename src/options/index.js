@@ -132,7 +132,7 @@ async function drawStatus() {
 }
 
 function drawSettings() {
-  for (const id of ['enabled', 'hideSensitive']) $(id).checked = settings[id];
+  for (const id of ['enabled', 'hideSensitive', 'community']) $(id).checked = settings[id];
   for (const id of ['action', 'label', 'autoAction']) $(id).value = settings[id];
   $('whitelist').value = settings.whitelist.join('\n');
   drawPlaces(); drawTopics(); drawCleanup();
@@ -148,7 +148,7 @@ async function refresh() {
 
 (async () => {
   settings = await ask({ type: 'settings' });
-  for (const id of ['enabled', 'hideSensitive']) $(id).onchange = e => save({ [id]: e.target.checked });
+  for (const id of ['enabled', 'hideSensitive', 'community']) $(id).onchange = e => save({ [id]: e.target.checked });
   for (const id of ['action', 'label', 'autoAction']) $(id).onchange = e => save({ [id]: e.target.value });
   $('whitelist').onchange = async e => {
     const typed = lines(e.target.value).map(h => h.replace(/^@/, '').toLowerCase());

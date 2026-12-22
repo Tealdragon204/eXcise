@@ -9,6 +9,7 @@ const DEFAULT_SETTINGS = {
   blocked:    {},       // { [country or region]: 'all' | 'topics' | 'off' }; a country beats its region
   whitelist:  [],
   hideSensitive: false, // posts X itself marks as possibly sensitive
+  community:  false,    // ask the X-Posed list for countries; it learns the handles
   autoAction: 'off',    // off | mute | block
   topics: [
     { name: 'Politics', scope: 'blocked', words: [

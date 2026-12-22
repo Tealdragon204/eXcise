@@ -9,6 +9,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 1. `background/index.js` catches X's timeline responses with `webRequest.filterResponseData` (Firefox only).
 2. `background/feed.js` reads the posts, `shared/rules.js` judges each one, and hidden posts are cut out before the page gets the data.
 3. Unknown authors go to `background/lookups.js`. When an answer arrives, posts already on screen are judged again.
+   If the user turned it on, `background/community.js` asks the X-Posed list first, before the page gets the posts.
 4. `content/feed.js` only draws: country labels, the click menu, dimming, and hiding posts already on screen.
 5. `background/actions.js` mutes or blocks, if the user turned that on. Whom: accounts marked `feed` in storage (`mark()` and `consider()` in `background/index.js`), so it needs neither the post nor an open X tab, and goes on after a restart. Firefox itself must be running.
 6. Save button: `savesFor()` in `background/index.js` lists what can be saved. Video files come from `saveChoices()` in `background/feed.js`; pictures of posts and threads are drawn by `background/cards.js`; `background/combine.js` puts a video inside its post's card, with `background/mp4.js` reading and writing the files.
@@ -23,6 +24,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 - Never store or log login tokens.
 - Country order, decided by the user: app store (`source`) first, then `account_based_in`, and let it through if X marks the location not accurate.
 - Catching up unattended is the point. No single account, error, hang or outage may stop a queue for good; `tests/catchup.test.js` runs whole days against a pretend X (`tests/simulate.js`) to prove it.
+- Answers from the community list are marked `shared`. Anyone can add to that list, so they may hide a post but never mute or block; X has to confirm first. Send it only handles of strangers, at most 25 requests a minute.
 - What people write as their location only decides who is looked up first, never who is blocked.
 - Test muting and blocking on live X only with the `firefox-mcp` test profile, which the user cleared for anything. On any other account, only read and scroll and leave `autoAction` off.
 
