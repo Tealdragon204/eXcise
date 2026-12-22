@@ -161,3 +161,30 @@ test('patterns only see the start of very long posts, plain words see all of it'
   const [t] = compileTopics([{ name: 'T', scope: 'everyone', words: ['/zebra+/', 'cat'] }]), long = 'x '.repeat(5000);
   assert.deepEqual([t.test('zebra ' + long), t.test(long + 'zebra'), t.test(long + 'cat')], [true, false, true]);
 });
+
+// Ragebait: many replies per like, and about a group of people. Made-up posts, in the style of real ones.
+const bait = (text, replies, likes, more = {}, settings = {}) => judge({ id: '1', handle: 'x', userId: '1', following: false, text, replies, likes, ...more },
+  undefined, { ...DEFAULT_SETTINGS, ...settings }, compileTopics(DEFAULT_SETTINGS.topics)).reason;
+test('an argument about a group of people is ragebait', () => {
+  for (const text of ['White people, are you offended???', 'Why do men in their 30s think women in their 30s are too old?', 'Boomers ruined everything',
+    'Why is every democrat like this', 'Immigrants should be grateful', 'Tourists are welcome, foreigners are not']) assert.equal(bait(text, 400, 1000), 'Ragebait', text);
+});
+test('many replies alone are not: giveaways, questions, support threads', () => {
+  for (const text of ['Comment below to win a graphics card!', 'What album did you play the most this year?', 'We are aware of trouble signing in.',
+    'Can you guys recommend a laptop?', 'my boyfriend made me soup', 'Husband applications are open']) assert.equal(bait(text, 9000, 1000), null, text);
+});
+test('bait that many people also like is still bait', () =>
+  assert.equal(bait('White people: stop doing this', 700, 11500), 'Ragebait'));
+test('nor are the words alone, when people simply like the post', () =>
+  assert.equal(bait('the women in my family all bake this', 40, 9000), null));
+test('a few replies prove nothing', () => assert.equal(bait('men are odd', 5, 2), null));
+test('posts without counts are left alone', () => assert.equal(bait('men are odd', undefined, undefined), null));
+test('ragebait from people the user follows or whitelisted stays, and the switch turns it off', () => {
+  assert.equal(bait('men are odd', 400, 100, { following: true }), null);
+  assert.equal(bait('men are odd', 400, 100, {}, { whitelist: ['X'] }), null);
+  assert.equal(bait('men are odd', 400, 100, {}, { hideRagebait: false }), null);
+});
+test('ragebait hides the post but gives no reason to mute', () => {
+  const j = judge({ id: '1', handle: 'x', userId: '1', following: false, text: 'White people, are you offended???', replies: 400, likes: 100 }, about('Canada App Store'), DEFAULT_SETTINGS, []);
+  assert.deepEqual([j.verdict, j.reason, j.topic, j.lookup], ['hide', 'Ragebait', false, 0]);
+});

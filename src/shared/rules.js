@@ -8,6 +8,7 @@ const DEFAULT_SETTINGS = {
   label:      'both',   // both | country | region
   blocked:    {},       // { [country or region]: 'all' | 'topics' | 'off' }; a country beats its region
   whitelist:  [],
+  hideRagebait: true,   // see isRagebait
   hideSensitive: false, // posts X itself marks as possibly sensitive
   community:  false,    // ask the X-Posed list for countries; it learns the handles
   autoAction: 'off',    // off | mute | block
@@ -128,6 +129,13 @@ const PLACE_IN_TEXT = new RegExp(`(?<!\\p{L})(?:${PLACES.map(p => p.replace(/[.*
 const claimsBlocked = (location, settings) => (location?.match(PLACE_IN_TEXT) ?? [])
   .some(p => blockMode({ ...toPlace(FLAGS[p] ?? PLACE_NAMES.get(p.toLowerCase())), sure: true }, settings));
 
+// Arguments get many replies per like; so do giveaways and quizzes, but those are not about groups of people.
+// Checked on some 350 live posts on 2026-12-22: ordinary posts mostly have fewer than 5 replies per 100 likes. No "guys", "girls" or
+// "husband": people mostly say those to or about someone they know.
+const BAIT_REPLIES = 20, BAIT_RATIO = 0.05;
+const GROUPS = /(?<![\p{L}\p{N}])(?:men|women|males|females|(?:white|black|brown|asian|western|jewish|muslim|christian|trans|gay|straight|young|old|poor|rich) (?:people|man|men|woman|women|folks)|whites|blacks|immigrants?|migrants?|foreigners?|refugees|muslims?|islam|christians|jews|hindus|atheists|gays|lesbians|feminis[tm]s?|liberals?|conservatives?|leftists?|democrats?|republicans?|boomers?|millennials|gen ?z|americans|europeans|africans|indians|asians|racis[tm]s?)(?![\p{L}\p{N}])/iu;
+const isRagebait = (post, topic) => post.replies >= BAIT_REPLIES && post.replies >= BAIT_RATIO * post.likes && (topic || GROUPS.test(post.text));
+
 // about is undefined when the account was never looked up. lookup: 1 is most urgent, 0 is none.
 // stranger: not the user, nor followed or whitelisted; topic: the post matched one of the topics.
 function judge(post, about, settings, topics) {
@@ -145,6 +153,7 @@ function judge(post, about, settings, topics) {
 
   if (anywhere) return say('hide', anywhere.name, about ? 0 : 2);
   if (mode === 'all' || (mode === 'topics' && topic)) return say('hide', country ?? region, 0);
+  if (settings.hideRagebait && isRagebait(post, topic)) return say('hide', 'Ragebait', about ? 0 : 3);
   if (post.sensitive && settings.hideSensitive) return say('hide', 'Sensitive', about ? 0 : 3);
   if (about) return say('show', null, 0);
   if (topic && Object.values(settings.blocked).some(m => m !== 'off')) return say('dim', matches[0].name, 1);

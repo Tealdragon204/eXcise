@@ -106,11 +106,11 @@ async function drawStatus() {
   $('status').replaceChildren(...Object.entries(facts).map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v }))));
 
   const problem = s.lookups.broken ? 'Country lookups stopped working. Open any account’s "About this account" page on X to fix it.'
-    : s.actions.paused ? 'X refused a mute or block, so all of them are paused. Check that you are logged in to X, then resume. ' : '';
+    : s.actions.paused ? 'X refused several mutes or blocks, so XOpt waits up to an hour before it goes on. Check that you are logged in to X. ' : '';
   if ($('problem').dataset.text !== problem) {
     $('problem').dataset.text = problem;
     $('problem').hidden = !problem;
-    $('problem').replaceChildren(problem, ...(s.actions.paused && !s.lookups.broken ? [el('button', { textContent: 'Resume', onclick: async () => { await ask({ type: 'resume' }); drawStatus(); } })] : []));
+    $('problem').replaceChildren(problem, ...(s.actions.paused && !s.lookups.broken ? [el('button', { textContent: 'Go on now', onclick: async () => { await ask({ type: 'resume' }); drawStatus(); } })] : []));
   }
 
   const fingerprint = JSON.stringify([s.actions, s.activity.length, s.activity[0]]);
@@ -132,7 +132,7 @@ async function drawStatus() {
 }
 
 function drawSettings() {
-  for (const id of ['enabled', 'hideSensitive', 'community']) $(id).checked = settings[id];
+  for (const id of ['enabled', 'hideRagebait', 'hideSensitive', 'community']) $(id).checked = settings[id];
   for (const id of ['action', 'label', 'autoAction']) $(id).value = settings[id];
   $('whitelist').value = settings.whitelist.join('\n');
   drawPlaces(); drawTopics(); drawCleanup();
@@ -148,7 +148,7 @@ async function refresh() {
 
 (async () => {
   settings = await ask({ type: 'settings' });
-  for (const id of ['enabled', 'hideSensitive', 'community']) $(id).onchange = e => save({ [id]: e.target.checked });
+  for (const id of ['enabled', 'hideRagebait', 'hideSensitive', 'community']) $(id).onchange = e => save({ [id]: e.target.checked });
   for (const id of ['action', 'label', 'autoAction']) $(id).onchange = e => save({ [id]: e.target.value });
   $('whitelist').onchange = async e => {
     const typed = lines(e.target.value).map(h => h.replace(/^@/, '').toLowerCase());
@@ -165,7 +165,7 @@ async function refresh() {
   $('load-accounts').onchange = async e => {
     try {
       const { accounts } = JSON.parse(await e.target.files[0].text());
-      $('accounts-result').textContent = `Learned ${await ask({ type: 'importAccounts', accounts })} new accounts.`;
+      $('accounts-result').textContent = `Learned ${await ask({ type: 'importAccounts', accounts })} new account(s).`;
     } catch { $('accounts-result').textContent = 'XOpt could not read that file.'; }
     e.target.value = '';   // so that the same file can be chosen again
     drawStatus();

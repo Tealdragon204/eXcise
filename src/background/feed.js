@@ -83,6 +83,7 @@ function toPost(itemContent) {
     following: user.relationship_perspectives?.following ?? user.legacy?.following,   // undefined: X did not say
     sensitive: !!t.legacy?.possibly_sensitive,
     location: user.location?.location ?? user.legacy?.location ?? '',   // whatever they wrote there
+    replies: t.legacy?.reply_count ?? 0, likes: t.legacy?.favorite_count ?? 0,
     text: [ownText(t), ownText(quoted)].filter(Boolean).join('\n'),
     files: [...ownFiles(t), ...ownFiles(quoted)],
     card: attempt(() => toCard(t)),   // only for saving: an odd post must not stop the filter

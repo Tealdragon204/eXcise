@@ -110,7 +110,7 @@ First match wins:
 - An unsure country never leads to a mute or block.
 - Re-check followed and whitelisted immediately before acting, by asking X. Also skip accounts the user already muted or blocked themselves.
 - One at a time, 8 seconds apart as today. The queue is saved, survives restarts, and runs in the background without an X tab, including straight after a restart. The login token is read from Firefox's cookies for x.com when needed.
-- Rate-limited: wait until the time X gives. Other failure: retry up to 3 times, then list as failed. Logged out or refused (401/403): pause the whole queue and say so. If X refuses the same account again after resuming, list it as failed and go on.
+- Rate-limited: wait until the time X gives. Other failure: retry up to 3 times, then list as failed. Refused (403) three times in a row: rest an hour and say so. Logged out (401) or other trouble: rest 5 minutes. Either way it then goes on by itself.
 - Each entry in the log has **Undo**, which unmutes or unblocks on X and whitelists the account.
 
 ## Settings page and in-page controls

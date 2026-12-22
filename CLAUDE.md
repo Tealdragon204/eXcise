@@ -2,7 +2,7 @@
 
 Firefox extension (Manifest V2) that makes the X feed calmer: it filters posts by the author's country and by topic, and can mute or block those accounts on X so the phone feed improves too.
 
-Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: `docs/superpowers/specs/2026-12-22-video-saver-design.md`. Cards: `docs/superpowers/specs/2026-12-22-tweet-cards-design.md`. Combiner: `docs/superpowers/specs/2026-12-22-combiner-design.md`. Later features, in the user's order: ragebait detection. NSFW so far: one switch that uses X's own `possibly_sensitive` flag.
+Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: `docs/superpowers/specs/2026-12-22-video-saver-design.md`. Cards: `docs/superpowers/specs/2026-12-22-tweet-cards-design.md`. Combiner: `docs/superpowers/specs/2026-12-22-combiner-design.md`. Ragebait: `isRagebait()` in `shared/rules.js`, by rules only: many replies per like, and about a group of people or a topic. It hides posts but never leads to a mute. NSFW so far: one switch that uses X's own `possibly_sensitive` flag.
 
 ## How it works
 
