@@ -27,7 +27,7 @@ function cardWithHole(card, file) {
   return { ...card, quote: card.quote && { ...card.quote, text: shorten(card.quote.text ?? '') }, images: [{ ...card.images[file.media], hole: true }] };
 }
 
-async function combineVideo(card, file, dark, onProgress) {
+async function combineVideo(card, file, dark, onProgress, stopped = () => false) {
   const r = await fetch(versionFor(file).url, { credentials: 'omit' });
   if (!r.ok) throw new Error(`the video did not load (${r.status})`);
   const { video, audio } = readMp4(new Uint8Array(await r.arrayBuffer()));
@@ -75,6 +75,7 @@ async function combineVideo(card, file, dark, onProgress) {
   try {
     for (const s of video.samples) {
       while (!broken && decoder.decodeQueueSize + encoder.encodeQueueSize > 16) await sleep(5);
+      if (stopped()) fail(new Error('canceled'));
       if (broken) break;
       decoder.decode(new EncodedVideoChunk({ type: s.key ? 'key' : 'delta', timestamp: s.time, duration: s.duration, data: s.data }));
     }

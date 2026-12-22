@@ -148,7 +148,14 @@ async function refresh() {
 
 (async () => {
   settings = await ask({ type: 'settings' });
-  for (const id of ['enabled', 'hideRagebait', 'hideSensitive', 'community']) $(id).onchange = e => save({ [id]: e.target.checked });
+  for (const id of ['enabled', 'hideRagebait', 'hideSensitive']) $(id).onchange = e => save({ [id]: e.target.checked });
+  // Mozilla wants Firefox itself to ask before an add-on sends anything out.
+  const CONSENT = { data_collection: ['websiteContent'] };
+  $('community').onchange = async e => {
+    const on = e.target.checked && await browser.permissions.request(CONSENT).catch(() => false);
+    if (!on) { e.target.checked = false; browser.permissions.remove(CONSENT); }
+    await save({ community: on });
+  };
   for (const id of ['action', 'label', 'autoAction']) $(id).onchange = e => save({ [id]: e.target.value });
   $('whitelist').onchange = async e => {
     const typed = lines(e.target.value).map(h => h.replace(/^@/, '').toLowerCase());

@@ -9,11 +9,13 @@ const WINDOW_NEARLY_UP = 120_000;
 const LOOKUP_WINDOW    = 15 * 60_000;
 const FAILS_MAX        = 40;
 const WAITING_MAX      = 5000;     // weeks of lookups; more would never be reached
+const GIVE_UP          = 24 * 60 * 60_000;
 
-// on() says whether to look anything up at all, wanted(handle) whether that account still needs it, inUse() whether X is open.
+// on() says whether to look anything up at all, wanted(handle, marks) whether that account still needs it, inUse() whether X is open.
 // save(handle, about, marks) gets back the marks given to add().
 function createLookups({ fetchAbout, save, now, sleep, onChange, on = () => true, wanted = () => true, inUse = async () => true }) {
   const waiting = new Map();       // handle -> { priority, seen, last, marks, fails }
+  const gaveUp = new Map();        // handle -> when
   let clock = 0, failsInARow = 0;
   let remaining = null, reset = 0; // null: not known yet for this window
   let running = false, broken = false, wake = null;
@@ -61,7 +63,7 @@ function createLookups({ fetchAbout, save, now, sleep, onChange, on = () => true
     } else {
       // Mostly it is X, not the account. It goes last, so trying it many times holds up nobody.
       const w = waiting.get(handle);
-      if (w && ++w.fails >= FAILS_MAX) waiting.delete(handle);
+      if (w && ++w.fails >= FAILS_MAX) { waiting.delete(handle); gaveUp.set(handle, now()); }
       onChange();
       return rest();
     }
@@ -74,7 +76,7 @@ function createLookups({ fetchAbout, save, now, sleep, onChange, on = () => true
       const h = handle.toLowerCase(), w = waiting.get(h);
       if (w) Object.assign(w, { seen: w.seen + 1, last: ++clock, priority: Math.min(w.priority, priority), marks: { ...w.marks, ...marks } });
       else {
-        if (priority >= 3 && waiting.size >= WAITING_MAX) {   // full: the oldest that was seen only once makes room
+        if (priority >= 2 && waiting.size >= WAITING_MAX) {   // full: the oldest that was seen only once makes room
           for (const [old, o] of waiting) if (o.priority >= 3 && o.seen === 1) { waiting.delete(old); break; }
           if (waiting.size >= WAITING_MAX) return;
         }
@@ -82,6 +84,9 @@ function createLookups({ fetchAbout, save, now, sleep, onChange, on = () => true
       }
       if (priority < 3) wake?.();   // do not let an urgent account wait out a nap
     },
+    // For adding one again and again, which should not count as seeing it often.
+    hasRoomFor: h => !waiting.has(h) && waiting.size < WAITING_MAX && !(now() - gaveUp.get(h) < GIVE_UP),
+    forgetMarks(h) { if (waiting.has(h)) waiting.get(h).marks = undefined; },
     // Returns the marks of the account.
     drop(handle) {
       const h = handle.toLowerCase(), marks = waiting.get(h)?.marks;
@@ -93,7 +98,7 @@ function createLookups({ fetchAbout, save, now, sleep, onChange, on = () => true
       running = true;
       try {
         for (let n; on() && !broken && (n = next());) {
-          if (wanted(n.handle)) await step(n);
+          if (wanted(n.handle, n.marks)) await step(n);
           else waiting.delete(n.handle);
         }
       } finally { running = false; }

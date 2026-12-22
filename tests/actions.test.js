@@ -169,3 +169,10 @@ test('the log keeps the newest 5000 and forgets older ones', async () => {
   assert.equal(A.state().log.some(e => e.handle === 'h0'), false);
   assert.equal(log(A).new, 'done');
 });
+test('adding to a very long queue stays fast', () => {
+  const { A } = setup();
+  const start = Date.now();
+  for (let round = 0; round < 3; round++) for (let i = 0; i < 30_000; i++) A.add('u' + i, 'X');
+  assert.equal(A.state().queue.length, 30_000);
+  assert.ok(Date.now() - start < 1000, `${Date.now() - start} ms`);
+});

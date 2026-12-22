@@ -67,7 +67,7 @@ const lookups = createLookups({
   save: learnAccount,
   onChange: () => store.saveSoon('waiting', () => lookups.pending()),
   on: () => store.settings.enabled,
-  wanted: handle => !isWhitelisted(handle),
+  wanted: (handle, marks) => !isWhitelisted(handle) && (!marks?.confirm || !!actionFor({ handle, topic: store.accounts.get(handle)?.topic })),
   inUse: async () => (await xTabs()).length > 0,
 });
 
@@ -75,13 +75,23 @@ const community = createCommunity({
   now: Date.now,
   async request(url, body) {
     // The feed waits for lookups, so not for long.
-    const r = await Promise.race([fetch(url, { credentials: 'omit', ...(body && { method: 'POST', body, headers: { 'Content-Type': 'application/json' } }) }), sleep(body ? 10_000 : 1500).then(() => { throw new Error('too slow'); })]);
-    if (!r.ok && r.status !== 200) throw new Error(`status ${r.status}`);
-    return r.json();
+    const answer = async () => {
+      const r = await fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(20_000), ...(body && { method: 'POST', body, headers: { 'Content-Type': 'application/json' } }) });
+      if (r.status !== 200) throw Object.assign(new Error('refused'), { status: r.status });
+      return body ? null : r.json();
+    };
+    return Promise.race([answer(), sleep(body ? 10_000 : 1500).then(() => { throw new Error('too slow'); })]);
   },
-  learn: answers => learnMany(answers.map(([h, a]) => [h, tidy(a)]).filter(([h, a]) => a && (store.accounts.get(h)?.shared ?? true)).map(([h, a]) => [h, { ...a, shared: true }])),
+  // Only for accounts X has not answered for, and only with a place: otherwise X is asked as usual.
+  learn: answers => learnMany(answers.map(([h, a]) => [h, tidy(a)]).filter(([h, a]) => {
+    const { country, region } = resolveCountry(a), old = store.accounts.get(h);
+    return a && (country || region) && (!old || old.shared);
+  }).map(([h, a]) => [h, { ...a, shared: true }])),
 });
-const askCommunity = async handles => { if (store.settings.enabled && store.settings.community) await community.ask(handles.map(key).filter(h => !store.accounts.has(h) && !isWhitelisted(h))); };
+const communityOn = () => store.settings.enabled && store.settings.community;
+const askCommunity = async handles => { if (communityOn()) await community.ask(handles.map(key).filter(h => !store.accounts.has(h) && !isWhitelisted(h))); };
+// Those waiting who showed up in a feed as strangers. The others may be friends whose profile the user opened.
+const askAboutWaiting = () => askCommunity(lookups.pending().filter(w => w.marks?.feed).map(w => w.handle));
 
 // What is known about an account. Handles change hands: an answer about another user id does not count.
 function aboutFor(handle, userId) {
@@ -97,9 +107,9 @@ const ACTION_PATHS = {
 // 'mute', 'block' or null, from the settings as they are now.
 function actionFor({ handle, topic }) {
   const { settings, accounts } = store;
-  if (!settings.enabled || settings.autoAction === 'off' || isWhitelisted(handle)) return null;
+  if (!settings.enabled || settings.autoAction === 'off') return null;
   const mode = blockMode(resolveCountry(accounts.get(handle)), settings);
-  return mode === 'all' || (mode === 'topics' && topic) ? settings.autoAction : null;
+  return (mode === 'all' || (mode === 'topics' && topic)) && !isWhitelisted(handle) ? settings.autoAction : null;
 }
 
 const actions = createActions({
@@ -133,10 +143,14 @@ function mark(h, marks) {
   if (a && Object.entries(marks).some(([k, v]) => !!a[k] !== v)) store.saveAccount(h, { ...a, ...marks }, a.at).catch(fail('saving an account'));
 }
 
-function consider(h) {
+// seen: because a post of theirs came by, not as part of going through everyone.
+function consider(h, seen = false) {
   const a = store.accounts.get(h);
   if (!a?.feed || !actionFor({ handle: h, topic: a.topic })) return;
-  if (a.shared) return lookups.add(h, 2);   // the community list says so: have X confirm it
+  if (a.shared) {   // the community list says so: have X confirm it
+    if (seen || lookups.hasRoomFor(h)) lookups.add(h, 2, { confirm: true });
+    return;
+  }
   const { country, region } = resolveCountry(a);
   actions.add(h, country ?? region, a.topic);
 }
@@ -151,6 +165,14 @@ function remember(post) {
   posts.set(post.id, { ...post, inFeed: old?.inFeed ?? false });
   if (posts.size > POSTS_MAX) posts.delete(posts.keys().next().value);
   following.set(post.userId, post.following);
+  if (post.following) befriend(key(post.handle));
+}
+
+// The user follows them: no reason left to mute them, or to mention them to the community list.
+function befriend(h) {
+  lookups.forgetMarks(h);
+  mark(h, { feed: false });
+  community.drop(h);
 }
 
 // For posts in a filtered feed: queue what the verdict asks for and note it in the activity list.
@@ -160,7 +182,7 @@ function handle(post) {
   // An answer that is about someone else, though it is new: the post is from before the handle changed hands.
   const saved = store.accounts.get(h);
   if (j.lookup && (saved?.shared || !(Date.now() - saved?.at < DAY))) lookups.add(h, j.lookup, marks || undefined);
-  if (marks && about) { mark(h, marks); consider(h); }
+  if (marks && about) { mark(h, marks); consider(h, true); }
   if (j.verdict === 'show') store.dropDimmed(post.id);
   else store.addActivity({ id: post.id, handle: post.handle, reason: j.reason, country: country ?? region, verdict: j.verdict, text: post.text.slice(0, 200), time: Date.now() });
   return j;
@@ -207,15 +229,15 @@ function learnMany(answers) {
 }
 
 function withMarks(h, about, marks) {
-  const old = store.accounts.get(h), { feed = false, topic = false } = !old || (old.id && old.id !== about.id) ? {} : old;   // a new owner starts afresh
-  return { ...about, feed, topic, ...marks };
+  const old = store.accounts.get(h), { feed = false, topic = false } = !old || (old.id && !old.shared && old.id !== about.id) ? {} : old;   // a new owner starts afresh
+  return { ...about, feed: marks?.feed ?? feed, topic: marks?.topic ?? topic };
 }
 
 // Called with X's own answers only.
 function learnAccount(handleName, about, marks) {
   const h = key(handleName), record = withMarks(h, about, marks);
   store.saveAccount(h, record).catch(fail('saving an account'));
-  if (store.settings.community && record.feed && !following.get(about.id) && !isWhitelisted(h)) community.give(h, about);   // strangers from the feed
+  if (communityOn() && record.feed) community.give(h, about);   // strangers from the feed
   consider(h);
   for (const p of posts.values()) if (p.inFeed && key(p.handle) === h) handle(p);
   tellTabs();
@@ -227,9 +249,9 @@ function learnAccount(handleName, about, marks) {
 // Returns true when the data was changed.
 async function processFeed(op, json) {
   const found = readPosts(json);
-  await askCommunity(found.filter(p => p.following === false && !following.get(p.userId) && p.userId !== selfId).map(p => p.handle));
-  found.forEach(remember);
   const filtered = FILTERED_OPS.has(op);   // also while XOpt is off, so that turning it on can hide these posts
+  if (filtered && selfId) await askCommunity(found.filter(p => p.following === false && !following.get(p.userId) && p.userId !== selfId).map(p => p.handle));
+  found.forEach(remember);
   const inFeed = new Set();
   const removed = filtered && filterFeed(json, op, p => {
     posts.get(p.id).inFeed = true;
@@ -292,7 +314,10 @@ browser.webRequest.onBeforeRequest.addListener(req => {
 // The user pressing Follow or Unfollow counts at once, not only when X next sends one of that account's posts.
 browser.webRequest.onBeforeRequest.addListener(req => {
   const id = req.requestBody?.formData?.user_id?.[0], did = req.url.match(/friendships\/(create|destroy)\.json/)?.[1];
-  if (id && did) { following.set(id, did === 'create'); tellTabs(); }
+  if (!id || !did) return;
+  following.set(id, did === 'create');
+  if (did === 'create') for (const h of new Set([...posts.values()].filter(p => p.userId === id).map(p => key(p.handle)))) befriend(h);
+  tellTabs();
 }, { urls: ['https://x.com/i/api/1.1/friendships/*', 'https://twitter.com/i/api/1.1/friendships/*'] }, ['requestBody']);
 
 // Requests from an extension carry its own address as Origin, which X refuses for mutes and blocks.
@@ -319,21 +344,27 @@ async function changeSettings(changes) {
   await store.saveSettings(changes);
   topics = compileTopics(store.settings.topics);
   tellTabs();
-  askCommunity(lookups.pending().map(w => w.handle));
+  askAboutWaiting();
   for (const h of store.accounts.keys()) consider(h);   // people already known may be from a place blocked just now
   work();
   return store.settings;
 }
 
-// Shows how far along the work is on the toolbar button.
-async function withProgress(work) {
-  let last = -1;
-  try {
-    return await work(part => {
+// Makes one video at a time: each keeps the processor busy. Shows how far along it is on the toolbar button.
+let making = null, lastVideo = Promise.resolve();   // making: { percent, stopped }
+function makeVideo(...args) {
+  const job = lastVideo.then(async () => {
+    making = { percent: 0, stopped: false };
+    const mine = making;
+    const progress = part => {
       const percent = Math.floor(part * 100);
-      if (percent !== last) browser.browserAction.setBadgeText({ text: `${last = percent}%` });
-    });
-  } finally { browser.browserAction.setBadgeText({ text: '' }); }
+      if (percent !== mine.percent) browser.browserAction.setBadgeText({ text: `${mine.percent = percent}%` });
+    };
+    try { return await combineVideo(...args, progress, () => mine.stopped); }
+    finally { making = null; browser.browserAction.setBadgeText({ text: '' }); }
+  });
+  lastVideo = job.catch(() => {});
+  return job;
 }
 
 function savesFor(post) {
@@ -346,6 +377,7 @@ function savesFor(post) {
     ...saveChoices(post),
     ...(post.card ? [picture('Save post as picture', [post.card], name)] : []),
     ...(thread.length > 1 ? [picture(`Save thread as picture, ${thread.length} posts`, thread, `${name}-thread`)] : []),
+    ...(making ? [{ text: `Stop making the video, ${making.percent}% done`, stop: true }] : []),   // last, so that the others keep their numbers
   ];
 }
 
@@ -363,16 +395,19 @@ const MESSAGES = {
   saves: m => savesFor(posts.get(m.id)).map(s => s.text),
   async save(m) {
     const s = savesFor(posts.get(m.id))[m.n];
-    const made = s.cards ? await drawCards(s.cards, m.dark) : s.file ? [await withProgress(p => combineVideo(s.card, s.file, m.dark, p))] : null;
-    const urls = made?.map(b => URL.createObjectURL(b)) ?? [s.url];
+    if (!s) return;   // "Stop", but it was finished by then
+    if (s.stop) { making.stopped = true; return; }
+    let made = null, urls = [];
     try {
+      made = s.cards ? await drawCards(s.cards, m.dark) : s.file ? [await makeVideo(s.card, s.file, m.dark)] : null;
+      urls = made?.map(b => URL.createObjectURL(b)) ?? [s.url];
       for (const [i, url] of urls.entries())
         await browser.downloads.download({ url, filename: urls.length > 1 ? s.filename.replace(/(?=\.\w+$)/, `-${i + 1}`) : s.filename, conflictAction: 'uniquify' });
-    } catch (e) { if (!/cancel/i.test(e.message)) throw e; }   // the user closed Firefox's "Save as" window
+    } catch (e) { if (!/cancel/i.test(e.message)) throw e; }   // stopped by the user, or they closed Firefox's "Save as" window
     finally { if (made) setTimeout(() => urls.forEach(u => URL.revokeObjectURL(u)), 60_000); }
   },
   account: m => {
-    if (!store.accounts.has(key(m.handle))) { lookups.add(m.handle, 2); work(); }
+    if (!store.accounts.has(key(m.handle))) { lookups.add(m.handle, 0); work(); }   // the user is looking at it
     return describe(m.handle);
   },
   // Single edits, so a settings tab opened earlier cannot overwrite newer changes.
@@ -403,6 +438,8 @@ const MESSAGES = {
 };
 
 browser.runtime.onMessage.addListener(async m => { await ready; return MESSAGES[m.type]?.(m); });
+// The consent the settings page asked for can be taken back in about:addons.
+browser.permissions.onRemoved.addListener(async p => { await ready; if (p.data_collection?.includes('websiteContent')) await changeSettings({ community: false }); });
 browser.browserAction.onClicked.addListener(() => browser.runtime.openOptionsPage());
 
 const ready = (async () => {
@@ -412,8 +449,8 @@ const ready = (async () => {
   actions.restore(store.saved.actions);
   topics = compileTopics(store.settings.topics);
   (function beat() {
-    askCommunity(lookups.pending().map(w => w.handle));
-    if (store.settings.community) community.flush();
+    askAboutWaiting();
+    if (communityOn()) community.flush((h, id) => !following.get(id) && !isWhitelisted(h));
     else community.forget();
     for (const h of store.accounts.keys()) consider(h);
     work();

@@ -4,13 +4,14 @@ const load = require('./load');
 const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/mp4.js', 'background/combine.js', 'background/lookups.js', 'background/community.js', 'background/actions.js', 'background/store.js', 'background/index.js'];
 
 // A fake Firefox. X answers lookups from `abouts`; everything sent to X is recorded in `calls`.
-async function start({ cancels = false, webCodecs = false, settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
+async function start({ combine = null, cancels = false, webCodecs = false, settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
   const storage = { ...stored, ...(settings && { settings }) }, calls = [], hooks = {}, told = [], errors = [], badges = [];
   const event = name => ({ addListener: f => { hooks[name] = f; } });
   const browser = {
     storage: { local: { get: async () => structuredClone(storage), set: async o => { Object.assign(storage, structuredClone(o)); } } },
     cookies: { getAll: async ({ name }) => [{ value: { ct0: 'CSRF', twid: 'u%3D42' }[name] }] },
     tabs: { query: async () => [{ id: 1 }], sendMessage: async (_, m) => { told.push(m); } },
+    permissions: { onRemoved: event('permissionGone') },
     runtime: { getURL: () => 'moz-extension://me/', onMessage: event('message'), openOptionsPage() {} },
     browserAction: { onClicked: event('click'), setBadgeText: ({ text }) => badges.push(text) },
     downloads: { download: async o => { calls.push({ download: { ...o } }); if (cancels) throw new Error('Download canceled by the user'); return 1; } },
@@ -28,8 +29,8 @@ async function start({ cancels = false, webCodecs = false, settings, abouts = {}
     return { status: 200, headers: { get: h => ({ 'x-rate-limit-remaining': '40', 'x-rate-limit-reset': String(Date.now() / 1000 + 900) })[h] ?? null },
       json: async () => ({ data: { user_result_by_screen_name: { result: { about_profile: abouts[handle] } } } }) };
   };
-  load(FILES, ['x: drawCards = async cards => cards.map(() => new Blob([]))', 'y: combineVideo = async (card, file, dark, onProgress) => { onProgress(.5); return new Blob([]); }'],   // no page to draw on here
-    { console: { error: (...a) => errors.push(a) }, browser, fetch, URL, URLSearchParams, TextDecoder, TextEncoder, Blob, clearTimeout,
+  load(FILES, ['x: drawCards = async cards => cards.map(() => new Blob([]))', 'y: combineVideo = globalThis.fakeCombine ?? (async (card, file, dark, onProgress) => { onProgress(.5); return new Blob([]); })'],   // no page to draw on here
+    { ...(combine && { fakeCombine: combine }), console: { error: (...a) => errors.push(a) }, browser, fetch, URL, URLSearchParams, TextDecoder, TextEncoder, Blob, clearTimeout, AbortSignal: { timeout: () => undefined },
     setTimeout: (...a) => setTimeout(...a).unref(),   // the queues nap for seconds; do not make Node wait for that
     structuredClone,
     ...(webCodecs && { VideoEncoder: class { static isConfigSupported = async () => ({ supported: webCodecs !== 'no H.264' }); }, VideoDecoder: class {} }) });
@@ -331,4 +332,46 @@ test('loading a file keeps newer answers, and ignores anything odd in it', async
   assert.equal((await b.send({ type: 'account', handle: 'x' })).country, 'Canada');
   assert.deepEqual({ ...(await b.send({ type: 'exportAccounts' })).number }, { at: 5 });
   for (const bad of [undefined, null, 'text', [1]]) assert.equal(await b.send({ type: 'importAccounts', accounts: bad }), 0);
+});
+
+test('taking back the consent in about:addons switches the community list off', async () => {
+  const b = await start({ settings: { community: true } });
+  await b.hooks.permissionGone({ permissions: [], origins: [], data_collection: ['technicalAndInteraction'] });
+  assert.equal((await b.send({ type: 'settings' })).community, true);
+  await b.hooks.permissionGone({ permissions: [], origins: [], data_collection: ['websiteContent'] });
+  assert.equal((await b.send({ type: 'settings' })).community, false);
+});
+test('videos are made one after the other, and the one being made can be stopped', async () => {
+  const jobs = [];
+  const combine = (card, file, dark, onProgress, stopped) => new Promise((done, fail) => jobs.push({ card, onProgress, stopped, done: () => done(new Blob([])), fail }));
+  const b = await start({ webCodecs: true, combine });
+  await b.respond('HomeTimeline', home(withMedia('1', [videoOf(4000)]), withMedia('2', [videoOf(4000)])));
+  const downloads = () => b.calls.filter(c => c.download).length, last = async id => [...await b.send({ type: 'saves', id })].at(-1);
+  assert.doesNotMatch(await last('1'), /Stop/);
+  const first = b.send({ type: 'save', id: '1', n: 0 }), second = b.send({ type: 'save', id: '2', n: 0 });
+  await tick();
+  assert.equal(jobs.length, 1);
+  jobs[0].onProgress(.42);
+  assert.equal(await last('2'), 'Stop making the video, 42% done');
+  assert.equal(jobs[0].stopped(), false);
+  await b.send({ type: 'save', id: '2', n: [...await b.send({ type: 'saves', id: '2' })].length - 1 });
+  assert.equal(jobs[0].stopped(), true);
+  jobs[0].fail(new Error('canceled'));
+  await first;   // the user wanted this: no error
+  await tick();
+  assert.equal(jobs.length, 2);
+  assert.equal(jobs[1].stopped(), false);
+  jobs[1].done();
+  await second;
+  assert.equal(downloads(), 1);
+  assert.equal(b.badges.at(-1), '');
+  assert.doesNotMatch(await last('1'), /Stop/);
+});
+test('a video that cannot be made does not hold up the next one', async () => {
+  let n = 0;
+  const b = await start({ webCodecs: true, combine: async () => { if (!n++) throw new Error('broken file'); return new Blob([]); } });
+  await b.respond('HomeTimeline', home(withMedia('1', [videoOf(4000)])));
+  await assert.rejects(b.send({ type: 'save', id: '1', n: 0 }), /broken file/);
+  await b.send({ type: 'save', id: '1', n: 0 });
+  assert.equal(b.calls.filter(c => c.download).length, 1);
 });

@@ -59,13 +59,13 @@ async function startFirefox(x, storage) {
     storage: { local: { get: async () => structuredClone(storage), set: async o => { if (alive) Object.assign(storage, structuredClone(o)); } } },
     cookies: { getAll: async ({ name }) => [{ value: { ct0: 'C', twid: 'u%3D42' }[name] }] },
     tabs: { query: async () => tabs, sendMessage: async () => {}, get: async () => ({ active: false }), create: async o => { opened.push(o); return { id: 99 }; }, remove: async id => { opened.push(id); } },
-    runtime: { getURL: () => 'moz-extension://me/', onMessage: event('message') },
+    permissions: { onRemoved: { addListener() {} } }, runtime: { getURL: () => 'moz-extension://me/', onMessage: event('message') },
     browserAction: { onClicked: event('click'), setBadgeText() {} },
     webRequest: { onBeforeRequest: event('request'), onBeforeSendHeaders: event('headers'), filterResponseData: () => browser.filter = { write(b) { this.out = b; }, close() {} } },
   };
   class PretendDate extends Date { constructor(...a) { super(...(a.length ? a : [x.t])); } static now() { return x.t; } }
   load(FILES, ['ready'], {
-    console: { error: (...a) => errors.push(a.map(String).join(' ')) }, browser, URL, URLSearchParams, TextDecoder, TextEncoder, Blob, structuredClone, Date: PretendDate,
+    console: { error: (...a) => errors.push(a.map(String).join(' ')) }, browser, URL, URLSearchParams, TextDecoder, TextEncoder, Blob, structuredClone, Date: PretendDate, AbortSignal: { timeout: () => undefined },
     fetch: async (url, o = {}) => { if (!alive) return new Promise(() => {}); if (url.includes('x-posed') && o.credentials !== 'omit') throw new Error('cookies sent'); return x.answer(url, o.method ?? 'GET', o.body); },
     setTimeout: (f, ms = 0) => { timers.push({ at: x.t + ms, n: n++, f }); return n; }, clearTimeout() {},
   });

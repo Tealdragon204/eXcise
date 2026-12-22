@@ -12,12 +12,13 @@ const LOG_MAX     = 5000;
 const REFUSED_REST = 60 * 60_000, TROUBLE_REST = 5 * 60_000;
 
 function createActions({ send, decide, check, now, sleep, onChange, onSettled = () => {} }) {
-  let queue = [];              // { handle, country, topic, tries, since }, or with `undo`: 'unmute' | 'unblock'
+  let queue = new Map();       // handle -> { handle, country, topic, tries, since }, or with `undo`: 'unmute' | 'unblock'
   const log = new Map();       // handle -> { handle, action, country, status: done | failed | undone, time }
   let running = false, worked = 0, failsInARow = 0;
   let restUntil = 0, refused = false;   // after trouble; run() does nothing until then
 
-  const drop = entry => { queue = queue.filter(e => e !== entry); };
+  const queued = entry => queue.get(entry.handle) === entry;
+  const drop = entry => { if (queued(entry)) queue.delete(entry.handle); };
   const ok = r => r.status >= 200 && r.status < 300;
 
   function finish(entry, action, worked) {
@@ -36,7 +37,7 @@ function createActions({ send, decide, check, now, sleep, onChange, onSettled = 
       if (!entry.undo) r = await check(entry.handle);
       if (ok(r)) {
         // Things may have changed while X was answering.
-        if (!entry.undo) action = !r.skip && queue.includes(entry) && decide(entry);
+        if (!entry.undo) action = !r.skip && queued(entry) && decide(entry);
         if (!action) {
           drop(entry);
           if (r.skip) onSettled(entry.handle);
@@ -60,7 +61,7 @@ function createActions({ send, decide, check, now, sleep, onChange, onSettled = 
       entry.tries++;
     }
     if (entry.tries >= 3 && worked > entry.since) finish(entry, action, false);
-    else if (queue.includes(entry)) queue = [...queue.filter(e => e !== entry), entry];
+    else if (queued(entry)) { drop(entry); queue.set(entry.handle, entry); }   // to the end
     if (++failsInARow >= 3 || r.status === 401) {
       failsInARow = 0;
       refused = r.status === 403;
@@ -73,18 +74,18 @@ function createActions({ send, decide, check, now, sleep, onChange, onSettled = 
   return {
     add(handle, country, topic = false) {
       const h = handle.toLowerCase();
-      const old = log.get(h), waiting = queue.find(e => e.handle === h);
+      const old = log.get(h), waiting = queue.get(h);
       if (waiting) { waiting.topic ||= topic; return; }
       if (old && !(old.status === 'failed' && now() - old.time >= RETRY_AFTER)) return;
-      queue.push({ handle: h, country, topic, tries: 0 });
+      queue.set(h, { handle: h, country, topic, tries: 0 });
       onChange();
     },
     undo(handle) {
       const h = handle.toLowerCase(), done = log.get(h);
-      queue = queue.filter(e => e.handle !== h);
-      if (done?.status === 'done') {
-        const entry = { handle: h, undo: 'un' + done.action, tries: 0 };
-        queue = [...queue.filter(e => e.undo), entry, ...queue.filter(e => !e.undo)];
+      queue.delete(h);
+      if (done?.status === 'done') {   // before all the mutes and blocks
+        const all = [...queue], first = all.filter(([, e]) => e.undo), entry = { handle: h, undo: 'un' + done.action, tries: 0 };
+        queue = new Map([...first, [h, entry], ...all.filter(([, e]) => !e.undo)]);
       }
       onChange();
     },
@@ -92,13 +93,13 @@ function createActions({ send, decide, check, now, sleep, onChange, onSettled = 
       if (running) return;
       running = true;
       try {
-        while (now() >= restUntil && queue.length) await step(queue[0]);
+        while (now() >= restUntil && queue.size) await step(queue.values().next().value);
       } finally { running = false; onChange(); }
     },
     resume() { restUntil = 0; },
-    state: () => ({ queue, log: [...log.values()], paused: refused && now() < restUntil }),
+    state: () => ({ queue: [...queue.values()], log: [...log.values()], paused: refused && now() < restUntil }),
     restore(s) {
-      queue = s?.queue ?? [];
+      for (const e of s?.queue ?? []) queue.set(e.handle, e);
       for (const e of s?.log ?? []) log.set(e.handle, e);
     },
   };

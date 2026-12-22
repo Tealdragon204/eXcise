@@ -100,3 +100,108 @@ test('gives nothing while the list is switched off, and tries again after a fail
   await B.feed(people(9)); await B.pass(10 * MINUTE); broken = null; await B.pass(HOUR);
   assert.deepEqual(given(x), people(9).map(p => p.handle).sort());
 });
+
+// Findings of the third review.
+const say = json => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => json });
+const listSays = (x, f) => { const real = x.answer; x.answer = (url, method, body) => url.includes('x-posed') && !url.endsWith('/contribute') ? f(new URL(url).searchParams.get('users').split(','), () => real(url, method, body)) : real(url, method, body); };
+const names = x => [...new Set(x.sent.flatMap(s => [...s]))].sort();
+
+test('a list that answers and then stalls does not hold up the feed', async () => {
+  const x = pretendX({ accounts }), F = await startFirefox(x, { settings });
+  listSays(x, () => ({ ...say(), json: () => new Promise(() => {}) }));
+  let got = null;
+  F.feed(people(3)).then(r => { got = r; });
+  await F.pass(2000);
+  assert.equal(got?.length, 3);
+});
+test('people the user follows, and the user, are never sent: not after a visit to their profile', async () => {
+  const x = pretendX({ accounts }), F = await startFirefox(x, { settings });
+  x.lookupId = 'NEW';   // lookups are broken, so everyone keeps waiting
+  await F.feed([{ id: 'p', handle: 'pal', following: true }, { id: 'me', handle: 'myself', userId: '42' }, ...people(1)]);
+  for (const handle of ['pal', 'myself']) await F.send({ type: 'account', handle });
+  await F.pass(30 * MINUTE);
+  await F.send({ type: 'set', changes: { community: false } }); await F.send({ type: 'set', changes: { community: true } }); await F.pass(30 * MINUTE);
+  assert.deepEqual(names(x), ['u0']);
+});
+test('nor when they were strangers before', async () => {
+  const storage = { settings: { ...settings, community: false, autoAction: 'off' } }, x = pretendX({ accounts }), F = await startFirefox(x, storage);
+  x.lookupId = 'NEW';
+  await F.feed(people(3));
+  await F.feed([{ id: '1', handle: 'u0', following: true }]);
+  await F.pass(MINUTE); F.quit();
+  x.lookupId = null;
+  storage.settings.community = true;
+  const G = await startFirefox(x, storage);
+  await G.pass(HOUR);
+  assert.deepEqual([names(x), given(x)], [['u1', 'u2'], ['u1', 'u2']]);
+});
+test('answers wait to be given back; whoever is followed or whitelisted meanwhile is left out', async () => {
+  const x = pretendX({ accounts }), F = await startFirefox(x, { settings: { ...settings, autoAction: 'off' } });
+  await F.feed(people(4)); await F.pass(20_000);
+  await F.feed([{ id: '1', handle: 'u0', following: true }]);
+  await F.send({ type: 'whitelist', add: ['u1'] });
+  await F.pass(HOUR);
+  assert.deepEqual(given(x), ['u2', 'u3']);
+});
+test('only authors from feeds are asked about, not from profiles or bookmarks', async () => {
+  const x = pretendX({ accounts }), F = await startFirefox(x, { settings });
+  await F.feed(people(3), 'Bookmarks'); await F.feed(people(3, {}, 10), 'UserTweets'); await F.pass(20 * MINUTE);
+  assert.deepEqual(names(x), []);
+});
+test('odd rows do no harm: the names of JavaScript built-ins, null, and rows without a place', async () => {
+  const x = pretendX({ accounts }), F = await startFirefox(x, { settings: { ...settings, autoAction: 'off' } }), t = x.t / 1000 - 60;
+  listSays(x, () => say({ results: { u0: { l: 'constructor', d: '', t }, u1: null, u2: { t }, u3: { l: 'India', d: '', a: true, t }, u4: { l: '__proto__', d: 'toString App Store', t }, u5: 7 } }));
+  const left = await F.feed(people(6));
+  assert.deepEqual(left, ['1', '2', '3', '5', '6']);
+  const drawn = structuredClone(await F.send({ type: 'posts', ids: left }));
+  assert.equal(drawn.length, 5);
+  structuredClone(await F.send({ type: 'status' }));
+  await F.pass(HOUR);
+  assert.ok(x.lookups.some(l => l.h === 'u2'), 'X was asked about the row without a place');
+});
+test('an answer from X is never replaced by the list', async () => {
+  const x = pretendX({ accounts }), F = await startFirefox(x, { settings });
+  let answer;
+  listSays(x, () => new Promise(r => { answer = () => r(say({ results: { u0: { l: 'Canada', d: 'Canada App Store', a: true, t: x.t / 1000 - 60 } } })); }));
+  const feed = F.feed(people(1));
+  await F.xAsks('AAA', 'u0');   // meanwhile the user opens the About page
+  answer(); await feed;
+  assert.equal(F.storage['a:u0'].shared, undefined);
+});
+test('a wrong id from the list does not lose the mute', async () => {
+  const x = pretendX({ accounts }), F = await startFirefox(x, { settings, waiting: ['u3', 'u6', 'u9', 'u0'].map((handle, i) => ({ handle, priority: 3, seen: 9 - i, marks: { feed: true } })) });
+  listSays(x, () => say({ results: { u0: { l: 'India', d: 'India App Store', a: true, t: x.t / 1000 - 60, id: 'stale' } } }));
+  await F.pass(HOUR);
+  assert.deepEqual(muted(x), ['u0', 'u3', 'u6', 'u9']);
+});
+test('no lookups to confirm mutes once muting is off, and visited profiles go first', async () => {
+  const x = pretendX({ accounts, community: () => 'India' }), F = await startFirefox(x, { settings });
+  await F.feed(people(100)); await F.feed(people(100, {}, 100)); await F.pass(16 * MINUTE);
+  const before = x.lookups.length;
+  await F.send({ type: 'account', handle: 'visited' }); await F.pass(15 * MINUTE);
+  assert.ok(x.lookups.findIndex(l => l.h === 'visited') <= before + 1);
+  await F.send({ type: 'set', changes: { autoAction: 'off' } });
+  const then = x.lookups.length;
+  await F.pass(2 * HOUR);
+  assert.ok(x.lookups.length - then <= 1, `${x.lookups.length - then} more`);
+  await F.send({ type: 'set', changes: { autoAction: 'mute' } }); await F.pass(2 * HOUR);
+  assert.deepEqual(muted(x), indians(200));
+});
+test('an account X keeps refusing is not tried without end', async () => {
+  const x = pretendX({ accounts, community: () => 'India', trouble: (x, url) => url.includes('AboutAccountQuery') ? 500 : null }), F = await startFirefox(x, { settings });
+  await F.feed(people(1)); await F.pass(24 * HOUR);
+  const day = x.asked;
+  await F.pass(48 * HOUR);
+  assert.ok(x.asked - day <= 100, `${x.asked - day} in two days`);
+});
+test('answers the list refuses are not sent again and again; none go out while XOpt is off', async () => {
+  let status = 400, tries = 0;
+  const x = pretendX({ accounts }), F = await startFirefox(x, { settings: { ...settings, autoAction: 'off' } }), real = x.answer;
+  x.answer = (url, ...a) => url.endsWith('/contribute') && ++tries && status ? { ok: false, status, headers: { get: () => null } } : real(url, ...a);
+  await F.feed(people(3)); await F.pass(3 * HOUR);
+  assert.equal(tries, 1);
+  status = null;
+  await F.feed(people(3, {}, 10)); await F.pass(5000);
+  await F.send({ type: 'set', changes: { enabled: false } }); await F.pass(HOUR);
+  assert.equal(tries, 1);
+});

@@ -50,9 +50,11 @@ const AREAS = {
 // Longest first, so "Guinea-Bissau" is tried before "Guinea".
 const PLACES = [...Object.keys(COUNTRY_DATA), ...REGIONS, ...Object.keys(AREAS), ...Object.keys(ALIASES)].sort((a, b) => b.length - a.length);
 
+// Names come from outside, and "constructor" is something on every object.
+const own = (object, name) => Object.hasOwn(object, name) ? object[name] : undefined;
 function toPlace(name) {
-  name = ALIASES[name] ?? name;
-  return REGIONS.has(name) || AREAS[name] ? { country: null, region: name } : { country: name, region: COUNTRY_DATA[name]?.region ?? null };
+  name = own(ALIASES, name) ?? name;
+  return REGIONS.has(name) || own(AREAS, name) ? { country: null, region: name } : { country: name, region: own(COUNTRY_DATA, name)?.region ?? null };
 }
 
 // The app store an account connects through is harder to fake than its location, so it wins.
@@ -67,7 +69,7 @@ function resolveCountry(about) {
 
 function blockMode({ country, region, sure }, { blocked }) {
   if (!sure) return undefined;
-  if (country) return blocked[country] ?? blocked[region];
+  if (country) return own(blocked, country) ?? blocked[region];
   if (AREAS[region] && blocked[region]) return blocked[region];
   // The account is somewhere around there, so hide it only if everywhere around there is hidden.
   const regions = AREAS[region] ?? [region];
