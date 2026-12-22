@@ -1,18 +1,18 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert');
 const load = require('./load');
-const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/lookups.js', 'background/actions.js', 'background/store.js', 'background/index.js'];
+const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/mp4.js', 'background/combine.js', 'background/lookups.js', 'background/actions.js', 'background/store.js', 'background/index.js'];
 
 // A fake Firefox. X answers lookups from `abouts`; everything sent to X is recorded in `calls`.
-async function start({ settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
-  const storage = { ...stored, ...(settings && { settings }) }, calls = [], hooks = {}, told = [], errors = [];
+async function start({ webCodecs = false, settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
+  const storage = { ...stored, ...(settings && { settings }) }, calls = [], hooks = {}, told = [], errors = [], badges = [];
   const event = name => ({ addListener: f => { hooks[name] = f; } });
   const browser = {
     storage: { local: { get: async () => structuredClone(storage), set: async o => { Object.assign(storage, structuredClone(o)); } } },
     cookies: { getAll: async ({ name }) => [{ value: { ct0: 'CSRF', twid: 'u%3D42' }[name] }] },
     tabs: { query: async () => [{ id: 1 }], sendMessage: async (_, m) => { told.push(m); } },
     runtime: { getURL: () => 'moz-extension://me/', onMessage: event('message'), openOptionsPage() {} },
-    browserAction: { onClicked: event('click') },
+    browserAction: { onClicked: event('click'), setBadgeText: ({ text }) => badges.push(text) },
     downloads: { download: async o => { calls.push({ download: { ...o } }); return 1; } },
     webRequest: { onBeforeRequest: { addListener: (f, filter) => { hooks[filter.urls[0].includes('friendships') ? 'follow' : 'request'] = f; } }, onBeforeSendHeaders: event('headers'), filterResponseData: () => browser.filter = { written: [], write(b) { this.written.push(b); }, close() { this.closed = true; }, disconnect() {} } },
   };
@@ -28,10 +28,11 @@ async function start({ settings, abouts = {}, stored = {}, follows = [], reply }
     return { status: 200, headers: { get: h => ({ 'x-rate-limit-remaining': '40', 'x-rate-limit-reset': String(Date.now() / 1000 + 900) })[h] ?? null },
       json: async () => ({ data: { user_result_by_screen_name: { result: { about_profile: abouts[handle] } } } }) };
   };
-  load(FILES, ['x: drawCards = async () => new Blob([])'],   // no page to draw on here
+  load(FILES, ['x: drawCards = async () => new Blob([])', 'y: combineVideo = async (card, file, dark, onProgress) => { onProgress(.5); return new Blob([]); }'],   // no page to draw on here
     { console: { error: (...a) => errors.push(a) }, browser, fetch, URL, URLSearchParams, TextDecoder, TextEncoder, Blob, clearTimeout,
     setTimeout: (...a) => setTimeout(...a).unref(),   // the queues nap for seconds; do not make Node wait for that
-    structuredClone });
+    structuredClone,
+    ...(webCodecs && { VideoEncoder: class {}, VideoDecoder: class {} }) });
   await tick();
   const send = m => hooks.message(m);
   const respond = async (op, body) => {
@@ -42,7 +43,7 @@ async function start({ settings, abouts = {}, stored = {}, follows = [], reply }
     assert.ok(f.closed);
     return new TextDecoder().decode(f.written[0]);
   };
-  return { send, respond, calls, storage, told, hooks, errors };
+  return { badges, send, respond, calls, storage, told, hooks, errors };
 }
 const tick = (ms = 30) => new Promise(r => setTimeout(r, ms));
 const entry = (id, handle, text, following = false, uid = 'u' + handle) => ({ entryId: 'tweet-' + id, content: { itemContent: { tweet_results: { result: { __typename: 'Tweet', rest_id: id, core: { user_results: { result: { rest_id: uid, core: { screen_name: handle }, relationship_perspectives: { following } } } }, legacy: { full_text: text } } } } } });
@@ -235,4 +236,18 @@ test('pictures with photos are saved as JPEG, text alone as PNG', async () => {
   await b.respond('HomeTimeline', home(photo, quoting, entry('3', 'Cy', 'z')));
   for (const [id, name] of [['1', 'Ann-1.jpg'], ['2', 'Bob-2.jpg'], ['3', 'Cy-3.png']]) await b.send({ type: 'save', id, n: 0 });
   assert.deepEqual(b.calls.filter(c => c.download).map(c => c.download.filename), ['Ann-1.jpg', 'Bob-2.jpg', 'Cy-3.png']);
+});
+
+const gifMedia = name => ({ type: 'animated_gif', media_url_https: 'https://pbs.twimg.com/tweet_video_thumb/a.jpg', video_info: { variants: [{ content_type: 'video/mp4', bitrate: 0, url: `https://cdn.example/${name}.mp4` }] } });
+test('offers each video together with its post, and shows progress', async () => {
+  const b = await start({ webCodecs: true });
+  const e = entry('1', 'Ann', 'x'), q = entry('2', 'Bob', 'y');
+  e.content.itemContent.tweet_results.result.legacy.extended_entities = { media: [gifMedia('a'), gifMedia('b')] };
+  q.content.itemContent.tweet_results.result.quoted_status_result = { result: e.content.itemContent.tweet_results.result };
+  await b.respond('HomeTimeline', home(e, q));
+  assert.deepEqual([...await b.send({ type: 'saves', id: '1' })].slice(0, 2), ['Save GIF 1 with post', 'Save GIF 2 with post']);
+  assert.equal([...await b.send({ type: 'saves', id: '2' })][1], 'Save GIF 2 from @Ann with post');
+  await b.send({ type: 'save', id: '1', n: 1 });
+  assert.equal(b.calls.find(c => c.download).download.filename, 'Ann-1-post-2.mp4');
+  assert.deepEqual(b.badges, ['50%', '']);
 });

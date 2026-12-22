@@ -6,7 +6,7 @@ A Firefox extension for a calmer X feed.
 - Hides posts on topics you choose, from everyone or only from places you blocked.
 - Can mute or block those accounts on X, so your phone feed improves too. Off by default, with a log and Undo.
 - Saves videos and GIFs as MP4 files, in the quality you pick, to share with people who don't have X.
-- Saves a post or a whole thread as a picture.
+- Saves a post or a whole thread as a picture, or a video together with its post as one MP4.
 - Hides trends, Who to follow, Premium ads and other parts of the page.
 
 People you follow are never hidden, muted or blocked.

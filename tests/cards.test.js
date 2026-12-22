@@ -57,3 +57,17 @@ test('threads stop at 20 posts each way', () => {
   const all = posts(Array.from({ length: 100 }, (_, i) => [String(i), 'Ann', i ? String(i - 1) : null]));
   assert.equal(threadOf(all.get('50'), all).length, 41);
 });
+
+const { cardWithHole, versionFor } = require('./load')(['background/combine.js'], ['cardWithHole', 'versionFor']);
+test('the video takes the place of its own still, in the post or the quoted one', () => {
+  const card = { id: '1', images: ['a', 'b', 'c'].map(url => ({ url })), quote: { id: '2', images: [{ url: 'q' }], quote: null } };
+  assert.deepEqual(plain(cardWithHole(card, { id: '1', media: 1 })).images, [{ url: 'b', hole: true }]);
+  const q = plain(cardWithHole(card, { id: '2', media: 0 }));
+  assert.deepEqual([q.images.length, q.quote.images], [3, [{ url: 'q', hole: true }]]);
+});
+test('picks the best version up to 720p, or the smallest there is', () => {
+  const file = (...sizes) => ({ versions: sizes.map(s => ({ url: `https://x/${s}/v.mp4` })) });
+  assert.match(versionFor(file('1920x1080', '720x1280', '320x568')).url, /720x1280/);
+  assert.match(versionFor(file('3840x2160', '1920x1080')).url, /1920x1080/);
+  assert.equal(versionFor({ versions: [{ url: 'https://x/G.mp4' }] }).url, 'https://x/G.mp4');
+});

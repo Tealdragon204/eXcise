@@ -230,10 +230,23 @@ async function changeSettings(changes) {
   return store.settings;
 }
 
+// Shows how far along the work is on the toolbar button.
+async function withProgress(work) {
+  let last = -1;
+  try {
+    return await work(part => {
+      const percent = Math.floor(part * 100);
+      if (percent !== last) browser.browserAction.setBadgeText({ text: `${last = percent}%` });
+    });
+  } finally { browser.browserAction.setBadgeText({ text: '' }); }
+}
+
 function savesFor(post) {
   const thread = threadOf(post, posts), name = `${post.handle}-${post.id}`;
   const picture = (text, cards, filename) => ({ text, cards, filename: `${filename}.${hasImages(cards) ? 'jpg' : 'png'}` });
+  const nth = f => (f.of > 1 ? ' ' + f.nth : '') + (f.id === post.id ? '' : ` from @${f.handle}`);
   return [
+    ...(canCombine ? post.files : []).map((file, i) => ({ text: `Save ${file.gif ? 'GIF' : 'video'}${nth(file)} with post`, file, card: post.card, filename: `${name}-post${i ? '-' + (i + 1) : ''}.mp4` })),
     ...saveChoices(post),
     picture('Save post as picture', [post.card], name),
     ...(thread.length > 1 ? [picture(`Save thread as picture, ${thread.length} posts`, thread, `${name}-thread`)] : []),
@@ -255,9 +268,10 @@ const MESSAGES = {
   saves: m => savesFor(posts.get(m.id)).map(s => s.text),
   async save(m) {
     const s = savesFor(posts.get(m.id))[m.n];
-    const url = s.url ?? URL.createObjectURL(await drawCards(s.cards, m.dark));
+    const made = s.cards ? await drawCards(s.cards, m.dark) : s.file ? await withProgress(p => combineVideo(s.card, s.file, m.dark, p)) : null;
+    const url = made ? URL.createObjectURL(made) : s.url;
     await browser.downloads.download({ url, filename: s.filename, conflictAction: 'uniquify' });
-    if (s.cards) setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    if (made) setTimeout(() => URL.revokeObjectURL(url), 60_000);
   },
   account: m => {
     if (!store.accounts.has(key(m.handle))) { lookups.add(m.handle, 2); work(); }

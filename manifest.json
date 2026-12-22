@@ -11,6 +11,8 @@
       "src/shared/rules.js",
       "src/background/feed.js",
       "src/background/cards.js",
+      "src/background/mp4.js",
+      "src/background/combine.js",
       "src/background/lookups.js",
       "src/background/actions.js",
       "src/background/store.js",

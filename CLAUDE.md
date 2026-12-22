@@ -2,7 +2,7 @@
 
 Firefox extension (Manifest V2) that makes the X feed calmer: it filters posts by the author's country and by topic, and can mute or block those accounts on X so the phone feed improves too.
 
-Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: `docs/superpowers/specs/2026-12-22-video-saver-design.md`. Cards: `docs/superpowers/specs/2026-12-22-tweet-cards-design.md`. Later features, in the user's order: video + tweet combiner, ragebait detection, NSFW.
+Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: `docs/superpowers/specs/2026-12-22-video-saver-design.md`. Cards: `docs/superpowers/specs/2026-12-22-tweet-cards-design.md`. Combiner: `docs/superpowers/specs/2026-12-22-combiner-design.md`. Later features, in the user's order: ragebait detection, NSFW.
 
 ## How it works
 
@@ -11,7 +11,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 3. Unknown authors go to `background/lookups.js`. When an answer arrives, posts already on screen are judged again.
 4. `content/feed.js` only draws: country labels, the click menu, dimming, and hiding posts already on screen.
 5. `background/actions.js` mutes or blocks, if the user turned that on.
-6. Save button: `savesFor()` in `background/index.js` lists what can be saved. Video files come from `saveChoices()` in `background/feed.js`; pictures of posts and threads are drawn by `background/cards.js`.
+6. Save button: `savesFor()` in `background/index.js` lists what can be saved. Video files come from `saveChoices()` in `background/feed.js`; pictures of posts and threads are drawn by `background/cards.js`; `background/combine.js` puts a video inside its post's card, with `background/mp4.js` reading and writing the files.
 
 `shared/rules.js`, `background/feed.js`, `lookups.js` and `actions.js` never touch the browser directly, so they can be tested in Node.
 
@@ -31,6 +31,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 - The lookup ID in the URL changes now and then. The extension learns the new one when the user opens any "About this account" page.
 - `1.1/friendships/lookup.json?screen_name=` allows 500 per 15 minutes and returns `connections`, such as `["none"]`. Not seen live: `following`, `muting`, `blocking` (from X's old API docs).
 - A home batch with no posts left makes X show "Welcome to X!" and stop loading, so `filterFeed` always leaves one for the page script to hide.
+- X's MP4s are not fragmented, reorder their frames and use edit lists. Firefox encodes H.264 but not AAC, so sound is copied, never re-encoded.
 - Requests first fail with "ServiceWorker fallback redirection" and are then sent again. That is normal.
 - Post data holds direct MP4 links (`extended_entities.media[].video_info.variants`), also for GIFs, which are silent MP4s. The server varies (seen: `fred-x.global.ssl.fastly.net`), so never check for a fixed host. It also holds X's own `possibly_sensitive` flag.
 

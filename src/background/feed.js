@@ -13,10 +13,10 @@ const ownText = t => decode(longText(t)?.text ?? t?.legacy?.full_text ?? '');
 
 const handleOf = t => t?.core?.user_results?.result?.core?.screen_name ?? t?.core?.user_results?.result?.legacy?.screen_name;
 
-// Videos and GIFs of one post: { gif, handle, id, nth, of, ms, versions: [{ url, bitrate }] }, best version first.
+// Videos and GIFs of one post: { media: its place among the post's images, gif, handle, id, nth, of, ms, versions: [{ url, bitrate }] }, best version first.
 function ownFiles(t) {
-  const files = (t?.legacy?.extended_entities?.media ?? []).map(m => ({
-    gif: m.type === 'animated_gif', ms: m.video_info?.duration_millis ?? 0,
+  const files = (t?.legacy?.extended_entities?.media ?? []).map((m, media) => ({
+    media, gif: m.type === 'animated_gif', ms: m.video_info?.duration_millis ?? 0,
     versions: (m.video_info?.variants ?? []).filter(v => v.content_type === 'video/mp4' && v.url?.startsWith('https://'))
       .map(v => ({ url: v.url, bitrate: v.bitrate ?? 0 })).sort((a, b) => b.bitrate - a.bitrate),
   })).filter(f => f.versions.length);

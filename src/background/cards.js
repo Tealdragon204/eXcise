@@ -82,8 +82,8 @@ async function cardBody(card, isQuote) {
   if (card.images.length) {
     const many = card.images.length > 1;
     parts.push(div('images' + (many ? ' many' : ''), ...await Promise.all(card.images.map(async i => {
-      const box = div('image', await image(i.url), ...(i.video ? [div('play')] : []));
-      box.style.aspectRatio = many ? '1' : String(Math.max(i.width / i.height, .6));
+      const box = div(i.hole ? 'image hole' : 'image', await image(i.url), ...(i.video && !i.hole ? [div('play')] : []));
+      box.style.aspectRatio = many ? '1' : String(i.hole ? i.width / i.height : Math.max(i.width / i.height, .6));
       return box;
     }))));
   }
@@ -91,13 +91,14 @@ async function cardBody(card, isQuote) {
   return parts;
 }
 
-async function drawCards(cards, dark) {
+// Returns a canvas, and where on it the image marked `hole` ended up. scaleFor(height) gives the enlargement.
+async function paintCards(cards, dark, scaleFor) {
   const root = div('cards' + (dark ? ' dark' : ''), ...await Promise.all(cards.map(async c => div('post', ...await cardBody(c, false)))));
   const style = document.createElement('style');
   style.textContent = CARD_CSS;
   const page = div('', style, root);
   document.body.append(page);   // only to measure it
-  const height = Math.ceil(root.getBoundingClientRect().height);
+  const area = root.getBoundingClientRect(), height = Math.floor(area.height), hole = root.querySelector('.hole')?.getBoundingClientRect();
   page.remove();
 
   const xml = new XMLSerializer().serializeToString(page);
@@ -106,10 +107,15 @@ async function drawCards(cards, dark) {
   picture.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   await picture.decode();
 
-  const scale = Math.min(2, CANVAS_MAX / height);
+  const scale = scaleFor(height);
   const canvas = document.createElement('canvas');
-  canvas.width = CARD_WIDTH * scale;
-  canvas.height = height * scale;
+  canvas.width = Math.round(CARD_WIDTH * scale / 2) * 2;   // video needs even numbers
+  canvas.height = Math.round(height * scale / 2) * 2;
   canvas.getContext('2d').drawImage(picture, 0, 0, canvas.width, canvas.height);
+  return { canvas, hole: hole && { x: (hole.x - area.x) * scale, y: (hole.y - area.y) * scale, width: hole.width * scale, height: hole.height * scale } };
+}
+
+async function drawCards(cards, dark) {
+  const { canvas } = await paintCards(cards, dark, height => Math.min(2, CANVAS_MAX / height));
   return new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('the picture is too large')), hasImages(cards) ? 'image/jpeg' : 'image/png', .9));
 }
