@@ -4,7 +4,7 @@ const load = require('./load');
 const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/lookups.js', 'background/actions.js', 'background/store.js', 'background/index.js'];
 
 // A fake Firefox. X answers lookups from `abouts`; everything sent to X is recorded in `calls`.
-async function start({ settings, abouts = {}, stored = {} } = {}) {
+async function start({ settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
   const storage = { ...stored, ...(settings && { settings }) }, calls = [], hooks = {}, told = [], errors = [];
   const event = name => ({ addListener: f => { hooks[name] = f; } });
   const browser = {
@@ -13,10 +13,16 @@ async function start({ settings, abouts = {}, stored = {} } = {}) {
     tabs: { query: async () => [{ id: 1 }], sendMessage: async (_, m) => { told.push(m); } },
     runtime: { getURL: () => 'moz-extension://me/', onMessage: event('message'), openOptionsPage() {} },
     browserAction: { onClicked: event('click') },
-    webRequest: { onBeforeRequest: event('request'), onBeforeSendHeaders: event('headers'), filterResponseData: () => browser.filter = { written: [], write(b) { this.written.push(b); }, close() { this.closed = true; }, disconnect() {} } },
+    webRequest: { onBeforeRequest: { addListener: (f, filter) => { hooks[filter.urls[0].includes('friendships') ? 'follow' : 'request'] = f; } }, onBeforeSendHeaders: event('headers'), filterResponseData: () => browser.filter = { written: [], write(b) { this.written.push(b); }, close() { this.closed = true; }, disconnect() {} } },
   };
   const fetch = async (url, opts = {}) => {
     calls.push({ url, method: opts.method ?? 'GET', body: opts.body });
+    const own = reply?.(url);
+    if (own) return { status: 200, headers: { get: () => null }, json: async () => own };
+    if (url.includes('friendships/lookup')) {
+      const h = new URL(url).searchParams.get('screen_name');
+      return { status: 200, headers: { get: () => null }, json: async () => [{ id_str: 'u' + h, screen_name: h, connections: follows.includes(h) ? ['following'] : ['none'] }] };
+    }
     const handle = url.includes('AboutAccountQuery') && JSON.parse(new URL(url).searchParams.get('variables')).screenName;
     return { status: 200, headers: { get: h => ({ 'x-rate-limit-remaining': '40', 'x-rate-limit-reset': String(Date.now() / 1000 + 900) })[h] ?? null },
       json: async () => ({ data: { user_result_by_screen_name: { result: { about_profile: abouts[handle] } } } }) };
@@ -71,7 +77,7 @@ test('an unknown account on a topic is dimmed, looked up, then hidden, saved and
   const post = b.calls.filter(c => c.method === 'POST');
   assert.equal(post.length, 1);
   assert.match(post[0].url, /mutes\/users\/create\.json$/);
-  assert.equal(String(post[0].body), 'screen_name=bad');
+  assert.equal(post[0].body.get('screen_name'), 'bad');
 });
 test('nothing is muted or blocked while auto-action is off', async () => {
   const b = await start({ settings: blockIndia, stored: { 'a:bad': IN } });
@@ -117,4 +123,76 @@ test('accounts on screen are looked up before ones further down the feed', async
   await tick(2300);
   const asked = b.calls.filter(c => c.url.includes('AboutAccountQuery')).map(c => JSON.parse(new URL(c.url).searchParams.get('variables')).screenName);
   assert.deepEqual(asked.slice(0, 2), ['warm', 'third']);
+});
+
+const posted = b => b.calls.filter(c => c.method === 'POST').map(c => c.url.match(/1\.1\/(.+)\.json/)[1] + ' ' + c.body.get('screen_name'));
+const queued = (...hs) => ({ queue: hs.map(handle => ({ handle, country: 'India', topic: false, tries: 0 })), log: [] });
+const blocking = { ...blockIndia, autoAction: 'block' };
+
+test('someone followed after their post loaded is not blocked, and their post stays', async () => {
+  const b = await start({ settings: blocking, abouts: { pal: IN }, follows: ['pal'] });
+  await b.respond('HomeTimeline', home(entry('1', 'pal', 'x')));
+  await tick(60);
+  assert.deepEqual(posted(b), []);
+  assert.equal((await b.send({ type: 'posts', ids: ['1'] }))[0].verdict, 'show');
+});
+test('pressing Follow on X counts at once', async () => {
+  const b = await start({ settings: blockIndia, stored: { 'a:pal': IN } });
+  await b.respond('HomeTimeline', home(entry('1', 'pal', 'x')));
+  b.hooks.follow({ url: 'https://x.com/i/api/1.1/friendships/create.json', requestBody: { formData: { user_id: ['upal'] } } });
+  await tick();
+  assert.equal((await b.send({ type: 'posts', ids: ['1'] }))[0].verdict, 'show');
+  b.hooks.follow({ url: 'https://x.com/i/api/1.1/friendships/destroy.json', requestBody: { formData: { user_id: ['upal'] } } });
+  await tick();
+  assert.equal((await b.send({ type: 'posts', ids: ['1'] }))[0].verdict, 'hide');
+});
+test('a queue restored after a restart does not block someone the user follows', async () => {
+  const b = await start({ settings: blocking, stored: { 'a:pal': IN, actions: queued('pal') }, follows: ['pal'] });
+  await tick(60);
+  assert.deepEqual(posted(b), []);
+  assert.equal((await b.send({ type: 'status' })).actions.queue.length, 0);
+});
+test('nobody is blocked when X does not say whether the user follows them', async () => {
+  const b = await start({ settings: blocking, stored: { 'a:bad': IN, actions: queued('bad') }, reply: url => url.includes('friendships/lookup') && [{ id_str: '1' }] });
+  await tick(60);
+  assert.deepEqual(posted(b), []);
+});
+test('switching from block to mute applies to accounts already queued', async () => {
+  const b = await start({ settings: { ...blocking, autoAction: 'mute' }, stored: { 'a:bad': IN, actions: queued('bad') } });
+  await tick(60);
+  assert.deepEqual(posted(b), ['mutes/users/create bad']);
+});
+test('switching a place to topics only spares queued accounts that matched no topic', async () => {
+  const b = await start({ settings: { ...blocking, blocked: { India: 'topics' } }, stored: { 'a:calm': IN, 'a:loud': IN, actions: { queue: [{ handle: 'calm', topic: false, tries: 0 }, { handle: 'loud', topic: true, tries: 0 }], log: [] } } });
+  await tick(60);
+  assert.deepEqual(posted(b), ['blocks/create loud']);
+});
+test('an error answer from X is not saved as "no country"', async () => {
+  const b = await start({ settings: blockIndia, reply: url => url.includes('AboutAccountQuery') && { errors: [{ message: 'Timeout' }], data: {} } });
+  await b.respond('HomeTimeline', home(entry('1', 'Bad', 'x')));
+  await tick(60);
+  assert.equal(b.storage['a:bad'], undefined);
+  assert.equal((await b.send({ type: 'status' })).lookups.waiting, 1);
+});
+test('an error on an About page the user opens does not erase a saved answer', async () => {
+  const b = await start({ stored: { 'a:opened': IN } });
+  await b.respond('AboutAccountQuery', '{"errors":[{"message":"Timeout"}],"data":{}}');
+  assert.equal(b.storage['a:opened'].source, 'India App Store');
+});
+test('whitelist and place changes are single edits, so an old settings tab cannot undo newer ones', async () => {
+  const b = await start({ settings: { whitelist: ['friend'], blocked: { Ghana: 'all', Kenya: 'all' } } });
+  await b.send({ type: 'whitelist', add: ['Nasa'], remove: ['gone'] });
+  await b.send({ type: 'place', name: 'Pakistan', mode: 'all' });
+  await b.send({ type: 'place', name: 'Kenya', mode: null });
+  const s = await b.send({ type: 'settings' });
+  assert.deepEqual([...s.whitelist], ['friend', 'nasa']);
+  assert.deepEqual({ ...s.blocked }, { Ghana: 'all', Pakistan: 'all' });
+});
+test('Activity lists posts hidden after a place is blocked, and drops posts that turned out fine', async () => {
+  const b = await start({ settings: blockIndia, stored: { 'a:late': { source: 'Ghana App Store' } }, abouts: { fine: { source: 'Canada App Store' } } });
+  await b.respond('HomeTimeline', home(entry('1', 'Late', 'x'), entry('2', 'fine', 'election')));
+  await tick(60);
+  await b.send({ type: 'place', name: 'Ghana', mode: 'all' });
+  await b.send({ type: 'posts', ids: ['1', '2'] });
+  assert.deepEqual((await b.send({ type: 'status' })).activity.map(a => [a.handle, a.verdict]), [['Late', 'hide']]);
 });

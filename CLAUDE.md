@@ -17,7 +17,8 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Later feature
 ## Rules to keep
 
 - On any error, write X's original bytes to the page. A broken filter must never break the feed.
-- Never mute or block on an unknown or unsure country, or anyone the user follows or whitelisted.
+- Never mute or block on an unknown or unsure country, or anyone the user follows or whitelisted. Ask X (`friendships/lookup`) right before each one; the feed's answer can be old, and the user also follows people on their phone. If X does not say, do nothing.
+- What to do with a queued account is decided when its turn comes, from the settings at that moment.
 - Never store or log login tokens.
 - Country order, decided by the user: app store (`source`) first, then `account_based_in`, and let it through if X marks the location not accurate.
 - When testing on live X, only read and scroll. Leave `autoAction` off.
@@ -27,6 +28,8 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Later feature
 - Country lookups (`AboutAccountQuery`): 50 per 15 minutes, given in `x-rate-limit-*` headers. The country is not in timeline or profile data.
 - `source` looks like "Turkey App Store", "Pakistan Android App" or "Web". X may name only an area: "Africa", "Europe", "West Asia".
 - The lookup ID in the URL changes now and then. The extension learns the new one when the user opens any "About this account" page.
+- `1.1/friendships/lookup.json?screen_name=` allows 500 per 15 minutes and returns `connections`, such as `["none"]`. Not seen live: `following`, `muting`, `blocking` (from X's old API docs).
+- A home batch with no posts left makes X show "Welcome to X!" and stop loading, so `filterFeed` always leaves one for the page script to hide.
 - Requests first fail with "ServiceWorker fallback redirection" and are then sent again. That is normal.
 - Post data already holds direct MP4 links (`extended_entities.media[].video_info.variants`) and X's own `possibly_sensitive` flag.
 

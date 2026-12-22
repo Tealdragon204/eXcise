@@ -54,7 +54,7 @@ const closeMenu = () => { menu?.remove(); menu = null; };
 
 function openMenu(anchor, a) {
   closeMenu();
-  const items = [[a.whitelisted ? `Remove @${a.handle} from whitelist` : `Always show @${a.handle}`, { type: 'whitelist', handle: a.handle, on: !a.whitelisted }]];
+  const items = [[a.whitelisted ? `Remove @${a.handle} from whitelist` : `Always show @${a.handle}`, { type: 'whitelist', [a.whitelisted ? 'remove' : 'add']: [a.handle] }]];
   for (const name of [a.country, a.region].filter(Boolean)) {
     const on = ['all', 'topics'].includes(settings.blocked[name]);
     items.push([on ? `Stop hiding ${name}` : `Hide everything from ${name}`, { type: 'place', name, mode: on ? 'off' : 'all' }]);
@@ -149,7 +149,8 @@ async function redraw(all = false) {
 }
 
 async function start() {
-  settings = await ask({ type: 'settings' });
+  // Right after Firefox starts, the background may not be listening yet.
+  while (!settings) settings = await ask({ type: 'settings' }).catch(() => new Promise(r => setTimeout(r, 500)));
   const style = document.createElement('style');
   style.textContent = CSS;
   document.head.append(style);

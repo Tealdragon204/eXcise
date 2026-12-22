@@ -34,7 +34,9 @@ const ALIASES = {
   'Türkiye': 'Turkey', 'Czechia': 'Czech Republic', 'Viet Nam': 'Vietnam', 'Korea': 'South Korea',
   'Republic of Korea': 'South Korea', 'Russian Federation': 'Russia', 'Ivory Coast': "Côte d'Ivoire",
   'West Asia': 'Middle East', 'South America': 'Latin America', 'Central America': 'Latin America', 'Caribbean': 'Latin America',
-  'Australasia': 'Oceania', 'Cabo Verde': 'Cape Verde', 'Democratic Republic of the Congo': 'DR Congo', 'Congo': 'Republic of the Congo',
+  'Australasia': 'Oceania', 'UAE': 'United Arab Emirates', 'Macao': 'Macau', 'Eswatini (Swaziland)': 'Eswatini', 'The Bahamas': 'Bahamas', 'The Gambia': 'Gambia',
+  'Bosnia & Herzegovina': 'Bosnia and Herzegovina', 'Trinidad & Tobago': 'Trinidad and Tobago', 'Myanmar (Burma)': 'Myanmar',
+  'Cabo Verde': 'Cape Verde', 'Democratic Republic of the Congo': 'DR Congo', 'Congo': 'Republic of the Congo',
 };
 // X often gives only one of these instead of a country.
 const AREAS = {
@@ -52,19 +54,22 @@ function toPlace(name) {
 
 // The app store an account connects through is harder to fake than its location, so it wins.
 function resolveCountry(about) {
-  const store = PLACES.find(p => about?.source?.startsWith(p + ' '));
+  const source = about?.source ?? '';   // "Turkey App Store", "Pakistan Android App", "Web"
+  const store = source.match(/^(.+) (?:App Store|Android App)$/)?.[1] ?? PLACES.find(p => source.startsWith(p + ' '));
   if (store) return { ...toPlace(store), via: 'store', sure: true };
   const place = about?.account_based_in;
   if (place) return { ...toPlace(place), via: 'location', sure: about.location_accurate !== false };
   return { country: null, region: null, via: null, sure: false };
 }
 
-function blockMode({ country, region, sure }, settings) {
+function blockMode({ country, region, sure }, { blocked }) {
   if (!sure) return undefined;
-  const { blocked } = settings, own = blocked[country] ?? blocked[region];
-  if (own || !AREAS[region]) return own;
-  // The account is somewhere in this area, so hide it only if everywhere in it is hidden.
-  const modes = AREAS[region].map(r => blocked[r]);
+  if (country) return blocked[country] ?? blocked[region];
+  if (AREAS[region] && blocked[region]) return blocked[region];
+  // The account is somewhere around there, so hide it only if everywhere around there is hidden.
+  const regions = AREAS[region] ?? [region];
+  const exceptions = Object.keys(COUNTRY_DATA).filter(c => blocked[c] && regions.includes(COUNTRY_DATA[c].region));
+  const modes = [...regions, ...exceptions].map(p => blocked[p]);
   if (modes.every(m => m === 'all')) return 'all';
   return modes.every(m => m === 'all' || m === 'topics') ? 'topics' : undefined;
 }
@@ -83,9 +88,11 @@ function compileTopics(topics) {
 }
 
 // about is undefined when the account was never looked up. lookup: 1 is most urgent, 0 is none.
+// act: the author may be muted or blocked for this post; topic: it matched one of the topics.
 function judge(post, about, settings, topics) {
-  const show = lookup => ({ verdict: 'show', reason: null, act: false, lookup });
-  if (!settings.enabled || post.following || post.self) return show(0);
+  const show = lookup => ({ verdict: 'show', reason: null, act: false, topic: false, lookup });
+  // If X did not say whether the user follows them, assume they do.
+  if (!settings.enabled || post.following !== false || post.self) return show(0);
   const handle = post.handle.toLowerCase();
   if (settings.whitelist.some(w => w.toLowerCase() === handle)) return show(0);
 
@@ -95,10 +102,10 @@ function judge(post, about, settings, topics) {
   const mode = blockMode({ country, region, sure }, settings);
   const placeHit = mode === 'all' || (mode === 'topics' && matches.length > 0);
 
-  if (anywhere) return { verdict: 'hide', reason: anywhere.name, act: placeHit, lookup: about ? 0 : 2 };
-  if (placeHit) return { verdict: 'hide', reason: country ?? region, act: true, lookup: 0 };
+  if (anywhere) return { verdict: 'hide', reason: anywhere.name, act: placeHit, topic: true, lookup: about ? 0 : 2 };
+  if (placeHit) return { verdict: 'hide', reason: country ?? region, act: true, topic: matches.length > 0, lookup: 0 };
   if (about) return show(0);
   if (matches.length && Object.values(settings.blocked).some(m => m !== 'off'))
-    return { verdict: 'dim', reason: matches[0].name, act: false, lookup: 1 };
+    return { verdict: 'dim', reason: matches[0].name, act: false, topic: true, lookup: 1 };
   return show(3);
 }

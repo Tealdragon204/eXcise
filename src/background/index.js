@@ -7,7 +7,7 @@ const POSTS_MAX = 5000;
 const EXTENSION = browser.runtime.getURL('');
 
 const posts = new Map();       // id -> post, newest last; `inFeed` once it passed through a filtered feed
-const following = new Map();   // handle -> whether the user follows them, as last seen
+const following = new Map();   // user id -> whether the user follows them, as last seen
 let topics = [];
 let lookupId = 'TzOG2twZEfhr9KmClvVVqA';   // X changes this now and then; see learnFrom()
 let selfId = null;
@@ -37,7 +37,12 @@ async function callX(url, opts = {}) {
   return { status: r.status, remaining: n('x-rate-limit-remaining'), reset: reset && reset * 1000, response: r };
 }
 
-const readAbout = json => json?.data?.user_result_by_screen_name?.result?.about_profile ?? null;
+// null when X did not really answer. An account without a country, or one that is gone, gives {}.
+function readAbout(json) {
+  const answered = 'user_result_by_screen_name' in (json?.data ?? {});
+  if (!answered && json?.errors) return null;
+  return json?.data?.user_result_by_screen_name?.result?.about_profile ?? {};
+}
 
 const lookups = createLookups({
   now: Date.now, sleep,
@@ -47,7 +52,9 @@ const lookups = createLookups({
       features: JSON.stringify({ hidden_profile_subscriptions_enabled: true }),
     });
     const r = await callX(`https://x.com/i/api/graphql/${lookupId}/AboutAccountQuery?${q}`);
-    return r.status === 200 ? { ...r, about: readAbout(await r.response.json()) } : r;
+    if (r.status !== 200) return r;
+    const about = readAbout(await r.response.json());
+    return about ? { ...r, about } : { ...r, status: 0 };
   },
   save: learnAccount,
   onChange: () => store.saveSoon('waiting', () => lookups.pending()),
@@ -63,37 +70,44 @@ const actions = createActions({
   send: (handle, action) => callX(`https://x.com/i/api/1.1/${ACTION_PATHS[action]}.json`, {
     method: 'POST', body: new URLSearchParams({ screen_name: handle }),
   }),
-  allowed: handle => {
+  decide: ({ handle, topic }) => {
     const { settings, accounts } = store;
-    return settings.enabled && settings.autoAction !== 'off' && !following.get(handle)
-      && !settings.whitelist.some(w => key(w) === handle)
-      && ['all', 'topics'].includes(blockMode(resolveCountry(accounts.get(handle)), settings));
+    const mode = blockMode(resolveCountry(accounts.get(handle)), settings);
+    return settings.enabled && settings.autoAction !== 'off' && !settings.whitelist.some(w => key(w) === handle)
+      && (mode === 'all' || (mode === 'topics' && topic)) ? settings.autoAction : null;
+  },
+  // Only X knows for sure whom the user follows: they may have followed someone a second ago, or on their phone.
+  async check(handle) {
+    const r = await callX(`https://x.com/i/api/1.1/friendships/lookup.json?${new URLSearchParams({ screen_name: handle })}`);
+    if (r.status !== 200) return r;
+    const user = (await r.response.json())?.[0], is = user?.connections;   // e.g. ['none'] or ['following', 'muting']
+    if (!Array.isArray(is)) return { status: 0 };
+    if (is.includes('following')) { following.set(user.id_str, true); tellTabs(); }
+    // Already muted or blocked by the user themselves: not ours to log, or to undo later.
+    return { status: 200, skip: ['following', 'following_requested', 'blocking'].some(c => is.includes(c)) || (is.includes('muting') && store.settings.autoAction === 'mute') };
   },
   onChange: () => store.saveSoon('actions', () => actions.state()),
 });
 
 // ── Judging ───────────────────────────────────────────────────────
 
-const look = post => judge({ ...post, self: post.userId === selfId }, store.accounts.get(key(post.handle)), store.settings, topics);
+const look = post => judge({ ...post, self: post.userId === selfId, following: following.get(post.userId) ?? post.following }, store.accounts.get(key(post.handle)), store.settings, topics);
 
 function remember(post) {
   const old = posts.get(post.id);
   posts.delete(post.id);
   posts.set(post.id, { ...post, inFeed: old?.inFeed ?? false });
   if (posts.size > POSTS_MAX) posts.delete(posts.keys().next().value);
-  following.set(key(post.handle), post.following);
+  following.set(post.userId, post.following);
 }
 
 // For posts in a filtered feed: queue what the verdict asks for and note it in the activity list.
 function handle(post) {
-  const j = look(post);
+  const j = look(post), { country, region } = resolveCountry(store.accounts.get(key(post.handle)));
   if (j.lookup) lookups.add(post.handle, j.lookup);
-  if (j.act && store.settings.autoAction !== 'off')
-    actions.add(post.handle, store.settings.autoAction, resolveCountry(store.accounts.get(key(post.handle))).country);
-  if (j.verdict !== 'show') {
-    const { country, region } = resolveCountry(store.accounts.get(key(post.handle)));
-    store.addActivity({ id: post.id, handle: post.handle, reason: j.reason, country: country ?? region, verdict: j.verdict, text: post.text.slice(0, 200), time: Date.now() });
-  }
+  if (j.act && store.settings.autoAction !== 'off') actions.add(post.handle, country ?? region, j.topic);
+  if (j.verdict === 'show') store.dropDimmed(post.id);
+  else store.addActivity({ id: post.id, handle: post.handle, reason: j.reason, country: country ?? region, verdict: j.verdict, text: post.text.slice(0, 200), time: Date.now() });
   return j;
 }
 
@@ -144,6 +158,8 @@ function processFeed(op, json) {
 }
 
 function learnFrom(url, json) {
+  const about = readAbout(json);
+  if (!about) return;
   const id = url.match(/graphql\/([^/]+)\//)[1];
   if (id !== lookupId || lookups.status().broken) {
     lookupId = id;
@@ -152,7 +168,7 @@ function learnFrom(url, json) {
   }
   const name = JSON.parse(new URL(url).searchParams.get('variables')).screenName;
   lookups.drop(name);
-  learnAccount(name, readAbout(json) ?? {});
+  learnAccount(name, about);
   work();
 }
 
@@ -179,6 +195,12 @@ browser.webRequest.onBeforeRequest.addListener(req => {
     f.close();
   };
 }, { urls: ['https://x.com/i/api/graphql/*', 'https://twitter.com/i/api/graphql/*'], types: ['xmlhttprequest'] }, ['blocking']);
+
+// The user pressing Follow or Unfollow counts at once, not only when X next sends one of that account's posts.
+browser.webRequest.onBeforeRequest.addListener(req => {
+  const id = req.requestBody?.formData?.user_id?.[0], did = req.url.match(/friendships\/(create|destroy)\.json/)?.[1];
+  if (id && did) { following.set(id, did === 'create'); tellTabs(); }
+}, { urls: ['https://x.com/i/api/1.1/friendships/*', 'https://twitter.com/i/api/1.1/friendships/*'] }, ['requestBody']);
 
 // Requests from an extension carry its own address as Origin, which X refuses for mutes and blocks.
 browser.webRequest.onBeforeSendHeaders.addListener(req => {
@@ -207,25 +229,35 @@ async function changeSettings(changes) {
   return store.settings;
 }
 
-const without = (list, h) => list.filter(w => key(w) !== key(h));
-
 const MESSAGES = {
   settings: () => store.settings,
   set: m => changeSettings(m.changes),
-  posts: m => m.ids.map(id => posts.get(id)).filter(Boolean).map(p => {
-    const { verdict, reason, lookup } = look(p);
-    if (lookup) lookups.add(p.handle, lookup);   // on screen right now, so it counts as seen again
-    return { id: p.id, ...describe(p.handle), inFeed: p.inFeed, reason, verdict: verdict === 'hide' && store.settings.action === 'dim' ? 'dim' : verdict };
-  }),
+  posts(m) {
+    const found = m.ids.map(id => posts.get(id)).filter(Boolean).map(p => {
+      const j = p.inFeed ? handle(p) : look(p);   // judged again: the settings may have changed since it loaded
+      if (j.lookup) lookups.add(p.handle, j.lookup);   // on screen right now, so it goes first
+      return { id: p.id, ...describe(p.handle), inFeed: p.inFeed, reason: j.reason, verdict: j.verdict === 'hide' && store.settings.action === 'dim' ? 'dim' : j.verdict };
+    });
+    work();
+    return found;
+  },
   account: m => {
     if (!store.accounts.has(key(m.handle))) { lookups.add(m.handle, 2); work(); }
     return describe(m.handle);
   },
-  whitelist: m => changeSettings({ whitelist: m.on ? [...without(store.settings.whitelist, m.handle), key(m.handle)] : without(store.settings.whitelist, m.handle) }),
-  place: m => changeSettings({ blocked: { ...store.settings.blocked, [m.name]: m.mode } }),
+  // Single edits, so a settings tab opened earlier cannot overwrite newer changes.
+  whitelist({ add = [], remove = [] }) {
+    const gone = new Set(remove.map(key));
+    return changeSettings({ whitelist: [...new Set([...store.settings.whitelist, ...add].map(key))].filter(h => !gone.has(h)) });
+  },
+  place({ name, mode }) {
+    const blocked = { ...store.settings.blocked, [name]: mode };
+    if (!mode) delete blocked[name];
+    return changeSettings({ blocked });
+  },
   undo: async m => {
     actions.undo(m.handle);
-    await MESSAGES.whitelist({ handle: m.handle, on: true });
+    await MESSAGES.whitelist({ add: [m.handle] });
   },
   resume: () => { actions.resume(); lookups.resume(); work(); },
   status: () => ({ lookups: lookups.status(), accounts: store.accounts.size, actions: actions.state(), activity: store.activity }),

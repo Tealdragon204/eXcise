@@ -99,7 +99,7 @@ First match wins:
 - Pace from X's `x-rate-limit-remaining` and `-reset` headers instead of a fixed timer. Leave 5 per window unspent, so the user can still open About pages. **(call)**
 - Answers are kept with no size limit. Recheck after 90 days, including "no country" answers, and only with spare budget; the old answer applies meanwhile. **(call)** A failed request is not an answer and is not saved as one.
 - Save the whole About answer, not just the country, so nothing needs a second lookup later.
-- If X gives a broad area instead of a country, it counts as that region when the name matches one of ours. Otherwise it is shown in the label but treated as not blocked. **(call)**
+- If X gives a broad area instead of a country, it counts as that region when the name matches one of ours. For a wider area (Africa, Europe, Asia) it is hidden only if the user hid that area, or every region in it with no country excepted. **(call, changed while building)**
 - The waiting list survives a browser restart.
 - If X retires the lookup ID, learn the new one from X's own traffic the next time the user opens any "About this account" page. Until then, show "Lookups stopped working: open any account's About page to fix" in the settings page.
 
@@ -108,9 +108,9 @@ First match wins:
 - Setting: *off*, *mute*, or *block*. Default *off*.
 - Applies when the author's country is blocked **and** either its mode is *hide everything* or the post matches any topic. This is checked separately from which rule hid the post, so setting a topic to *everyone* does not stop foreign accounts from being muted. **(call)**
 - An unsure country never leads to a mute or block.
-- Re-check followed and whitelisted immediately before acting.
+- Re-check followed and whitelisted immediately before acting, by asking X. Also skip accounts the user already muted or blocked themselves.
 - One at a time, 8 seconds apart as today. The queue is saved, survives restarts, and runs in the background without an X tab, including straight after a restart. The login token is read from Firefox's cookies for x.com when needed.
-- Rate-limited: wait until the time X gives. Other failure: retry up to 3 times, then list as failed. Logged out or refused (401/403): pause the whole queue and say so.
+- Rate-limited: wait until the time X gives. Other failure: retry up to 3 times, then list as failed. Logged out or refused (401/403): pause the whole queue and say so. If X refuses the same account again after resuming, list it as failed and go on.
 - Each entry in the log has **Undo**, which unmutes or unblocks on X and whitelists the account.
 
 ## Settings page and in-page controls

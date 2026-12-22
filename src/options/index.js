@@ -23,11 +23,9 @@ function placeSelect(name, inherits) {   // inherits: what an unset choice means
   const paint = () => s.classList.toggle('set', ['topics', 'all'].includes(s.value));
   paint();
   s.onclick = e => e.stopPropagation();
-  s.onchange = () => {
-    const blocked = { ...settings.blocked };
-    if (s.value === '' || (!inherits && s.value === 'off')) delete blocked[name]; else blocked[name] = s.value;
+  s.onchange = async () => {
     paint();
-    save({ blocked });
+    settings = await ask({ type: 'place', name, mode: s.value === '' || (!inherits && s.value === 'off') ? null : s.value });
   };
   return s;
 }
@@ -116,9 +114,9 @@ async function drawStatus() {
   if (fingerprint === lastActivity) return;   // leave scrolling and focus alone when nothing changed
   lastActivity = fingerprint;
 
-  const undoing = new Set(s.actions.queue.filter(e => e.action.startsWith('un')).map(e => e.handle));
+  const undoing = new Set(s.actions.queue.filter(e => e.undo).map(e => e.handle));
   const undo = h => el('button', { textContent: undoing.has(h) ? 'Undoing…' : 'Undo', disabled: undoing.has(h), title: 'Undo on X and always show this account',
-    onclick: async () => { await ask({ type: 'undo', handle: h }); $('whitelist').value = (settings = await ask({ type: 'settings' })).whitelist.join('\n'); drawStatus(); } });
+    onclick: async () => { await ask({ type: 'undo', handle: h }); await refresh(); drawStatus(); } });
   const acted = s.actions.log.toSorted((a, b) => b.time - a.time).map(e => el('li', {},
     el('div', {}, profile(e.handle), el('small', { textContent: `${e.status === 'failed' ? `Could not ${e.action}` : e.status === 'undone' ? 'Undone' : DONE[e.action]} · ${e.country ?? ''} · ${when(e.time)}` })),
     ...(e.status === 'done' ? [undo(e.handle)] : [])));
@@ -130,19 +128,34 @@ async function drawStatus() {
   $('hidden-posts').replaceChildren(...(hidden.length ? hidden : [el('li', { textContent: 'Nothing yet.' })]));
 }
 
+function drawSettings() {
+  $('enabled').checked = settings.enabled;
+  for (const id of ['action', 'label', 'autoAction']) $(id).value = settings[id];
+  $('whitelist').value = settings.whitelist.join('\n');
+  drawPlaces(); drawTopics(); drawCleanup();
+}
+
+// Picks up changes made on X since this tab was last used.
+async function refresh() {
+  const now = await ask({ type: 'settings' });
+  if (JSON.stringify(now) === JSON.stringify(settings)) return;
+  settings = now;
+  drawSettings();
+}
+
 (async () => {
   settings = await ask({ type: 'settings' });
-  $('enabled').checked = settings.enabled;
   $('enabled').onchange = e => save({ enabled: e.target.checked });
-  for (const id of ['action', 'label', 'autoAction']) {
-    $(id).value = settings[id];
-    $(id).onchange = e => save({ [id]: e.target.value });
-  }
-  $('whitelist').value = settings.whitelist.join('\n');
-  $('whitelist').onchange = e => save({ whitelist: lines(e.target.value).map(h => h.replace(/^@/, '').toLowerCase()) });
+  for (const id of ['action', 'label', 'autoAction']) $(id).onchange = e => save({ [id]: e.target.value });
+  $('whitelist').onchange = async e => {
+    const typed = lines(e.target.value).map(h => h.replace(/^@/, '').toLowerCase());
+    settings = await ask({ type: 'whitelist', add: typed.filter(h => !settings.whitelist.includes(h)), remove: settings.whitelist.filter(h => !typed.includes(h)) });
+    $('whitelist').value = settings.whitelist.join('\n');
+  };
   $('find').oninput = drawPlaces;
   $('add-topic').onclick = async () => { await save({ topics: [...settings.topics, { name: 'New topic', scope: 'blocked', words: [] }] }); drawTopics(); };
-  drawPlaces(); drawTopics(); drawCleanup();
+  drawSettings();
+  addEventListener('focus', refresh);
   await drawStatus();
   setInterval(drawStatus, 3000);
 })();

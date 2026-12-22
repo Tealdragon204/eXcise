@@ -33,12 +33,19 @@ test('decodes HTML entities so topics can match them', () =>
 test('ignores deleted posts and unknown entries', () =>
   assert.deepEqual([...readPosts(home({ entryId: 'tweet-9', content: { itemContent: item(undefined) } }, { entryId: 'who-to-follow-1', content: { items: [{ item: { itemContent: { user_results: {} } } }] } }, cursor('bottom')))], []));
 
-test('removes rejected posts and keeps cursors, even when every post goes', () => {
+test('removes rejected posts and keeps cursors', () => {
   const j = home(cursor('top'), entry(tweet('1', 'A', 'x')), entry(tweet('2', 'B', 'y')), cursor('bottom'));
   assert.equal(filterFeed(j, 'HomeTimeline', p => p.handle !== 'A'), 1);
   assert.deepEqual([...ids(j)], ['cursor-top-1', 'tweet-2', 'cursor-bottom-1']);
+});
+// Seen live: a batch without posts makes X show "Welcome to X!" and never load more. The page script hides the one left.
+test('one post stays when every post is rejected, so X keeps loading', () => {
+  const j = home(cursor('top'), entry(tweet('1', 'A', 'x')), entry(tweet('2', 'B', 'y')), cursor('bottom'));
   assert.equal(filterFeed(j, 'HomeTimeline', () => false), 1);
-  assert.deepEqual([...ids(j)], ['cursor-top-1', 'cursor-bottom-1']);
+  assert.deepEqual([...ids(j)], ['cursor-top-1', 'tweet-2', 'cursor-bottom-1']);
+  const t = home({ ...thread('a', tweet('3', 'C', 'x'), tweet('4', 'C', 'y')), entryId: 'home-conversation-1' }, cursor('bottom'));
+  filterFeed(t, 'HomeTimeline', () => false);
+  assert.equal(readPosts(t).length, 2);
 });
 const thread = (id, ...tweets) => ({ entryId: 'conversationthread-' + id, content: { items: tweets.map(t => ({ entryId: `conversationthread-${id}-tweet-${t.rest_id}`, item: { itemContent: item(t) } })) } });
 const detail = (...entries) => ({ data: { threaded_conversation_with_injections_v2: { instructions: [{ type: 'TimelineClearCache' }, { type: 'TimelineAddEntries', entries }] } } });

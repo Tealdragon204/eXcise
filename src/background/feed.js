@@ -22,7 +22,7 @@ function toPost(itemContent) {
     id: t.rest_id,
     handle,
     userId: user.rest_id,
-    following: user.relationship_perspectives?.following ?? user.legacy?.following ?? false,
+    following: user.relationship_perspectives?.following ?? user.legacy?.following,   // undefined: X did not say
     text: [ownText(t), ownText(unwrap(t.quoted_status_result?.result))].filter(Boolean).join('\n'),
   };
 }
@@ -51,6 +51,8 @@ function readPosts(json) {
 }
 
 // keep(post) decides. Returns how many posts were removed.
+// Outside conversations one rejected entry stays if nothing else is left: X takes a batch without posts for an
+// empty feed and stops loading. The page script hides it.
 function filterFeed(json, op, keep) {
   let removed = 0;
   const wanted = itemContent => {
@@ -64,15 +66,25 @@ function filterFeed(json, op, keep) {
   for (const ins of findInstructions(json)) {
     if (ins.moduleItems) ins.moduleItems = ins.moduleItems.filter(i => wanted(i.item?.itemContent));
     if (!ins.entries) continue;
-    ins.entries = ins.entries.filter(e => {
+    const before = ins.entries;
+    let spare = null;
+    ins.entries = before.filter(e => {
       const c = e.content;
       if (c?.items && hasPost(c.items)) {
-        c.items = c.items.filter(i => wanted(i.item?.itemContent));
-        return hasPost(c.items);
+        const items = c.items.filter(i => wanted(i.item?.itemContent));
+        if (!hasPost(items)) { spare = e; return false; }
+        c.items = items;
+        return true;
       }
       // In a conversation, top-level posts are the one the user opened and what it replies to.
-      return op === 'TweetDetail' || wanted(c?.itemContent);
+      if (op === 'TweetDetail' || wanted(c?.itemContent)) return true;
+      spare = e;
+      return false;
     });
+    if (spare && op !== 'TweetDetail' && !ins.entries.some(e => toPost(e.content?.itemContent) || hasPost(e.content?.items ?? []))) {
+      ins.entries = before.filter(e => e === spare || ins.entries.includes(e));
+      removed -= spare.content.items ? spare.content.items.filter(i => toPost(i.item?.itemContent)).length : 1;
+    }
   }
   return removed;
 }

@@ -117,3 +117,26 @@ test('other names for our regions are understood', () => {
 });
 test('a claimed US account on a Turkish phone app counts as Turkey', () =>
   assert.equal(resolveCountry(about('Turkey Android App', 'United States')).country, 'Turkey'));
+
+test('an app store country we do not know still beats the stated location', () => {
+  const r = resolveCountry(about('Atlantis App Store', 'India'));
+  assert.equal(r.country, 'Atlantis');
+  assert.equal(run({}, about('Atlantis App Store', 'India'), { blocked: { India: 'all' } })[0], 'show');
+});
+test('every country X could name has a region', () => {
+  for (const c of ['Georgia', 'Armenia', 'Azerbaijan', 'Belize', 'Guyana', 'Suriname', 'Barbados', 'Bahamas', 'Samoa', 'Monaco', 'Puerto Rico'])
+    assert.ok(resolveCountry(about(c + ' App Store')).region, c);
+});
+test('UAE and United Arab Emirates are one place', () =>
+  assert.equal(resolveCountry(about('UAE App Store')).country, 'United Arab Emirates'));
+test('an allowed country keeps accounts from only "somewhere around there" visible', () => {
+  const all = Object.fromEntries(AFRICA.map(r => [r, 'all']));
+  assert.equal(inArea({ ...all, Kenya: 'off' }), 'show');
+  assert.equal(inArea({ ...all, Kenya: 'topics' }), 'show');
+  assert.equal(inArea({ ...all, Kenya: 'all' }), 'hide');
+  const southAsia = about('South Asia Android App');
+  assert.equal(inArea({ 'South Asia': 'all', India: 'off' }, southAsia), 'show');
+  assert.equal(inArea({ 'South Asia': 'all' }, southAsia), 'hide');
+});
+test('a post is shown when X does not say whether the user follows its author', () =>
+  assert.equal(run({ following: undefined }, about('India App Store'), { blocked: { India: 'all' } })[0], 'show'));

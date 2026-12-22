@@ -36,6 +36,14 @@ const store = {
     this.saveSoon('activity', () => this.activity);
   },
 
+  // A post dimmed while its author was unknown turned out fine.
+  dropDimmed(id) {
+    const i = this.activity.findIndex(a => a.id === id && a.verdict === 'dim');
+    if (i < 0) return;
+    this.activity.splice(i, 1);
+    this.saveSoon('activity', () => this.activity);
+  },
+
   timers: {},
   saveSoon(key, value) {
     this.timers[key] ??= setTimeout(() => {
