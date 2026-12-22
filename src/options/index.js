@@ -155,6 +155,21 @@ async function refresh() {
     settings = await ask({ type: 'whitelist', add: typed.filter(h => !settings.whitelist.includes(h)), remove: settings.whitelist.filter(h => !typed.includes(h)) });
     $('whitelist').value = settings.whitelist.join('\n');
   };
+  $('save-accounts').onclick = async () => {
+    const accounts = await ask({ type: 'exportAccounts' });
+    const url = URL.createObjectURL(new Blob([JSON.stringify({ accounts })], { type: 'application/json' }));
+    el('a', { href: url, download: 'xopt-accounts.json' }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    $('accounts-result').textContent = `Saved ${Object.keys(accounts).length} accounts.`;
+  };
+  $('load-accounts').onchange = async e => {
+    try {
+      const { accounts } = JSON.parse(await e.target.files[0].text());
+      $('accounts-result').textContent = `Learned ${await ask({ type: 'importAccounts', accounts })} new accounts.`;
+    } catch { $('accounts-result').textContent = 'XOpt could not read that file.'; }
+    e.target.value = '';   // so that the same file can be chosen again
+    drawStatus();
+  };
   $('find').oninput = drawPlaces;
   $('add-topic').onclick = async () => { await save({ topics: [...settings.topics, { name: 'New topic', scope: 'blocked', words: [] }] }); drawTopics(); };
   drawSettings();

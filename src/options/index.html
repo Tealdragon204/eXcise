@@ -48,6 +48,13 @@
       <p>Muting and blocking happen on your X account, so they work on your phone too. It runs while Firefox is open, one account every 8 seconds. Everyone it touches is listed under Activity, with Undo.</p>
       <label class="stack">Always show these accounts, one per line. People you follow are always shown.
         <textarea id="whitelist" rows="5" spellcheck="false"></textarea></label>
+      <h3>Known countries</h3>
+      <p>X allows only 200 country checks an hour. Save what XOpt has learned as a backup, or swap files with friends so nobody checks the same account twice. The file lists the accounts XOpt has come across, but not your settings or whom you muted. Load files only from people you trust.</p>
+      <div class="row">
+        <button id="save-accounts">Save to a file</button>
+        <label>Load a file <input type="file" id="load-accounts" accept=".json"></label>
+        <span id="accounts-result" role="status"></span>
+      </div>
     </section>
 
     <section id="page">

@@ -5,6 +5,7 @@ A Firefox extension for a calmer X feed.
 - Hides posts by where the account really connects from, by country, region or broad area.
 - Hides posts on topics you choose, from everyone or only from places you blocked.
 - Keeps checking and muting on its own while Firefox is open, also with X closed, and goes on after a restart.
+- Remembers every answer, and can save them to a file for friends to load, so nobody checks the same account twice.
 - Can hide posts X marks as sensitive.
 - Can mute or block those accounts on X, so your phone feed improves too. Off by default, with a log and Undo.
 - Saves videos and GIFs as MP4 files, in the quality you pick, to share with people who don't have X.

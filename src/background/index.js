@@ -174,10 +174,14 @@ function tellTabs() {
   xTabs().then(tabs => tabs.forEach(t => browser.tabs.sendMessage(t.id, { type: 'changed' }).catch(() => {})));
 }
 
+function withMarks(h, about, marks) {
+  const old = store.accounts.get(h), { feed = false, topic = false } = !old || (old.id && old.id !== about.id) ? {} : old;   // a new owner starts afresh
+  return { ...about, feed, topic, ...marks };
+}
+
 function learnAccount(handleName, about, marks) {
-  const h = key(handleName), old = store.accounts.get(h);
-  const { feed = false, topic = false } = !old || (old.id && old.id !== about.id) ? {} : old;   // a new owner starts afresh
-  store.saveAccount(h, { ...about, feed, topic, ...marks }).catch(fail('saving an account'));
+  const h = key(handleName);
+  store.saveAccount(h, withMarks(h, about, marks)).catch(fail('saving an account'));
   consider(h);
   for (const p of posts.values()) if (p.inFeed && key(p.handle) === h) handle(p);
   tellTabs();
@@ -343,6 +347,25 @@ const MESSAGES = {
     const blocked = { ...store.settings.blocked, [name]: mode };
     if (!mode) delete blocked[name];
     return changeSettings({ blocked });
+  },
+  // To keep a copy, or to share: every answer from someone else saves a lookup. Without the marks, which are about the user.
+  exportAccounts: () => Object.fromEntries([...store.accounts].map(([h, { feed, topic, ...about }]) => [h, about])),
+  // Returns how many were new. The file may come from anyone, so only what is understood is taken over.
+  async importAccounts({ accounts }) {
+    const records = [], text = v => typeof v === 'string' && v ? v.slice(0, 100) : undefined;
+    for (const [name, a] of Object.entries(accounts ?? {})) {
+      const h = key(name), at = a?.at;
+      if (!/^\w{1,15}$/.test(h) || typeof at !== 'number' || at > Date.now() || store.accounts.get(h)?.at >= at) continue;
+      const about = { id: text(a.id), source: text(a.source), account_based_in: text(a.account_based_in), location_accurate: a.location_accurate === false ? false : undefined, at };
+      const renamed = Number(a.username_changes?.count);
+      if (renamed) about.username_changes = { count: renamed };
+      records.push([h, withMarks(h, JSON.parse(JSON.stringify(about)), lookups.drop(h))]);
+    }
+    await store.saveAccounts(records);
+    for (const [h] of records) consider(h);
+    tellTabs();   // has the posts on screen judged again
+    work();
+    return records.length;
   },
   undo: async m => {
     actions.undo(m.handle);

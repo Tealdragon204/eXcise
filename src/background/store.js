@@ -29,6 +29,12 @@ const store = {
     return browser.storage.local.set({ ['a:' + handle]: record });
   },
 
+  // Many at once: [handle, record].
+  saveAccounts(records) {
+    for (const [h, r] of records) this.accounts.set(h, r);
+    return browser.storage.local.set(Object.fromEntries(records.map(([h, r]) => ['a:' + h, r])));
+  },
+
   addActivity(entry) {
     const old = this.activity.find(a => a.id === entry.id);
     if (old) { old.verdict = entry.verdict; old.reason = entry.reason; old.country = entry.country; }

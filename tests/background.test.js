@@ -311,3 +311,24 @@ test('one odd post does not switch off filtering for the others', async () => {
   const b = await start({ settings: blockIndia, stored: { 'a:bad': IN } });
   assert.equal(shown(await b.respond('HomeTimeline', home(withMedia('1', [], { entities: null, display_text_range: null }), entry('2', 'Bad', 'x'), entry('3', 'C', 'x')))), '1,3');
 });
+test('known accounts can be saved to a file and loaded elsewhere, so nobody looks them up twice', async () => {
+  const at = Date.now() - 1000;
+  const a = await start({ stored: { 'a:bad': { ...IN, at, feed: true, topic: true }, 'a:good': { source: 'Canada App Store', at } } });
+  const file = JSON.parse(JSON.stringify(await a.send({ type: 'exportAccounts' })));
+  assert.deepEqual(file, { bad: { ...IN, at }, good: { source: 'Canada App Store', at } });   // not what showed up in the user's feed
+
+  const b = await start({ settings: blocking, reply: url => url.includes('AboutAccountQuery') && { errors: ['busy'] }, stored: { waiting: [{ handle: 'bad', priority: 3, seen: 1, marks: { feed: true } }] } });
+  assert.equal(await b.send({ type: 'importAccounts', accounts: file }), 2);
+  await tick(60);
+  assert.equal((await b.send({ type: 'status' })).accounts, 2);
+  assert.equal(posted(b).length, 1);   // it was waiting for just this answer
+});
+test('loading a file keeps newer answers, and ignores anything odd in it', async () => {
+  const now = Date.now(), b = await start({ stored: { 'a:x': { source: 'Canada App Store', at: now } } });
+  const odd = JSON.parse(`{ "x": { "source": "India App Store", "at": 5 }, "__proto__": { "source": "India App Store", "at": 5 }, "not a name!": { "at": 5 }, "nodate": { "source": "India App Store" },
+    "future": { "at": 9e15 }, "nothing": null, "number": { "source": 7, "account_based_in": {}, "at": 5, "feed": true, "extra": "x" } }`);
+  assert.equal(await b.send({ type: 'importAccounts', accounts: odd }), 2);
+  assert.equal((await b.send({ type: 'account', handle: 'x' })).country, 'Canada');
+  assert.deepEqual({ ...(await b.send({ type: 'exportAccounts' })).number }, { at: 5 });
+  for (const bad of [undefined, null, 'text', [1]]) assert.equal(await b.send({ type: 'importAccounts', accounts: bad }), 0);
+});
