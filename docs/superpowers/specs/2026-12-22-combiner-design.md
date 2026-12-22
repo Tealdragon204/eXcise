@@ -1,4 +1,4 @@
-# XOpt video + tweet combiner: design
+# eXcise video + tweet combiner: design
 
 Status: written by Claude on 2026-12-22 while the user was away ("just keep working without me"). Every choice here is a **call** the user can overrule.
 

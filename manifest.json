@@ -1,12 +1,12 @@
 {
   "manifest_version": 2,
-  "name": "XOpt",
+  "name": "eXcise",
   "version": "2.3.0",
   "description": "A calmer X feed: filter by country, topic and ragebait, and save videos and threads",
   "icons": { "96": "src/icon.svg" },
   "browser_specific_settings": {
     "gecko": {
-      "id": "xopt@tealdragon204",
+      "id": "excise@tealdragon204",
       "strict_min_version": "142.0",
       "data_collection_permissions": { "required": ["none"], "optional": ["websiteContent"] }
     }
@@ -36,6 +36,6 @@
       "run_at": "document_end"
     }
   ],
-  "browser_action": { "default_title": "XOpt settings", "default_icon": "src/icon.svg" },
+  "browser_action": { "default_title": "eXcise settings", "default_icon": "src/icon.svg" },
   "options_ui": { "page": "src/options/index.html", "open_in_tab": true }
 }

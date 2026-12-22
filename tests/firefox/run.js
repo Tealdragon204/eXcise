@@ -1,5 +1,5 @@
 'use strict';
-// XOpt in a real Firefox against a pretend X. Takes a minute and needs Firefox and openssl, so it is not part of `node --test`:
+// eXcise in a real Firefox against a pretend X. Takes a minute and needs Firefox and openssl, so it is not part of `node --test`:
 //   node tests/firefox/run.js [name of one test]
 const assert = require('node:assert'), fs = require('node:fs'), path = require('node:path'), { startFirefox, wait } = require('./firefox'), { pretendX, countryOf } = require('./pretend-x');
 const people = (n, from) => Array.from({ length: n }, (_, i) => ({ id: String(1000 + from + i), handle: `u${from + i}` }));
@@ -54,8 +54,8 @@ async function unattended() {
     await f.open('https://x.com/home');
     assert.ok(!(await load(f)).handles.includes('u7000'), 'ragebait is gone');
     await wait(4000);
-    assert.equal(await f.page(() => document.querySelectorAll('.xopt-label').length), 18);
-    assert.ok(await f.page(() => document.querySelectorAll('[data-xopt=hide]').length > 0), 'hidden once the country is known');
+    assert.equal(await f.page(() => document.querySelectorAll('.excise-label').length), 18);
+    assert.ok(await f.page(() => document.querySelectorAll('[data-excise=hide]').length > 0), 'hidden once the country is known');
     await f.open('about:blank');
     await wait(5000);
     x.cut(true); await wait(4000); x.cut(false);
@@ -73,7 +73,7 @@ async function unattended() {
 async function end() {
   const x = await pretendX({ windowMs: 900_000, perWindow: 50 }), f = await startFirefox(x.firefox);
   const view = () => f.page(() => {
-    const list = document.querySelector('#feed'), bottom = list.getBoundingClientRect().bottom, wall = document.querySelector('.xopt-end');
+    const list = document.querySelector('#feed'), bottom = list.getBoundingClientRect().bottom, wall = document.querySelector('.excise-end');
     return { seen: [...list.children].filter(c => c.getBoundingClientRect().top < bottom - 1).length, wall: wall?.innerText.replace(/\s+/g, ' ') ?? null, ends: getComputedStyle(list).overflowY === 'clip' };
   });
   try {
@@ -91,7 +91,7 @@ async function end() {
     await f.open('https://x.com/home'); x.posts = people(40, 100);
     await load(f); await wait(600);
     assert.equal((await view()).seen, 0, 'a reload brings nothing new');
-    await f.click('.xopt-end button'); await wait(1000);
+    await f.click('.excise-end button'); await wait(1000);
     const waiting = await view();
     assert.equal(waiting.seen, 0);
     assert.match(waiting.wall, /in \d s/);
@@ -110,10 +110,10 @@ async function rounds() {
   const scroll = () => f.page(async () => {
     const w = window.wrappedJSObject ?? window, seen = new Set(), pause = ms => new Promise(r => setTimeout(r, ms));
     for (let still = 0, last = -1; still < 5; still = scrollY === last ? still + 1 : 0, last = scrollY, scrollBy(0, innerHeight * .8), await pause(60)) {
-      const cut = document.querySelector('[data-xopt-cut]')?.getBoundingClientRect().bottom ?? Infinity;
+      const cut = document.querySelector('[data-excise-cut]')?.getBoundingClientRect().bottom ?? Infinity;
       for (const c of document.querySelectorAll('[data-n]')) { const r = c.getBoundingClientRect(); if (r.top < Math.min(innerHeight, cut) - 1 && r.bottom > 0) seen.add(Number(c.dataset.n)); }
     }
-    return { last: Math.max(...seen), seen: seen.size, y: scrollY, fetches: w.fetches, wall: document.querySelector('.xopt-end button')?.textContent ?? null };
+    return { last: Math.max(...seen), seen: seen.size, y: scrollY, fetches: w.fetches, wall: document.querySelector('.excise-end button')?.textContent ?? null };
   });
   try {
     await f.ask({ type: 'set', changes: { stopAfter: 30, stopWait: 1 } });
@@ -131,7 +131,7 @@ async function rounds() {
       assert.equal((await scroll()).last, end - 1);
       // "Show more" makes a post taller: X moves those below, and the end moves along.
       const moved = await f.page(async () => {
-        const cut = () => document.querySelector('[data-xopt-cut]').getBoundingClientRect().height, old = cut();
+        const cut = () => document.querySelector('[data-excise-cut]').getBoundingClientRect().height, old = cut();
         const move = by => { for (const c of document.querySelectorAll('[data-n]')) c.style.transform = `translateY(${c.dataset.n * 300 + by}px)`; };
         move(120); await new Promise(r => setTimeout(r, 300));
         const now = cut();
@@ -140,7 +140,7 @@ async function rounds() {
       });
       assert.deepEqual(moved.map(Math.round), [120, 0], 'the end moves along');
       before = await f.page(() => scrollY);
-      await f.click('.xopt-end button'); await wait(1500);
+      await f.click('.excise-end button'); await wait(1500);
       assert.ok(Math.abs(await f.page(() => scrollY) - before) < 2, 'the page does not jump');
     }
   } finally { await f.stop(); }
@@ -154,8 +154,8 @@ async function edges() {
   const open = async uneven => { await f.open('https://x.com/home'); await f.page(u => (window.wrappedJSObject ?? window).endless(u), uneven ?? false); await wait(500); };
   const call = async (name, ...args) => { await f.page((name, args) => { (window.wrappedJSObject ?? window)[name](...args); }, name, args); await wait(500); };
   const view = () => f.page(() => {
-    const bottom = Math.min(innerHeight, document.querySelector('[data-xopt-cut]')?.getBoundingClientRect().bottom ?? Infinity);
-    return { y: Math.round(scrollY), wall: !!document.querySelector('.xopt-end'), posts: [...document.querySelectorAll('[data-n]')].filter(c => { const r = c.getBoundingClientRect(); return r.top < bottom - 1 && r.bottom > 1; }).map(c => Number(c.dataset.n)) };
+    const bottom = Math.min(innerHeight, document.querySelector('[data-excise-cut]')?.getBoundingClientRect().bottom ?? Infinity);
+    return { y: Math.round(scrollY), wall: !!document.querySelector('.excise-end'), posts: [...document.querySelectorAll('[data-n]')].filter(c => { const r = c.getBoundingClientRect(); return r.top < bottom - 1 && r.bottom > 1; }).map(c => Number(c.dataset.n)) };
   });
   const to = async y => { await f.page(y => scrollTo(0, y), y); await wait(200); return view(); };
   const by = async dy => { await f.page(dy => scrollBy(0, dy), dy); await wait(150); return view(); };
@@ -206,7 +206,7 @@ async function edges() {
     await open();
     assert.deepEqual((await view()).posts, []);
     const second = await f.tab(first);
-    await f.click('.xopt-end button'); await wait(1500);
+    await f.click('.excise-end button'); await wait(1500);
     assert.equal(Math.max(...(await down()).posts), a + 12, 'a second tab takes nothing');
     await f.tab(second); await wait(400);
     assert.deepEqual((await view()).posts, [], 'and gets nothing');
@@ -215,14 +215,14 @@ async function edges() {
 
 // What only a browser can do: read and write video, and draw posts.
 async function saves() {
-  const files = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'xopt-saved-')), f = await startFirefox({ prefs: { 'browser.download.folderList': 2, 'browser.download.dir': files } });
+  const files = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'excise-saved-')), f = await startFirefox({ prefs: { 'browser.download.folderList': 2, 'browser.download.dir': files } });
   const server = require('node:http').createServer((q, r) => {
     r.writeHead(200, { 'content-type': 'video/mp4', 'content-length': 50_000 });
     if (q.url === '/whole') return r.end(Buffer.alloc(50_000));
     r.write(Buffer.alloc(5000)); setTimeout(() => r.destroy(), 300);   // the connection breaks
   }).listen(0, '127.0.0.1');
   try {
-    const host = await f.browser(() => WebExtensionPolicy.getByID('xopt@tealdragon204').mozExtensionHostname);
+    const host = await f.browser(() => WebExtensionPolicy.getByID('excise@tealdragon204').mozExtensionHostname);
     await f.open(`moz-extension://${host}/_generated_background_page.html`);
     await wait(500);
     const clip = 'data:video/mp4;base64,' + fs.readFileSync(path.join(__dirname, '../fixtures/clip.mp4')).toString('base64');

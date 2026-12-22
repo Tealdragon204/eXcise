@@ -1,4 +1,4 @@
-# XOpt end of the feed: design
+# eXcise end of the feed: design
 
 **The user's idea (2026-12-22):** the feed "ends just hard stop and forces a button to 'load' more with a delay for the loading". It replaces the old "fade posts in slowly".
 

@@ -43,7 +43,7 @@ test('other files are refused with a clear message', () => {
   assert.throws(() => readMp4(new TextEncoder().encode('<html>nope</html>')), /not a video/);
 });
 test('ffprobe agrees', { skip: spawnSync('ffprobe', ['-version']).error && 'ffprobe is not installed' }, () => {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'xopt-')), 'out.mp4');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'excise-')), 'out.mp4');
   fs.writeFileSync(file, rebuilt());
   const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,width,height,nb_frames,start_time,duration', '-of', 'json', file], { encoding: 'utf8' });
   assert.equal(r.stderr, '');

@@ -265,14 +265,14 @@ test('offers each video together with its post, and shows progress', async () =>
   assert.deepEqual(b.badges, ['50%', '']);
 });
 
-test('turning XOpt on hides posts that loaded while it was off', async () => {
+test('turning eXcise on hides posts that loaded while it was off', async () => {
   const b = await start({ settings: { ...blockIndia, enabled: false }, stored: { 'a:bad': IN } });
   assert.equal(shown(await b.respond('HomeTimeline', home(entry('1', 'Bad', 'x')))), '1');
   await b.send({ type: 'set', changes: { enabled: true } });
   const [p] = await b.send({ type: 'posts', ids: ['1'] });
   assert.deepEqual([p.verdict, p.inFeed], ['hide', true]);
 });
-test('no lookups while XOpt is off, nor for accounts whitelisted since', async () => {
+test('no lookups while eXcise is off, nor for accounts whitelisted since', async () => {
   const waiting = [{ handle: 'pal', priority: 1, seen: 1 }, { handle: 'other', priority: 2, seen: 1 }];
   const asked = b => b.calls.filter(c => c.url?.includes('AboutAccountQuery')).length;
   const off = await start({ settings: { enabled: false }, stored: { waiting } });

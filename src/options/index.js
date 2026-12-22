@@ -106,7 +106,7 @@ async function drawStatus() {
   $('status').replaceChildren(...Object.entries(facts).map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v }))));
 
   const problem = s.lookups.broken ? 'Country lookups stopped working. Open any account’s "About this account" page on X to fix it.'
-    : s.actions.paused ? 'X refused several mutes or blocks, so XOpt waits up to an hour before it goes on. Check that you are logged in to X. ' : '';
+    : s.actions.paused ? 'X refused several mutes or blocks, so eXcise waits up to an hour before it goes on. Check that you are logged in to X. ' : '';
   if ($('problem').dataset.text !== problem) {
     $('problem').dataset.text = problem;
     $('problem').hidden = !problem;
@@ -166,7 +166,7 @@ async function refresh() {
   $('save-accounts').onclick = async () => {
     const accounts = await ask({ type: 'exportAccounts' });
     const url = URL.createObjectURL(new Blob([JSON.stringify({ accounts })], { type: 'application/json' }));
-    el('a', { href: url, download: 'xopt-accounts.json' }).click();
+    el('a', { href: url, download: 'excise-accounts.json' }).click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
     $('accounts-result').textContent = `Saved ${Object.keys(accounts).length} accounts.`;
   };
@@ -174,7 +174,7 @@ async function refresh() {
     try {
       const { accounts } = JSON.parse(await e.target.files[0].text());
       $('accounts-result').textContent = `Learned ${await ask({ type: 'importAccounts', accounts })} new account(s).`;
-    } catch { $('accounts-result').textContent = 'XOpt could not read that file.'; }
+    } catch { $('accounts-result').textContent = 'eXcise could not read that file.'; }
     e.target.value = '';   // so that the same file can be chosen again
     drawStatus();
   };

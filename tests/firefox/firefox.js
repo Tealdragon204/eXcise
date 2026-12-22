@@ -6,7 +6,7 @@ const FIREFOX = process.env.FIREFOX ?? ['/usr/lib64/firefox/firefox', '/usr/lib/
 const ID = require('../../manifest.json').browser_specific_settings.gecko.id;
 
 // profile: a folder from an earlier start, to continue with it. ca: a certificate to trust, PEM.
-async function startFirefox({ profile = fs.mkdtempSync(path.join(os.tmpdir(), 'xopt-firefox-')), prefs = {}, ca } = {}) {
+async function startFirefox({ profile = fs.mkdtempSync(path.join(os.tmpdir(), 'excise-firefox-')), prefs = {}, ca } = {}) {
   const port = 20_000 + Math.floor(Math.random() * 9000);
   const all = {
     'marionette.port': port, 'browser.shell.checkDefaultBrowser': false, 'browser.aboutwelcome.enabled': false, 'browser.startup.page': 0,

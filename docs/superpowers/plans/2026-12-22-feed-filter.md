@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Firefox only, MV2, persistent background, no build step, no runtime dependencies.
-- Extension ID `xopt@tealdragon204`. Permissions: `storage`, `unlimitedStorage`, `cookies`, `webRequest`, `webRequestBlocking`, `https://x.com/*`, `https://twitter.com/*`.
+- Extension ID `excise@tealdragon204`. Permissions: `storage`, `unlimitedStorage`, `cookies`, `webRequest`, `webRequestBlocking`, `https://x.com/*`, `https://twitter.com/*`.
 - On any error the original feed bytes are passed through unchanged.
 - Login tokens are never stored or logged.
 - An unknown or unsure country never leads to a mute or block. Followed, whitelisted and own accounts are never touched.

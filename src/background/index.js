@@ -16,7 +16,7 @@ const key = handle => handle.toLowerCase();
 const isWhitelisted = h => store.settings.whitelist.some(w => key(w) === h);
 const HEARTBEAT = 5 * 60_000, REPAIR_AGAIN = 6 * 60 * 60_000, DAY = 24 * 60 * 60_000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const fail = what => e => console.error(`[XOpt] ${what}:`, e);
+const fail = what => e => console.error(`[eXcise] ${what}:`, e);
 
 // ── Talking to X ──────────────────────────────────────────────────
 
@@ -257,7 +257,7 @@ function learnAccount(handleName, about, marks) {
 // Returns true when the data was changed.
 async function processFeed(op, json) {
   const found = readPosts(json);
-  const filtered = FILTERED_OPS.has(op);   // also while XOpt is off, so that turning it on can hide these posts
+  const filtered = FILTERED_OPS.has(op);   // also while eXcise is off, so that turning it on can hide these posts
   if (filtered && selfId) await askCommunity(found.filter(p => p.following === false && !following.get(p.userId) && p.userId !== selfId).map(p => p.handle));
   found.forEach(remember);
   const inFeed = new Set();

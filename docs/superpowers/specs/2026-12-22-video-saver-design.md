@@ -1,4 +1,4 @@
-# XOpt video and GIF saver: design
+# eXcise video and GIF saver: design
 
 Status: written by Claude on 2026-12-22 while the user was away ("just keep working without me"). Every choice here is a **call** the user can overrule.
 
@@ -19,7 +19,7 @@ The user shares clips with friends who don't have X. Those friends need a file t
 - X's GIFs can also be saved as real `.gif` files, because some chats only loop those: at most 480 pixels and about 15 pictures a second, and still several times larger than the MP4.
 - A quoted post's video can be saved too.
 - Files go to the Downloads folder as `handle-postid.mp4`, with `-2`, `-3` added when a post has several.
-- Firefox shows the progress in its own downloads list. If the server refuses a size, the others are tried; if none works, XOpt says so.
+- Firefox shows the progress in its own downloads list. If the server refuses a size, the others are tried; if none works, eXcise says so.
 
 ## Approaches considered
 

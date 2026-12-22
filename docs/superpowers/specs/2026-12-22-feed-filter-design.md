@@ -1,4 +1,4 @@
-# XOpt feed filter: design
+# eXcise feed filter: design
 
 Status: approved by the user on 2026-12-22, with the changes below folded in.
 Covers the first slice of the rebuild: region filter, topic filter, auto-mute/block, and the settings page they need.

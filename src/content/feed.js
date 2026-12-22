@@ -42,16 +42,16 @@ function labelTitle(a) {
 }
 
 function drawLabel(parent, a) {
-  let el = parent.querySelector(':scope > .xopt-label');
+  let el = parent.querySelector(':scope > .excise-label');
   if (!el) {
     el = document.createElement('button');
-    el.className = 'xopt-label';
+    el.className = 'excise-label';
     parent.append(el);
   }
   const text = labelText(a);
   if (el.textContent !== text) el.textContent = text;
   el.title = labelTitle(a);
-  el.classList.toggle('xopt-ok', a.whitelisted);
+  el.classList.toggle('excise-ok', a.whitelisted);
   el.onclick = e => { e.preventDefault(); e.stopPropagation(); openMenu(el, a); };
 }
 
@@ -65,7 +65,7 @@ function showMenu(anchor, items) {
   closeMenu();
   menuFor = anchor;
   menu = document.createElement('div');
-  menu.className = 'xopt-menu';
+  menu.className = 'excise-menu';
   for (const [text, action] of items) {
     const b = document.createElement('button');
     b.textContent = text;
@@ -97,11 +97,11 @@ const SAVE_ICON = 'M11 3h2v9.6l3.3-3.3 1.4 1.4L12 16.4l-5.7-5.7 1.4-1.4 3.3 3.3V
 
 function drawSave(article, p) {
   const bar = article.querySelector('[data-testid="reply"]')?.closest('[role="group"]');
-  let b = article.querySelector('.xopt-save');
+  let b = article.querySelector('.excise-save');
   if (!p || !bar) return b?.remove();
   if (!b) {
     b = document.createElement('button');
-    b.className = 'xopt-save';
+    b.className = 'excise-save';
     b.title = b.ariaLabel = 'Save';
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     svg.setAttribute('viewBox', '0 0 24 24');
@@ -111,7 +111,7 @@ function drawSave(article, p) {
     bar.append(b);
   }
   const dark = !/rgb\(255, 255, 255\)/.test(getComputedStyle(document.body).backgroundColor);
-  const sorry = e => alert(`XOpt could not save this: ${e.message}`);
+  const sorry = e => alert(`eXcise could not save this: ${e.message}`);
   const save = (text, n) => ask({ type: 'save', id: p.id, n, text, dark }).catch(sorry);
   b.onclick = async e => {
     e.preventDefault();
@@ -126,29 +126,29 @@ function drawSave(article, p) {
 // ── Drawing ───────────────────────────────────────────────────────
 
 const CSS = `
-  .xopt-label { all: unset; align-self: flex-start; width: fit-content; margin-left: 4px; white-space: nowrap; cursor: pointer; font: 13px/1.5 system-ui, sans-serif; color: rgb(113,118,123); }
-  .xopt-label:hover, .xopt-label:focus-visible { text-decoration: underline; }
-  .xopt-label.xopt-ok { color: rgb(0,150,100); }
-  .xopt-save { all: unset; display: flex; align-items: center; margin-left: 12px; cursor: pointer; }
-  .xopt-save svg { width: 18.75px; height: 18.75px; fill: rgb(113,118,123); }
-  .xopt-save:hover svg, .xopt-save:focus-visible svg { fill: rgb(29,155,240); }
-  .xopt-menu { position: fixed; box-sizing: border-box; max-height: calc(100vh - 16px); overflow: auto; z-index: 100000; display: flex; flex-direction: column; min-width: 220px; padding: 4px 0; border-radius: 12px; background: Canvas; color: CanvasText; color-scheme: light dark; box-shadow: 0 2px 16px rgba(128,128,128,.5); }
-  .xopt-menu button { all: unset; padding: 10px 16px; cursor: pointer; font: 14px system-ui, sans-serif; }
-  .xopt-menu button:hover, .xopt-menu button:focus-visible { background: rgba(128,128,128,.2); }
-  [data-xopt-cut] { min-height: 0 !important; height: var(--xopt-cut) !important; overflow: clip !important; }
-  .xopt-end { padding: 48px 16px 50vh; text-align: center; font: 15px system-ui, sans-serif; color: rgb(113,118,123); }
-  .xopt-end button { all: unset; margin-top: 16px; padding: 10px 20px; border: 1px solid rgb(113,118,123); border-radius: 999px; cursor: pointer; font-weight: 700; }
-  .xopt-end button:focus-visible { outline: 2px solid rgb(29,155,240); }
-  .xopt-end button:disabled { cursor: default; opacity: .6; }
-  [data-xopt="hide"] { display: none !important; }
-  [data-xopt="dim"] { opacity: .2 !important; }
-  [data-xopt="dim"]:hover { opacity: .6 !important; }
+  .excise-label { all: unset; align-self: flex-start; width: fit-content; margin-left: 4px; white-space: nowrap; cursor: pointer; font: 13px/1.5 system-ui, sans-serif; color: rgb(113,118,123); }
+  .excise-label:hover, .excise-label:focus-visible { text-decoration: underline; }
+  .excise-label.excise-ok { color: rgb(0,150,100); }
+  .excise-save { all: unset; display: flex; align-items: center; margin-left: 12px; cursor: pointer; }
+  .excise-save svg { width: 18.75px; height: 18.75px; fill: rgb(113,118,123); }
+  .excise-save:hover svg, .excise-save:focus-visible svg { fill: rgb(29,155,240); }
+  .excise-menu { position: fixed; box-sizing: border-box; max-height: calc(100vh - 16px); overflow: auto; z-index: 100000; display: flex; flex-direction: column; min-width: 220px; padding: 4px 0; border-radius: 12px; background: Canvas; color: CanvasText; color-scheme: light dark; box-shadow: 0 2px 16px rgba(128,128,128,.5); }
+  .excise-menu button { all: unset; padding: 10px 16px; cursor: pointer; font: 14px system-ui, sans-serif; }
+  .excise-menu button:hover, .excise-menu button:focus-visible { background: rgba(128,128,128,.2); }
+  [data-excise-cut] { min-height: 0 !important; height: var(--excise-cut) !important; overflow: clip !important; }
+  .excise-end { padding: 48px 16px 50vh; text-align: center; font: 15px system-ui, sans-serif; color: rgb(113,118,123); }
+  .excise-end button { all: unset; margin-top: 16px; padding: 10px 20px; border: 1px solid rgb(113,118,123); border-radius: 999px; cursor: pointer; font-weight: 700; }
+  .excise-end button:focus-visible { outline: 2px solid rgb(29,155,240); }
+  .excise-end button:disabled { cursor: default; opacity: .6; }
+  [data-excise="hide"] { display: none !important; }
+  [data-excise="dim"] { opacity: .2 !important; }
+  [data-excise="dim"]:hover { opacity: .6 !important; }
 `;
 
 function mark(article, verdict) {
   const cell = article.closest('[data-testid="cellInnerDiv"]') ?? article;
-  if (verdict === 'show') cell.removeAttribute('data-xopt');
-  else if (cell.dataset.xopt !== verdict) cell.dataset.xopt = verdict;
+  if (verdict === 'show') cell.removeAttribute('data-excise');
+  else if (cell.dataset.excise !== verdict) cell.dataset.excise = verdict;
 }
 
 const drawn = new WeakMap();   // article -> post id last drawn; X reuses articles for other posts
@@ -158,7 +158,7 @@ async function drawPosts(all) {
   for (const article of document.querySelectorAll('article[data-testid="tweet"]')) {
     const id = postId(article);
     ids.push(id);
-    if (id && (all || drawn.get(article) !== id || !article.querySelector('.xopt-label'))) todo.set(article, id);
+    if (id && (all || drawn.get(article) !== id || !article.querySelector('.excise-label'))) todo.set(article, id);
   }
   if (!todo.size) return;
   const info = new Map((await ask({ type: 'posts', ids: [...new Set(todo.values())] })).map(p => [p.id, p]));
@@ -167,7 +167,7 @@ async function drawPosts(all) {
     drawn.set(article, id);
     const p = info.get(id);
     const name = article.querySelector('[data-testid="User-Name"]');
-    if (!p || !settings.enabled) { mark(article, 'show'); article.querySelector('.xopt-label')?.remove(); drawSave(article, null); continue; }
+    if (!p || !settings.enabled) { mark(article, 'show'); article.querySelector('.excise-label')?.remove(); drawSave(article, null); continue; }
     mark(article, !hidesHere() || spared(id, ids) || !p.inFeed ? 'show' : p.verdict);
     if (name) drawLabel(name, p);
     drawSave(article, p);
@@ -183,14 +183,14 @@ const reached = new WeakMap();   // X's list -> how far down it was shown: { ids
 async function drawEnd() {
   if (document.hidden) return;   // a tab in the background must not use up posts; it catches up when it is looked at
   const cells = here() === '/home' && settings.enabled && settings.stopAfter ? [...document.querySelectorAll('[aria-label="Home timeline"] [data-testid="cellInnerDiv"]')] : [];
-  let end = document.querySelector('.xopt-end');
-  const cut = document.querySelector('[data-xopt-cut]');
-  const release = () => { endMoved.disconnect(); end?.remove(); cut?.removeAttribute('data-xopt-cut'); };
+  let end = document.querySelector('.excise-end');
+  const cut = document.querySelector('[data-excise-cut]');
+  const release = () => { endMoved.disconnect(); end?.remove(); cut?.removeAttribute('data-excise-cut'); };
   if (!cells.length) return release();
   const list = cells[0].parentElement, start = list.getBoundingClientRect().top, me = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]')?.getAttribute('href');
   const posts = [];   // neither hidden ones nor the user's own, which X adds by itself
   for (const cell of cells) {
-    const article = cell.dataset.xopt !== 'hide' && cell.querySelector('article[data-testid="tweet"]'), id = article && postId(article);
+    const article = cell.dataset.excise !== 'hide' && cell.querySelector('article[data-testid="tweet"]'), id = article && postId(article);
     if (id && !(me && article.querySelector(`a[href^="${me}/status/${id}"]`))) posts.push({ id, cell, at: cell.getBoundingClientRect().top - start });
   }
   const r = reached.get(list) ?? { ids: new Set(), last: null, deep: -1, atTop: false };
@@ -207,14 +207,14 @@ async function drawEnd() {
   if (open) return release();
   if (stop) {
     const { cell, at } = posts[shown.length];
-    list.style.setProperty('--xopt-cut', `${at}px`);
-    list.dataset.xoptCut = '';
+    list.style.setProperty('--excise-cut', `${at}px`);
+    list.dataset.exciseCut = '';
     endMoved.disconnect();
     endMoved.observe(cell, { attributes: true, attributeFilter: ['style'] });
     if (end?.previousElementSibling !== list) {
       end?.remove();
       end = document.createElement('div');
-      end.className = 'xopt-end';
+      end.className = 'excise-end';
       const text = document.createElement('p'), more = document.createElement('button');
       text.textContent = 'That is all for now.';
       more.onclick = async () => { await ask({ type: 'more' }); redraw(); };
@@ -222,7 +222,7 @@ async function drawEnd() {
       list.after(end);
     }
   }
-  else if (lowest && parseFloat(list.style.getPropertyValue('--xopt-cut')) <= lowest.at) return release();   // what stood at the end is gone
+  else if (lowest && parseFloat(list.style.getPropertyValue('--excise-cut')) <= lowest.at) return release();   // what stood at the end is gone
   if (!end) return;   // the end is further down than X has drawn yet
   const seconds = Math.ceil((readyAt - Date.now()) / 1000), more = end.querySelector('button');
   const says = readyAt ? `Loading ${settings.stopAfter} more in ${Math.max(0, seconds)} s` : `Load ${settings.stopAfter} more`;
@@ -235,7 +235,7 @@ async function drawEnd() {
 async function drawProfile() {
   const name = document.querySelector('[data-testid="primaryColumn"] [data-testid="UserName"]');
   const handle = isProfile() && location.pathname.split('/')[1];
-  if (!name || !handle || !settings.enabled) return name?.querySelector('.xopt-label')?.remove();
+  if (!name || !handle || !settings.enabled) return name?.querySelector('.excise-label')?.remove();
   drawLabel(name, await ask({ type: 'account', handle }));
 }
 
@@ -255,11 +255,11 @@ async function redraw(all = false) {
       await drawPosts(everything);
       await drawEnd();
       const name = document.querySelector('[data-testid="UserName"]');
-      if (everything || lastProfile !== location.pathname || (name && !name.querySelector('.xopt-label'))) {
+      if (everything || lastProfile !== location.pathname || (name && !name.querySelector('.excise-label'))) {
         lastProfile = location.pathname;
         await drawProfile();
       }
-    } catch (e) { console.error('[XOpt]', e); }
+    } catch (e) { console.error('[eXcise]', e); }
   }
   busy = false;
 }

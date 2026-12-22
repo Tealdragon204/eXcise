@@ -27,7 +27,7 @@ function readMp4(bytes) {
     Array.from({ length: width }, (_, n) => v.getUint32(box.at + 8 + (i * width + n) * 4))) : [];
 
   const movie = find({ at: 0, end: bytes.length }, 'moov');
-  if (!movie) throw new Error('this is not a video file XOpt can read');
+  if (!movie) throw new Error('this is not a video file eXcise can read');
   const movieScale = (box => v.getUint32(box.at + (v.getUint8(box.at) ? 20 : 12)))(find(movie, 'mvhd'));
 
   function readTrack(trak) {
@@ -72,12 +72,12 @@ function readMp4(bytes) {
 
   const tracks = Object.fromEntries(children(movie.at, movie.end).filter(b => b.type === 'trak')
     .map(b => [type(find(b, 'mdia/hdlr').at + 8), b]).reverse());   // the first of each kind wins
-  if (!tracks.vide) throw new Error('this is not a video file XOpt can read');
+  if (!tracks.vide) throw new Error('this is not a video file eXcise can read');
 
   const { stsd, samples } = readTrack(tracks.vide);
   const entry = children(stsd.at + 8, stsd.end)[0];
   const avcC = entry?.type === 'avc1' && children(entry.at + 78, entry.end).find(b => b.type === 'avcC');
-  if (!avcC) throw new Error(`this video uses a format XOpt can't read (${entry?.type})`);
+  if (!avcC) throw new Error(`this video uses a format eXcise can't read (${entry?.type})`);
   const description = bytes.slice(avcC.at, avcC.end);
 
   const sound = tracks.soun && readTrack(tracks.soun);

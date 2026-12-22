@@ -1,4 +1,4 @@
-# XOpt
+# eXcise
 
 Firefox extension (Manifest V2) that makes the X feed calmer: it filters posts by the author's country and by topic, and can mute or block those accounts on X so the phone feed improves too.
 

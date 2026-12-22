@@ -1,11 +1,11 @@
-# XOpt
+# eXcise
 
 A Firefox extension for a calmer X feed.
 
 - Hides posts by where the account really connects from, by country, region or broad area.
 - Hides posts on topics you choose, from everyone or only from places you blocked.
 - Keeps checking and muting on its own while Firefox is open, also with X closed, and goes on after a restart.
-- Can ask the [X-Posed](https://github.com/xaitax/x-account-location-device) community list, which knows millions of accounts. XOpt also adds what X tells it about strangers in your feed. Off by default, because the list learns which accounts turn up there. Muting and blocking still wait for X's own answer.
+- Can ask the [X-Posed](https://github.com/xaitax/x-account-location-device) community list, which knows millions of accounts. eXcise also adds what X tells it about strangers in your feed. Off by default, because the list learns which accounts turn up there. Muting and blocking still wait for X's own answer.
 - Remembers every answer, and can save them to a file for friends to load, so nobody checks the same account twice.
 - Hides ragebait: posts about groups of people, or your topics, that get many replies for their likes. No word list to keep up.
 - Can hide posts X marks as sensitive.
@@ -21,24 +21,24 @@ People you follow are never hidden, muted or blocked.
 
 1. Open `about:debugging#/runtime/this-firefox`.
 2. Choose **Load Temporary Add-on** and pick `manifest.json`.
-3. Click the XOpt toolbar button to choose places and topics.
+3. Click the eXcise toolbar button to choose places and topics.
 
-Firefox removes temporary add-ons when it closes. To keep XOpt installed, Mozilla has to sign it.
+Firefox removes temporary add-ons when it closes. To keep eXcise installed, Mozilla has to sign it.
 
 ## Install for good
 
-This needs Firefox 142 or newer and a free Mozilla account. "On your own" keeps XOpt out of Mozilla's public store.
+This needs Firefox 142 or newer and a free Mozilla account. "On your own" keeps eXcise out of Mozilla's public store.
 
-1. Pack it: `zip -r xopt.zip manifest.json src LICENSE`
-2. On [addons.mozilla.org/developers](https://addons.mozilla.org/developers/) choose **Submit a New Add-on**, then **On your own**, and upload `xopt.zip`.
-3. When asked about source code, answer **No**: XOpt uses no build tools and nothing is minified.
+1. Pack it: `zip -r excise.zip manifest.json src LICENSE`
+2. On [addons.mozilla.org/developers](https://addons.mozilla.org/developers/) choose **Submit a New Add-on**, then **On your own**, and upload `excise.zip`.
+3. When asked about source code, answer **No**: eXcise uses no build tools and nothing is minified.
 4. Download the signed `.xpi` once Mozilla's e-mail arrives, and open it in Firefox. Friends can install the same file.
 
 For an update, raise `version` in `manifest.json` and repeat. Known accounts and settings are kept.
 
 ## Privacy
 
-XOpt talks to X with the login already in your browser, and never stores or shows it. Nothing goes anywhere else unless you turn on the community list; Firefox asks you first. That list then gets the handles of strangers in your feed, the countries X gives for them, and your IP address. It never gets your cookies, your own handle, or people XOpt knows you follow or whitelisted. You can take it back in `about:addons`.
+eXcise talks to X with the login already in your browser, and never stores or shows it. Nothing goes anywhere else unless you turn on the community list; Firefox asks you first. That list then gets the handles of strangers in your feed, the countries X gives for them, and your IP address. It never gets your cookies, your own handle, or people eXcise knows you follow or whitelisted. You can take it back in `about:addons`.
 
 X allows about 200 country lookups an hour, so it learns accounts gradually and remembers every answer. `?` next to a name means that account has not been checked yet.
 

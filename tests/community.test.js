@@ -194,7 +194,7 @@ test('an account X keeps refusing is not tried without end', async () => {
   await F.pass(48 * HOUR);
   assert.ok(x.asked - day <= 100, `${x.asked - day} in two days`);
 });
-test('answers the list refuses are not sent again and again; none go out while XOpt is off', async () => {
+test('answers the list refuses are not sent again and again; none go out while eXcise is off', async () => {
   let status = 400, tries = 0;
   const x = pretendX({ accounts }), F = await startFirefox(x, { settings: { ...settings, autoAction: 'off' } }), real = x.answer;
   x.answer = (url, ...a) => url.endsWith('/contribute') && ++tries && status ? { ok: false, status, headers: { get: () => null } } : real(url, ...a);

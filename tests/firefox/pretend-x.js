@@ -4,15 +4,15 @@ const https = require('node:https'), http = require('node:http'), net = require(
 const { execFileSync } = require('node:child_process');
 
 function certificates() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xopt-certs-')), at = n => path.join(dir, n), ssl = (...a) => execFileSync('openssl', a, { cwd: dir, stdio: 'ignore' });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'excise-certs-')), at = n => path.join(dir, n), ssl = (...a) => execFileSync('openssl', a, { cwd: dir, stdio: 'ignore' });
   fs.writeFileSync(at('ext'), 'subjectAltName=DNS:x.com,DNS:x-posed-cache.xaitax.workers.dev\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth');
-  ssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '2', '-subj', '/CN=XOpt test', '-addext', 'basicConstraints=critical,CA:TRUE');
+  ssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '2', '-subj', '/CN=eXcise test', '-addext', 'basicConstraints=critical,CA:TRUE');
   ssl('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'key.pem', '-out', 'request', '-subj', '/CN=x.com');
   ssl('x509', '-req', '-in', 'request', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-days', '2', '-extfile', 'ext', '-out', 'cert.pem');
   return { ca: fs.readFileSync(at('ca.pem'), 'utf8'), key: fs.readFileSync(at('key.pem')), cert: fs.readFileSync(at('cert.pem')) };
 }
 
-// Only what XOpt needs of X's page. load() gets the feed like X does and draws it.
+// Only what eXcise needs of X's page. load() gets the feed like X does and draws it.
 const PAGE = `<!doctype html><title>X</title><body><a data-testid="AppTabBar_Profile_Link" href="/me"></a><div data-testid="primaryColumn"><div aria-label="Home timeline" id="feed"></div></div><script>
   window.load = async () => {
     const start = performance.now();
