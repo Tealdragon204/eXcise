@@ -52,6 +52,10 @@ function resolveCountry(about) {
   return { country: null, region: null, via: null, sure: false };
 }
 
+function blockMode({ country, region, sure }, settings) {
+  return sure ? settings.blocked[country] ?? settings.blocked[region] : undefined;
+}
+
 function compileTopics(topics) {
   return topics.map(({ name, scope, words }) => {
     const tests = [], plain = [];
@@ -75,7 +79,7 @@ function judge(post, about, settings, topics) {
   const matches = topics.filter(t => t.test(post.text));
   const anywhere = matches.find(t => t.scope === 'everyone');
   const { country, region, sure } = resolveCountry(about);
-  const mode = sure ? settings.blocked[country] ?? settings.blocked[region] : undefined;
+  const mode = blockMode({ country, region, sure }, settings);
   const placeHit = mode === 'all' || (mode === 'topics' && matches.length > 0);
 
   if (anywhere) return { verdict: 'hide', reason: anywhere.name, act: placeHit, lookup: about ? 0 : 2 };

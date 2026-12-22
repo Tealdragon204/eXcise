@@ -1,0 +1,38 @@
+:root { color-scheme: light dark; --line: light-dark(#d5dbe0, #2f3539); --soft: light-dark(#55606a, #98a2ab); --accent: light-dark(#0b63a8, #6cb6ee); }
+* { box-sizing: border-box; }
+html { scroll-padding-top: 4rem; }
+body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: light-dark(#fff, #14171a); color: light-dark(#14171a, #e8ebed); }
+header { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; padding: .75rem 1.5rem; background: inherit; border-bottom: 1px solid var(--line); }
+nav { display: flex; flex-wrap: wrap; gap: 1rem; margin-right: auto; }
+a { color: var(--accent); }
+h1 { font-size: 1.1rem; margin: 0; }
+h2 { font-size: 1.25rem; margin: 0 0 .25rem; }
+h3 { font-size: 1rem; margin: 1.25rem 0 .25rem; }
+main { max-width: 46rem; margin: 0 auto; padding: 0 1.5rem 4rem; }
+section { padding: 1.75rem 0; border-bottom: 1px solid var(--line); }
+section:last-child { border: 0; }
+p { margin: .25rem 0 1rem; color: var(--soft); max-width: 65ch; }
+.row { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; margin-bottom: 1rem; }
+.stack { display: block; }
+select, input, textarea, button { font: inherit; padding: .3rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: light-dark(#fff, #1d2226); color: inherit; }
+textarea { display: block; width: 100%; margin-top: .4rem; resize: vertical; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#problem { color: light-dark(#a32020, #ff9d92); }
+#status { display: flex; flex-wrap: wrap; gap: .5rem 2.5rem; margin: 0; }
+#status dt { color: var(--soft); font-size: .85rem; }
+#status dd { margin: 0; font-variant-numeric: tabular-nums; }
+details { border-top: 1px solid var(--line); }
+summary, .place { display: flex; align-items: center; gap: .75rem; padding: .4rem 0; }
+summary { cursor: pointer; }
+summary::before { content: "▸"; color: var(--soft); }
+details[open] > summary::before { content: "▾"; }
+summary > span, .place > span { margin-right: auto; }
+.place { padding-left: 1.6rem; }
+.set { border-color: var(--accent); }
+.topic { padding: 1rem 0; border-top: 1px solid var(--line); }
+.check { display: block; padding: .2rem 0; }
+ul { list-style: none; margin: 0; padding: 0; max-height: 28rem; overflow-y: auto; }
+li { display: flex; gap: .75rem; align-items: baseline; padding: .5rem 0; border-top: 1px solid var(--line); }
+li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+small { color: var(--soft); display: block; }

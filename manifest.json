@@ -1,53 +1,28 @@
 {
   "manifest_version": 2,
   "name": "XOpt",
-  "version": "1.0.0",
-  "description": "Twitter/X feed optimization and media tools",
-  "permissions": [
-    "storage",
-    "webRequest",
-    "webRequestBlocking",
-    "downloads",
-    "clipboardWrite",
-    "tabs",
-    "<all_urls>"
-  ],
+  "version": "2.0.0",
+  "description": "A calmer X feed: filter by country and topic",
+  "browser_specific_settings": { "gecko": { "id": "xopt@tealdragon204", "strict_min_version": "128.0" } },
+  "permissions": ["storage", "unlimitedStorage", "cookies", "webRequest", "webRequestBlocking", "https://x.com/*", "https://twitter.com/*"],
   "background": {
     "scripts": [
-      "src/shared/constants.js",
-      "src/shared/utils.js",
-      "src/background/tokenStore.js",
-      "src/background/locationCache.js",
-      "src/background/apiClient.js",
-      "src/background/actionQueue.js",
+      "src/shared/countries.js",
+      "src/shared/rules.js",
+      "src/background/feed.js",
+      "src/background/lookups.js",
+      "src/background/actions.js",
+      "src/background/store.js",
       "src/background/index.js"
-    ],
-    "persistent": true
+    ]
   },
   "content_scripts": [
     {
       "matches": ["https://x.com/*", "https://twitter.com/*"],
-      "js": [
-        "src/shared/constants.js",
-        "src/shared/utils.js",
-        "src/content/observer.js",
-        "src/content/ui/toasts.js",
-        "src/content/ui/panel.js",
-        "src/content/ui/quickMenu.js",
-        "src/content/regionFilter.js",
-        "src/content/feedOptimizer.js",
-        "src/content/contentFilter.js",
-        "src/content/index.js"
-      ],
-      "run_at": "document_idle",
-      "all_frames": false
+      "js": ["src/shared/countries.js", "src/content/cleanup.js", "src/content/feed.js"],
+      "run_at": "document_end"
     }
   ],
-  "options_ui": {
-    "page": "src/options/index.html",
-    "open_in_tab": true
-  },
-  "web_accessible_resources": [
-    "src/assets/*"
-  ]
+  "browser_action": { "default_title": "XOpt settings" },
+  "options_ui": { "page": "src/options/index.html", "open_in_tab": true }
 }

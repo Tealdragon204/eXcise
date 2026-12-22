@@ -1,102 +1,243 @@
 'use strict';
 
-// ── Background page entry point ───────────────────────────────────
-// Load order matters: constants and utils must be first so all
-// subsequent scripts can reference them. Scripts are concatenated
-// by the browser from the manifest scripts array — we use a single
-// entry point and load order via importScripts-style inline loading.
-// Since MV2 background scripts share a single global scope and are
-// loaded in array order (manifest), this file is the last loaded and
-// can reference everything defined in earlier scripts.
+// X's own web-client token. It is the same for everyone and is not a login.
+const BEARER = 'AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA';
+const RECHECK_AFTER = 90 * 24 * 60 * 60_000;
+const POSTS_MAX = 5000;
+const EXTENSION = browser.runtime.getURL('');
 
-// Log active query IDs at startup to help diagnose rotation issues
-dbg('XOpt background started');
-dbg(`ABOUT_QUERY_ID: ${ABOUT_QUERY_ID}`);
-dbg(`TWEET_RESULT_QUERY_ID: ${TWEET_RESULT_QUERY_ID}`);
+const posts = new Map();       // id -> post, newest last; `inFeed` once it passed through a filtered feed
+const following = new Map();   // handle -> whether the user follows them, as last seen
+let topics = [];
+let lookupId = 'TzOG2twZEfhr9KmClvVVqA';   // X changes this now and then; see learnFrom()
+let selfId = null;
 
-// ── Storage migration (userscript → extension) ────────────────────
-// Runs once on install/update. Imports any localStorage keys left by
-// the old userscripts into browser.storage.local.
-browser.runtime.onInstalled.addListener(async (details) => {
-  if (details.reason === 'install' || details.reason === 'update') {
-    dbg('Running storage migration check');
-    // We cannot access page localStorage from background, but content
-    // scripts can. Send a migration request to any open x.com tabs.
-    const tabs = await browser.tabs.query({ url: ['*://x.com/*', '*://twitter.com/*'] });
-    tabs.forEach(tab => browser.tabs.sendMessage(tab.id, { type: 'RUN_MIGRATION' }).catch(() => {}));
-  }
-});
+const key = handle => handle.toLowerCase();
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fail = what => e => console.error(`[XOpt] ${what}:`, e);
 
-// ── Initialise subsystems ─────────────────────────────────────────
-Promise.all([loadCache(), loadActionData()]).then(() => {
-  dbg('Background subsystems ready');
-  // Resume any queued actions surviving a browser restart
-  scheduleActionDrain();
-});
+// ── Talking to X ──────────────────────────────────────────────────
 
-// ── Message dispatcher ────────────────────────────────────────────
-browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  const handle = async () => {
-    switch (msg.type) {
+async function cookie(name) {
+  // firstPartyDomain: null also finds cookies in browsers that isolate them, such as hardened profiles.
+  const [c] = await browser.cookies.getAll({ url: 'https://x.com/', name, firstPartyDomain: null });
+  return c?.value ?? null;
+}
 
-      case MSG.GET_LOCATION: {
-        const result = await getLocation(msg.screenName);
-        return result;
-      }
-
-      case MSG.FETCH_TWEET: {
-        const data = await fetchTweetData(msg.tweetId);
-        return data;
-      }
-
-      case MSG.FETCH_VIDEO_URL: {
-        const result = await fetchVideoUrl(msg.tweetId);
-        return result;
-      }
-
-      case MSG.AUTO_ACTION: {
-        const country = cacheGet(msg.username)?.country || null;
-        enqueueAction(msg.username, msg.action, country);
-        return { ok: true };
-      }
-
-      case 'GET_CACHE': {
-        return { cache: cacheGetAll() };
-      }
-
-      case 'CLEAR_CACHE': {
-        cacheClear();
-        return { ok: true };
-      }
-
-      case 'GET_ACTION_STATE': {
-        return getActionState();
-      }
-
-      case 'MIGRATION_DATA': {
-        // Content script sends old localStorage data for import
-        if (msg.settings)    browser.storage.local.set({ xopt_settings: msg.settings });
-        if (msg.cache)       browser.storage.local.set({ xopt_location_cache: msg.cache });
-        if (msg.actionQueue) browser.storage.local.set({ xopt_action_queue: msg.actionQueue });
-        if (msg.actionLog)   browser.storage.local.set({ xopt_action_log: msg.actionLog });
-        dbg('Migration data received and stored');
-        return { ok: true };
-      }
-
-      case 'GET_QUEUE_STATUS': {
-        return getQueueStatus();
-      }
-
-      default:
-        dbg('Unknown message type:', msg.type);
-        return null;
-    }
-  };
-
-  handle().then(sendResponse).catch(e => {
-    dbg('Message handler error:', e);
-    sendResponse({ error: String(e) });
+async function callX(url, opts = {}) {
+  const csrf = await cookie('ct0');
+  if (!csrf) return { status: 401 };
+  const r = await fetch(url, {
+    credentials: 'include',
+    ...opts,
+    headers: { 'Authorization': `Bearer ${BEARER}`, 'X-Csrf-Token': csrf, 'X-Twitter-Auth-Type': 'OAuth2Session', 'X-Twitter-Active-User': 'yes' },
   });
+  const n = h => { const v = r.headers.get(h); return v === null ? null : Number(v); };
+  const reset = n('x-rate-limit-reset');
+  return { status: r.status, remaining: n('x-rate-limit-remaining'), reset: reset && reset * 1000, response: r };
+}
 
-  return true; // keep channel open for async response
+const readAbout = json => json?.data?.user_result_by_screen_name?.result?.about_profile ?? null;
+
+const lookups = createLookups({
+  now: Date.now, sleep,
+  async fetchAbout(screenName) {
+    const q = new URLSearchParams({
+      variables: JSON.stringify({ screenName }),
+      features: JSON.stringify({ hidden_profile_subscriptions_enabled: true }),
+    });
+    const r = await callX(`https://x.com/i/api/graphql/${lookupId}/AboutAccountQuery?${q}`);
+    return r.status === 200 ? { ...r, about: readAbout(await r.response.json()) } : r;
+  },
+  save: learnAccount,
+  onChange: () => store.saveSoon('waiting', () => lookups.pending()),
 });
+
+const ACTION_PATHS = {
+  mute: 'mutes/users/create', unmute: 'mutes/users/destroy',
+  block: 'blocks/create',     unblock: 'blocks/destroy',
+};
+
+const actions = createActions({
+  now: Date.now, sleep,
+  send: (handle, action) => callX(`https://x.com/i/api/1.1/${ACTION_PATHS[action]}.json`, {
+    method: 'POST', body: new URLSearchParams({ screen_name: handle }),
+  }),
+  allowed: handle => {
+    const { settings, accounts } = store;
+    return settings.enabled && settings.autoAction !== 'off' && !following.get(handle)
+      && !settings.whitelist.some(w => key(w) === handle)
+      && ['all', 'topics'].includes(blockMode(resolveCountry(accounts.get(handle)), settings));
+  },
+  onChange: () => store.saveSoon('actions', () => actions.state()),
+});
+
+// ── Judging ───────────────────────────────────────────────────────
+
+const look = post => judge({ ...post, self: post.userId === selfId }, store.accounts.get(key(post.handle)), store.settings, topics);
+
+function remember(post) {
+  const old = posts.get(post.id);
+  posts.delete(post.id);
+  posts.set(post.id, { ...post, inFeed: old?.inFeed ?? false });
+  if (posts.size > POSTS_MAX) posts.delete(posts.keys().next().value);
+  following.set(key(post.handle), post.following);
+}
+
+// For posts in a filtered feed: queue what the verdict asks for and note it in the activity list.
+function handle(post) {
+  const j = look(post);
+  if (j.lookup) lookups.add(post.handle, j.lookup);
+  if (j.act && store.settings.autoAction !== 'off')
+    actions.add(post.handle, store.settings.autoAction, resolveCountry(store.accounts.get(key(post.handle))).country);
+  if (j.verdict !== 'show') {
+    const { country, region } = resolveCountry(store.accounts.get(key(post.handle)));
+    store.addActivity({ id: post.id, handle: post.handle, reason: j.reason, country: country ?? region, verdict: j.verdict, text: post.text.slice(0, 200), time: Date.now() });
+  }
+  return j;
+}
+
+function work() {
+  store.saveSoon('waiting', () => lookups.pending());
+  lookups.run().catch(fail('lookups'));
+  actions.run().catch(fail('mute/block'));
+}
+
+function tellTabs() {
+  browser.tabs.query({ url: ['https://x.com/*', 'https://twitter.com/*'] })
+    .then(tabs => tabs.forEach(t => browser.tabs.sendMessage(t.id, { type: 'changed' }).catch(() => {})));
+}
+
+function learnAccount(handleName, about) {
+  const h = key(handleName);
+  store.saveAccount(h, about).catch(fail('saving an account'));
+  for (const p of posts.values()) if (p.inFeed && key(p.handle) === h) handle(p);
+  tellTabs();
+  actions.run().catch(fail('mute/block'));
+}
+
+// ── X's data on its way to the page ───────────────────────────────
+
+// Returns true when the data was changed.
+function processFeed(op, json) {
+  const found = readPosts(json);
+  found.forEach(remember);
+  const filtered = FILTERED_OPS.has(op) && store.settings.enabled;
+  const inFeed = new Set();
+  const removed = filtered && filterFeed(json, op, p => {
+    posts.get(p.id).inFeed = true;
+    inFeed.add(p.id);
+    return !(handle(p).verdict === 'hide' && store.settings.action === 'hide');
+  });
+  for (const p of found) {
+    if (inFeed.has(p.id)) continue;
+    const { lookup } = look(p);
+    if (lookup) lookups.add(p.handle, 3);
+  }
+  // Refresh old answers only when nothing more useful is waiting: lowest priority.
+  for (const p of found) {
+    const a = store.accounts.get(key(p.handle));
+    if (a?.at && Date.now() - a.at > RECHECK_AFTER && !p.following) lookups.add(p.handle, 4);
+  }
+  work();
+  return !!removed;
+}
+
+function learnFrom(url, json) {
+  const id = url.match(/graphql\/([^/]+)\//)[1];
+  if (id !== lookupId || lookups.status().broken) {
+    lookupId = id;
+    browser.storage.local.set({ lookupId });
+    lookups.resume();
+  }
+  const name = JSON.parse(new URL(url).searchParams.get('variables')).screenName;
+  lookups.drop(name);
+  learnAccount(name, readAbout(json) ?? {});
+  work();
+}
+
+browser.webRequest.onBeforeRequest.addListener(req => {
+  const op = req.url.match(/\/graphql\/[^/]+\/(\w+)/)?.[1];
+  if (!op || req.originUrl?.startsWith(EXTENSION)) return;
+  if (op !== 'AboutAccountQuery' && op !== 'TweetDetail' && !/Timeline|Tweets|Replies|Media|Likes|Bookmarks/.test(op)) return;
+
+  const f = browser.webRequest.filterResponseData(req.requestId), chunks = [];
+  f.ondata = e => chunks.push(e.data);
+  // X's requests first fail as "ServiceWorker fallback redirection" and are then sent again; nothing to do.
+  f.onerror = () => {};
+  f.onstop = async () => {
+    const original = await new Blob(chunks).arrayBuffer();
+    let changed = null;
+    try {
+      await ready;
+      selfId = (await cookie('twid'))?.match(/\d+$/)?.[0] ?? null;   // looks like "u%3D12345"
+      const json = JSON.parse(new TextDecoder().decode(original));
+      if (op === 'AboutAccountQuery') learnFrom(req.url, json);
+      else if (processFeed(op, json)) changed = new TextEncoder().encode(JSON.stringify(json));
+    } catch (e) { fail(`reading ${op}`)(e); }
+    f.write(changed ?? original);   // whatever went wrong, the page still gets X's data
+    f.close();
+  };
+}, { urls: ['https://x.com/i/api/graphql/*', 'https://twitter.com/i/api/graphql/*'], types: ['xmlhttprequest'] }, ['blocking']);
+
+// Requests from an extension carry its own address as Origin, which X refuses for mutes and blocks.
+browser.webRequest.onBeforeSendHeaders.addListener(req => {
+  if (!req.originUrl?.startsWith(EXTENSION)) return;
+  const headers = req.requestHeaders.filter(h => !/^(origin|referer)$/i.test(h.name));
+  return { requestHeaders: [...headers, { name: 'Origin', value: 'https://x.com' }, { name: 'Referer', value: 'https://x.com/' }] };
+}, { urls: ['https://x.com/i/api/*'] }, ['blocking', 'requestHeaders']);
+
+// ── Messages from the page and the settings page ──────────────────
+
+function describe(handleName) {
+  const about = store.accounts.get(key(handleName));
+  return {
+    handle: handleName, known: !!about, ...resolveCountry(about),
+    source: about?.source ?? null, basedIn: about?.account_based_in ?? null,
+    renamed: Number(about?.username_changes?.count ?? 0),
+    whitelisted: store.settings.whitelist.some(w => key(w) === key(handleName)),
+  };
+}
+
+async function changeSettings(changes) {
+  await store.saveSettings(changes);
+  topics = compileTopics(store.settings.topics);
+  tellTabs();
+  work();
+  return store.settings;
+}
+
+const without = (list, h) => list.filter(w => key(w) !== key(h));
+
+const MESSAGES = {
+  settings: () => store.settings,
+  set: m => changeSettings(m.changes),
+  posts: m => m.ids.map(id => posts.get(id)).filter(Boolean).map(p => {
+    const { verdict, reason } = look(p);
+    return { id: p.id, ...describe(p.handle), inFeed: p.inFeed, reason, verdict: verdict === 'hide' && store.settings.action === 'dim' ? 'dim' : verdict };
+  }),
+  account: m => {
+    if (!store.accounts.has(key(m.handle))) { lookups.add(m.handle, 2); work(); }
+    return describe(m.handle);
+  },
+  whitelist: m => changeSettings({ whitelist: m.on ? [...without(store.settings.whitelist, m.handle), key(m.handle)] : without(store.settings.whitelist, m.handle) }),
+  place: m => changeSettings({ blocked: { ...store.settings.blocked, [m.name]: m.mode } }),
+  undo: async m => {
+    actions.undo(m.handle);
+    await MESSAGES.whitelist({ handle: m.handle, on: true });
+  },
+  resume: () => { actions.resume(); lookups.resume(); work(); },
+  status: () => ({ lookups: lookups.status(), accounts: store.accounts.size, actions: actions.state(), activity: store.activity }),
+};
+
+browser.runtime.onMessage.addListener(async m => { await ready; return MESSAGES[m.type]?.(m); });
+browser.browserAction.onClicked.addListener(() => browser.runtime.openOptionsPage());
+
+const ready = (async () => {
+  await store.load();
+  lookupId = store.saved.lookupId ?? lookupId;
+  lookups.restore(store.saved.waiting);
+  actions.restore(store.saved.actions);
+  topics = compileTopics(store.settings.topics);
+  work();
+})().catch(fail('starting up'));

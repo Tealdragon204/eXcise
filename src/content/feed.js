@@ -1,0 +1,158 @@
+'use strict';
+
+// Labels accounts with their country and dims or hides posts already on screen.
+// The background decides; this only asks and draws.
+
+const ask = msg => browser.runtime.sendMessage(msg);
+let settings = null;
+
+const isProfile = () => !/^\/(home|search|explore|notifications|messages|settings|i|compose|hashtag)(\/|$)/.test(location.pathname) && /^\/\w{1,15}(\/|$)/.test(location.pathname) && !/\/status\//.test(location.pathname);
+const openedPost = () => location.pathname.match(/\/status\/(\d+)/)?.[1];
+const postId = article => article.querySelector('a[href*="/status/"] time')?.closest('a').getAttribute('href').match(/\/status\/(\d+)/)?.[1];
+
+// ── Labels ────────────────────────────────────────────────────────
+
+function labelText(a) {
+  if (!a.known) return '· not checked yet';
+  if (!a.country && !a.region) return '· no country listed';
+  const flag = COUNTRY_DATA[a.country]?.flag ?? '';
+  const place = settings.label === 'region' ? a.region ?? a.country
+    : settings.label === 'country' || !a.region || !a.country ? a.country ?? a.region
+    : `${a.country} · ${a.region}`;
+  return `${flag} ${place}${a.sure ? '' : ' (unsure)'}`.trim();
+}
+
+function labelTitle(a) {
+  return [
+    a.basedIn && `Based in: ${a.basedIn}`,
+    a.source && `Connected via: ${a.source}`,
+    a.renamed && `Changed username ${a.renamed} times`,
+    a.whitelisted && 'Whitelisted',
+    'Click for options',
+  ].filter(Boolean).join('\n');
+}
+
+function drawLabel(parent, a) {
+  let el = parent.querySelector(':scope > .xopt-label');
+  if (!el) {
+    el = document.createElement('button');
+    el.className = 'xopt-label';
+    parent.append(el);
+  }
+  const text = labelText(a);
+  if (el.textContent !== text) el.textContent = text;
+  el.title = labelTitle(a);
+  el.classList.toggle('xopt-ok', a.whitelisted);
+  el.onclick = e => { e.preventDefault(); e.stopPropagation(); openMenu(el, a); };
+}
+
+// ── Click menu ────────────────────────────────────────────────────
+
+let menu = null;
+const closeMenu = () => { menu?.remove(); menu = null; };
+
+function openMenu(anchor, a) {
+  closeMenu();
+  const items = [[a.whitelisted ? `Remove @${a.handle} from whitelist` : `Always show @${a.handle}`, { type: 'whitelist', handle: a.handle, on: !a.whitelisted }]];
+  for (const name of [a.country, a.region].filter(Boolean)) {
+    const on = ['all', 'topics'].includes(settings.blocked[name]);
+    items.push([on ? `Stop hiding ${name}` : `Hide everything from ${name}`, { type: 'place', name, mode: on ? 'off' : 'all' }]);
+  }
+  menu = document.createElement('div');
+  menu.className = 'xopt-menu';
+  for (const [text, msg] of items) {
+    const b = document.createElement('button');
+    b.textContent = text;
+    b.onclick = e => { e.stopPropagation(); closeMenu(); ask(msg); };
+    menu.append(b);
+  }
+  document.body.append(menu);
+  const r = anchor.getBoundingClientRect();
+  menu.style.left = Math.min(r.left, innerWidth - menu.offsetWidth - 8) + 'px';
+  menu.style.top = Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8) + 'px';
+  menu.querySelector('button').focus();
+}
+addEventListener('click', e => { if (menu && !menu.contains(e.target)) closeMenu(); }, true);
+addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); }, true);
+addEventListener('scroll', closeMenu, { passive: true });
+
+// ── Drawing ───────────────────────────────────────────────────────
+
+const CSS = `
+  .xopt-label { all: unset; align-self: flex-start; width: fit-content; cursor: pointer; font: 12px/1.5 system-ui, sans-serif; color: rgb(113,118,123); }
+  .xopt-label:hover, .xopt-label:focus-visible { text-decoration: underline; }
+  .xopt-label.xopt-ok { color: rgb(0,150,100); }
+  .xopt-menu { position: fixed; z-index: 100000; display: flex; flex-direction: column; min-width: 220px; padding: 4px 0; border-radius: 12px; background: Canvas; color: CanvasText; color-scheme: light dark; box-shadow: 0 2px 16px rgba(128,128,128,.5); }
+  .xopt-menu button { all: unset; padding: 10px 16px; cursor: pointer; font: 14px system-ui, sans-serif; }
+  .xopt-menu button:hover, .xopt-menu button:focus-visible { background: rgba(128,128,128,.2); }
+  [data-xopt="hide"] { display: none !important; }
+  [data-xopt="dim"] { opacity: .2 !important; }
+  [data-xopt="dim"]:hover { opacity: .6 !important; }
+`;
+
+function mark(article, verdict) {
+  const cell = article.closest('[data-testid="cellInnerDiv"]') ?? article;
+  if (verdict === 'show') cell.removeAttribute('data-xopt');
+  else if (cell.dataset.xopt !== verdict) cell.dataset.xopt = verdict;
+}
+
+const drawn = new WeakMap();   // article -> post id last drawn; X reuses articles for other posts
+
+async function drawPosts(all) {
+  const todo = new Map();
+  for (const article of document.querySelectorAll('article[data-testid="tweet"]')) {
+    const id = postId(article);
+    if (id && (all || drawn.get(article) !== id || !article.querySelector('.xopt-label'))) todo.set(article, id);
+  }
+  if (!todo.size) return;
+  const info = new Map((await ask({ type: 'posts', ids: [...new Set(todo.values())] })).map(p => [p.id, p]));
+  for (const [article, id] of todo) {
+    if (postId(article) !== id) continue;   // changed while we were asking
+    drawn.set(article, id);
+    const p = info.get(id);
+    const name = article.querySelector('[data-testid="User-Name"]');
+    if (!p || !settings.enabled) { mark(article, 'show'); article.querySelector('.xopt-label')?.remove(); continue; }
+    mark(article, isProfile() || id === openedPost() || !p.inFeed ? 'show' : p.verdict);
+    if (name) drawLabel(name, p);
+  }
+}
+
+async function drawProfile() {
+  const name = document.querySelector('[data-testid="primaryColumn"] [data-testid="UserName"]');
+  const handle = isProfile() && location.pathname.split('/')[1];
+  if (!name || !handle || !settings.enabled) return name?.querySelector('.xopt-label')?.remove();
+  drawLabel(name, await ask({ type: 'account', handle }));
+}
+
+let timer = null, drawAll = false, lastProfile = null;
+function redraw(all = false) {
+  drawAll ||= all;
+  timer ??= setTimeout(async () => {
+    const everything = drawAll;
+    timer = null; drawAll = false;
+    try {
+      await drawPosts(everything);
+      const name = document.querySelector('[data-testid="UserName"]');
+      if (everything || lastProfile !== location.pathname || (name && !name.querySelector('.xopt-label'))) {
+        lastProfile = location.pathname;
+        await drawProfile();
+      }
+      cleanUp(settings);
+    } catch (e) { console.error('[XOpt]', e); }
+  }, 100);
+}
+
+async function start() {
+  settings = await ask({ type: 'settings' });
+  const style = document.createElement('style');
+  style.textContent = CSS;
+  document.head.append(style);
+  new MutationObserver(() => redraw()).observe(document.body, { childList: true, subtree: true });
+  browser.runtime.onMessage.addListener(async m => {
+    if (m.type !== 'changed') return;
+    settings = await ask({ type: 'settings' });
+    redraw(true);
+  });
+  redraw(true);
+}
+start();

@@ -105,11 +105,3 @@ test('the queue and log survive a restart', async () => {
   c.A.add('x', 'mute', 'India'); await c.A.run();
   assert.deepEqual(c.x.sent, []);
 });
-test('clearing the queue stops everything still waiting except undos', async () => {
-  const { x, A } = setup();
-  A.add('a', 'mute', 'X'); await A.run();
-  A.undo('a'); A.add('b', 'mute', 'X');
-  A.clearWaiting();
-  await A.run();
-  assert.deepEqual(x.sent, ['mute a', 'unmute a']);
-});

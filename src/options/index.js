@@ -1,0 +1,146 @@
+'use strict';
+
+const ask = msg => browser.runtime.sendMessage(msg);
+const $ = id => document.getElementById(id);
+let settings;
+
+function el(tag, props = {}, ...children) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+}
+const save = async changes => { settings = await ask({ type: 'set', changes }); };
+const lines = text => text.split('\n').map(l => l.trim()).filter(Boolean);
+const options = (pairs, value) => pairs.map(([v, text]) => el('option', { value: v, textContent: text, selected: v === value }));
+
+// ── Places ────────────────────────────────────────────────────────
+
+const MODES = [['off', 'Show'], ['topics', 'Hide my topics'], ['all', 'Hide everything']];
+
+function placeSelect(name, inherits) {
+  const value = settings.blocked[name] ?? (inherits ? '' : 'off');
+  const s = el('select', { ariaLabel: name }, ...options(inherits ? [['', 'Same as region'], ...MODES] : MODES, value));
+  const paint = () => s.classList.toggle('set', ['topics', 'all'].includes(s.value));
+  paint();
+  s.onclick = e => e.stopPropagation();
+  s.onchange = () => {
+    const blocked = { ...settings.blocked };
+    if (s.value === '' || (!inherits && s.value === 'off')) delete blocked[name]; else blocked[name] = s.value;
+    paint();
+    save({ blocked });
+  };
+  return s;
+}
+
+function drawPlaces() {
+  const find = $('find').value.trim().toLowerCase();
+  const regions = Map.groupBy(Object.entries(COUNTRY_DATA), ([, d]) => d.region);
+  const open = new Set([...document.querySelectorAll('#regions details[open]')].map(d => d.dataset.region));
+  $('regions').replaceChildren(...[...regions].flatMap(([region, countries]) => {
+    const wholeRegion = region.toLowerCase().includes(find);
+    const list = countries.filter(([c]) => wholeRegion || c.toLowerCase().includes(find));
+    if (!list.length) return [];
+    const d = el('details', { open: find ? !wholeRegion : open.has(region) || countries.some(([c]) => settings.blocked[c]) },
+      el('summary', {}, el('span', { textContent: region }), placeSelect(region, false)),
+      ...list.map(([c, { flag }]) => el('label', { className: 'place' }, el('span', { textContent: `${flag} ${c}` }), placeSelect(c, true))));
+    d.dataset.region = region;
+    return [d];
+  }));
+}
+
+// ── Topics ────────────────────────────────────────────────────────
+
+function drawTopics() {
+  const change = (i, part) => save({ topics: settings.topics.map((t, n) => n === i ? { ...t, ...part } : t) });
+  $('topic-list').replaceChildren(...settings.topics.map((t, i) => {
+    const bad = t.words.filter(w => { const m = w.match(/^\/(.+)\/$/); try { return m && !new RegExp(m[1], 'iu'); } catch { return true; } });
+    return el('div', { className: 'topic' },
+      el('div', { className: 'row' },
+        el('label', {}, 'Name ', el('input', { value: t.name, onchange: e => change(i, { name: e.target.value }) })),
+        el('label', {}, 'Hide from ', el('select', { onchange: e => change(i, { scope: e.target.value }) },
+          ...options([['blocked', 'blocked places only'], ['everyone', 'everyone I don’t follow']], t.scope))),
+        el('button', { textContent: 'Delete', onclick: async () => {
+          if (!confirm(`Delete the topic "${t.name}" and its ${t.words.length} words?`)) return;
+          await save({ topics: settings.topics.filter((_, n) => n !== i) });
+          drawTopics();
+        } })),
+      el('textarea', { rows: 6, spellcheck: false, ariaLabel: `Words for ${t.name}`, value: t.words.join('\n'),
+        onchange: async e => { await change(i, { words: lines(e.target.value) }); drawTopics(); } }),
+      ...(bad.length ? [el('small', { textContent: `Skipped, not a valid pattern: ${bad.join(', ')}` })] : []));
+  }));
+}
+
+// ── X page ────────────────────────────────────────────────────────
+
+const CLEANUP = {
+  hideWhatsHappening: 'Hide news, trends and sports', hideWhoToFollow: 'Hide Who to follow', hidePremiumUpsell: 'Hide Premium ads',
+  hideForYouTab: 'Hide For You and open Following instead', hideExploreButton: 'Hide Explore', hideComposeArea: 'Hide the post button and post box',
+  hideNotificationBadge: 'Hide the notification count', hideEngagementCounts: 'Hide like, repost and reply counts',
+  disableLikes: 'Turn off the like button', disableRetweets: 'Turn off the repost button', disableComments: 'Turn off the reply button',
+  disableBookmarks: 'Turn off the bookmark button', scrollFriction: 'Fade posts in slowly',
+};
+
+function drawCleanup() {
+  $('cleanup').replaceChildren(...Object.entries(CLEANUP).map(([k, text]) => el('label', { className: 'check' },
+    el('input', { type: 'checkbox', checked: !!settings.cleanup[k], onchange: e => save({ cleanup: { ...settings.cleanup, [k]: e.target.checked } }) }), ' ' + text)));
+}
+
+// ── Status and activity ───────────────────────────────────────────
+
+const when = t => new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+const profile = h => el('a', { href: `https://x.com/${encodeURIComponent(h)}`, target: '_blank', rel: 'noreferrer', textContent: '@' + h });
+const DONE = { mute: 'Muted', block: 'Blocked' };
+let lastActivity = '';
+
+async function drawStatus() {
+  const s = await ask({ type: 'status' });
+  const left = s.lookups.remaining === null || s.lookups.reset < Date.now() ? 50 : s.lookups.remaining;
+  const facts = {
+    'Accounts known': s.accounts, 'Waiting for a country': s.lookups.waiting,
+    'Lookups left': `${left} of 50${left < 50 ? `, resets ${new Date(s.lookups.reset).toLocaleTimeString([], { timeStyle: 'short' })}` : ''}`,
+    'Waiting to mute or block': s.actions.queue.length,
+  };
+  $('status').replaceChildren(...Object.entries(facts).map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v }))));
+
+  const problem = s.lookups.broken ? 'Country lookups stopped working. Open any account’s "About this account" page on X to fix it.'
+    : s.actions.paused ? 'X refused a mute or block, so all of them are paused. Check that you are logged in to X, then resume. ' : '';
+  if ($('problem').dataset.text !== problem) {
+    $('problem').dataset.text = problem;
+    $('problem').hidden = !problem;
+    $('problem').replaceChildren(problem, ...(s.actions.paused && !s.lookups.broken ? [el('button', { textContent: 'Resume', onclick: async () => { await ask({ type: 'resume' }); drawStatus(); } })] : []));
+  }
+
+  const fingerprint = JSON.stringify([s.actions, s.activity.length, s.activity[0]]);
+  if (fingerprint === lastActivity) return;   // leave scrolling and focus alone when nothing changed
+  lastActivity = fingerprint;
+
+  const undoing = new Set(s.actions.queue.filter(e => e.action.startsWith('un')).map(e => e.handle));
+  const undo = h => el('button', { textContent: undoing.has(h) ? 'Undoing…' : 'Undo', disabled: undoing.has(h), title: 'Undo on X and always show this account',
+    onclick: async () => { await ask({ type: 'undo', handle: h }); $('whitelist').value = (settings = await ask({ type: 'settings' })).whitelist.join('\n'); drawStatus(); } });
+  const acted = s.actions.log.toSorted((a, b) => b.time - a.time).map(e => el('li', {},
+    el('div', {}, profile(e.handle), el('small', { textContent: `${e.status === 'failed' ? `Could not ${e.action}` : e.status === 'undone' ? 'Undone' : DONE[e.action]} · ${e.country ?? ''} · ${when(e.time)}` })),
+    ...(e.status === 'done' ? [undo(e.handle)] : [])));
+  $('acted').replaceChildren(...(acted.length ? acted : [el('li', { textContent: 'Nobody yet.' })]));
+
+  const hidden = s.activity.map(a => el('li', {}, el('div', {}, profile(a.handle), ' ' + a.text,
+    el('small', { textContent: `${a.verdict === 'dim' ? 'Dimmed until checked' : 'Hidden'}: ${a.reason}${a.country && a.country !== a.reason ? ` · ${a.country}` : ''} · ${when(a.time)}` })),
+    el('a', { href: `https://x.com/i/status/${encodeURIComponent(a.id)}`, target: '_blank', rel: 'noreferrer', textContent: 'Open' })));
+  $('hidden-posts').replaceChildren(...(hidden.length ? hidden : [el('li', { textContent: 'Nothing yet.' })]));
+}
+
+(async () => {
+  settings = await ask({ type: 'settings' });
+  $('enabled').checked = settings.enabled;
+  $('enabled').onchange = e => save({ enabled: e.target.checked });
+  for (const id of ['action', 'label', 'autoAction']) {
+    $(id).value = settings[id];
+    $(id).onchange = e => save({ [id]: e.target.value });
+  }
+  $('whitelist').value = settings.whitelist.join('\n');
+  $('whitelist').onchange = e => save({ whitelist: lines(e.target.value).map(h => h.replace(/^@/, '').toLowerCase()) });
+  $('find').oninput = drawPlaces;
+  $('add-topic').onclick = async () => { await save({ topics: [...settings.topics, { name: 'New topic', scope: 'blocked', words: [] }] }); drawTopics(); };
+  drawPlaces(); drawTopics(); drawCleanup();
+  await drawStatus();
+  setInterval(drawStatus, 3000);
+})();

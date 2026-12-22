@@ -53,7 +53,6 @@ function createActions({ send, allowed, now, sleep, onChange }) {
       }
       onChange();
     },
-    clearWaiting() { queue = queue.filter(isUndo); onChange(); },
     async run() {
       if (running) return;
       running = true;
