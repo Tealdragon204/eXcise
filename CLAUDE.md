@@ -10,7 +10,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 2. `background/feed.js` reads the posts, `shared/rules.js` judges each one, and hidden posts are cut out before the page gets the data.
 3. Unknown authors go to `background/lookups.js`. When an answer arrives, posts already on screen are judged again.
 4. `content/feed.js` only draws: country labels, the click menu, dimming, and hiding posts already on screen.
-5. `background/actions.js` mutes or blocks, if the user turned that on.
+5. `background/actions.js` mutes or blocks, if the user turned that on. Whom: accounts marked `feed` in storage (`mark()` and `consider()` in `background/index.js`), so it needs neither the post nor an open X tab, and goes on after a restart. Firefox itself must be running.
 6. Save button: `savesFor()` in `background/index.js` lists what can be saved. Video files come from `saveChoices()` in `background/feed.js`; pictures of posts and threads are drawn by `background/cards.js`; `background/combine.js` puts a video inside its post's card, with `background/mp4.js` reading and writing the files.
 
 `shared/rules.js`, `background/feed.js`, `lookups.js` and `actions.js` never touch the browser directly, so they can be tested in Node.
@@ -22,6 +22,8 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 - What to do with a queued account is decided when its turn comes, from the settings at that moment.
 - Never store or log login tokens.
 - Country order, decided by the user: app store (`source`) first, then `account_based_in`, and let it through if X marks the location not accurate.
+- Catching up unattended is the point. No single account, error, hang or outage may stop a queue for good; `tests/catchup.test.js` runs whole days against a pretend X (`tests/simulate.js`) to prove it.
+- What people write as their location only decides who is looked up first, never who is blocked.
 - When testing on live X, only read and scroll. Leave `autoAction` off.
 
 ## Facts about X (checked live 2026-12-22)
@@ -29,7 +31,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 - Country lookups (`AboutAccountQuery`): 50 per 15 minutes, given in `x-rate-limit-*` headers. The country is not in timeline or profile data.
 - `source` looks like "Turkey App Store", "Pakistan Android App" or "Web". X may name only an area: "Africa", "Europe", "West Asia".
 - The About answer's `result.rest_id` equals the user id in posts. It is saved with the answer, because handles change hands.
-- The lookup ID in the URL changes now and then. The extension learns the new one when the user opens any "About this account" page.
+- The lookup ID in the URL changes now and then. The extension learns the new one from any "About this account" page, and opens `x.com/X/about` in an unfocused tab for that when lookups break.
 - `1.1/friendships/lookup.json?screen_name=` allows 500 per 15 minutes and returns `connections`, such as `["none"]`. Not seen live: `following`, `muting`, `blocking` (from X's old API docs).
 - A home batch with no posts left makes X show "Welcome to X!" and stop loading, so `filterFeed` always leaves one for the page script to hide.
 - X's MP4s are not fragmented, reorder their frames and use edit lists. Firefox encodes H.264 but not AAC, so sound is copied, never re-encoded.

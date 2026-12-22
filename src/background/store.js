@@ -23,8 +23,8 @@ const store = {
     return browser.storage.local.set({ settings: this.settings });
   },
 
-  saveAccount(handle, about) {
-    const record = { ...about, at: Date.now() };
+  saveAccount(handle, about, at = Date.now()) {
+    const record = { ...about, at };
     this.accounts.set(handle, record);
     return browser.storage.local.set({ ['a:' + handle]: record });
   },

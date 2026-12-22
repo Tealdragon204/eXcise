@@ -55,41 +55,41 @@ test('an empty topic matches nothing', () =>
 const IN = about('India App Store'), US = about('United States App Store');
 const settings = over => ({ ...DEFAULT_SETTINGS, blocked: { India: 'all' }, whitelist: ['friend'], ...over });
 const post = over => ({ id: '1', handle: 'Someone', following: false, self: false, text: 'nice cat', ...over });
-const run = (p, a, s) => { const r = judge(post(p), a, settings(s), topics); return [r.verdict, r.act, r.lookup]; };
+const run = (p, a, s) => { const r = judge(post(p), a, settings(s), topics); return [r.verdict, r.lookup]; };
 
 test('followed, own and whitelisted accounts are always shown and never looked up', () => {
   for (const p of [{ following: true }, { self: true }, { handle: 'Friend' }])
-    assert.deepEqual(run({ ...p, text: 'election airdrop' }, IN), ['show', false, 0]);
+    assert.deepEqual(run({ ...p, text: 'election airdrop' }, IN), ['show', 0]);
 });
-test('blocked country hides everything and may be acted on', () => assert.deepEqual(run({}, IN), ['hide', true, 0]));
-test('other countries are shown', () => assert.deepEqual(run({ text: 'election' }, US), ['show', false, 0]));
+test('blocked country hides everything', () => assert.deepEqual(run({}, IN), ['hide', 0]));
+test('other countries are shown', () => assert.deepEqual(run({ text: 'election' }, US), ['show', 0]));
 test('blocked region covers its countries', () =>
-  assert.deepEqual(run({}, IN, { blocked: { 'South Asia': 'all' } }), ['hide', true, 0]));
+  assert.deepEqual(run({}, IN, { blocked: { 'South Asia': 'all' } }), ['hide', 0]));
 test('a country setting beats its region setting', () => {
   const blocked = { 'South Asia': 'all', India: 'topics' };
-  assert.deepEqual(run({}, IN, { blocked }), ['show', false, 0]);
-  assert.deepEqual(run({ text: 'election' }, IN, { blocked }), ['hide', true, 0]);
+  assert.deepEqual(run({}, IN, { blocked }), ['show', 0]);
+  assert.deepEqual(run({ text: 'election' }, IN, { blocked }), ['hide', 0]);
 });
 test('a country can be allowed inside a blocked region', () =>
-  assert.deepEqual(run({}, IN, { blocked: { 'South Asia': 'all', India: 'off' } }), ['show', false, 0]));
+  assert.deepEqual(run({}, IN, { blocked: { 'South Asia': 'all', India: 'off' } }), ['show', 0]));
 test('an "everyone" topic hides from anyone, and unknown accounts get a priority lookup', () => {
-  assert.deepEqual(run({ text: 'airdrop' }, US), ['hide', false, 0]);
-  assert.deepEqual(run({ text: 'airdrop' }, undefined), ['hide', false, 2]);
+  assert.deepEqual(run({ text: 'airdrop' }, US), ['hide', 0]);
+  assert.deepEqual(run({ text: 'airdrop' }, undefined), ['hide', 2]);
 });
-test('an "everyone" topic does not stop blocked countries from being acted on', () =>
-  assert.deepEqual(run({ text: 'airdrop' }, IN), ['hide', true, 0]));
+test('an "everyone" topic comes before the country', () =>
+  assert.deepEqual(run({ text: 'airdrop' }, IN), ['hide', 0]));
 test('unknown account on a topic is dimmed and looked up first', () =>
-  assert.deepEqual(run({ text: 'election' }, undefined), ['dim', false, 1]));
+  assert.deepEqual(run({ text: 'election' }, undefined), ['dim', 1]));
 test('unknown account off topic is shown and looked up later', () =>
-  assert.deepEqual(run({}, undefined), ['show', false, 3]));
-test('unsure or missing countries are let through and never acted on', () => {
-  assert.deepEqual(run({ text: 'election' }, about('Web', 'India', false)), ['show', false, 0]);
-  assert.deepEqual(run({ text: 'election' }, {}), ['show', false, 0]);
+  assert.deepEqual(run({}, undefined), ['show', 3]));
+test('unsure or missing countries are let through', () => {
+  assert.deepEqual(run({ text: 'election' }, about('Web', 'India', false)), ['show', 0]);
+  assert.deepEqual(run({ text: 'election' }, {}), ['show', 0]);
 });
 test('nothing is dimmed when no place is blocked', () =>
-  assert.deepEqual(run({ text: 'election' }, undefined, { blocked: {} }), ['show', false, 3]));
+  assert.deepEqual(run({ text: 'election' }, undefined, { blocked: {} }), ['show', 3]));
 test('switched off means everything is shown', () =>
-  assert.deepEqual(run({ text: 'airdrop' }, IN, { enabled: false }), ['show', false, 0]));
+  assert.deepEqual(run({ text: 'airdrop' }, IN, { enabled: false }), ['show', 0]));
 test('the reason names the place or topic', () => {
   assert.equal(judge(post(), IN, settings(), topics).reason, 'India');
   assert.equal(judge(post({ text: 'airdrop' }), US, settings(), topics).reason, 'Crypto');
@@ -148,4 +148,11 @@ test('patterns that would freeze the feed are refused, quickly', () => {
   for (const fine of ['libs?', '\\bmen (are|do)\\b', '.*trump.*', '\\p{Lu}{8,}']) assert.ok(usablePattern(fine), fine);
   assert.equal(usablePattern('broken('), null);
   assert.equal(compileTopics([{ name: 'T', scope: 'everyone', words: ['/(a+)+$/', 'cat'] }])[0].test('my cat aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!'), true);
+});
+
+test('a profile that names a blocked place is looked up sooner, but never hidden for it', () => {
+  const at = (location, blocked = { India: 'all', 'Southeast Asia': 'all' }) => run({ location }, undefined, { blocked });
+  for (const l of ['Mumbai, India', 'INDIA', '\u{1F1EE}\u{1F1F3}', 'Hanoi, Vietnam', 'London / \u{1F1F5}\u{1F1ED}']) assert.deepEqual(at(l), ['show', 2], l);
+  for (const l of ['', undefined, 'Canada', 'Indiana, USA', 'constructor']) assert.deepEqual(at(l), ['show', 3], String(l));
+  assert.deepEqual(at('India', {}), ['show', 3]);
 });

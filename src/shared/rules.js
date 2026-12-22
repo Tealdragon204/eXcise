@@ -104,26 +104,32 @@ function compileTopics(topics) {
   });
 }
 
-// about is undefined when the account was never looked up. lookup: 1 is most urgent, 0 is none.
-// act: the author may be muted or blocked for this post; topic: it matched one of the topics.
-function judge(post, about, settings, topics) {
-  const show = lookup => ({ verdict: 'show', reason: null, act: false, topic: false, lookup });
-  // If X did not say whether the user follows them, assume they do.
-  if (!settings.enabled || post.following !== false || post.self) return show(0);
-  const handle = post.handle.toLowerCase();
-  if (settings.whitelist.some(w => w.toLowerCase() === handle)) return show(0);
+// People write anything as their location, and some pose as being from elsewhere. So this only decides who is looked up first.
+const FLAGS = Object.fromEntries(Object.entries(COUNTRY_DATA).map(([name, c]) => [c.flag, name]));
+const PLACE_NAMES = new Map(PLACES.map(p => [p.toLowerCase(), p]));
+const PLACE_IN_TEXT = new RegExp(`(?<!\\p{L})(?:${PLACES.map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?!\\p{L})|${Object.keys(FLAGS).join('|')}`, 'giu');
+const claimsBlocked = (location, settings) => (location?.match(PLACE_IN_TEXT) ?? [])
+  .some(p => blockMode({ ...toPlace(FLAGS[p] ?? PLACE_NAMES.get(p.toLowerCase())), sure: true }, settings));
 
-  const matches = topics.filter(t => t.test(post.text));
+// about is undefined when the account was never looked up. lookup: 1 is most urgent, 0 is none.
+// stranger: not the user, nor followed or whitelisted; topic: the post matched one of the topics.
+function judge(post, about, settings, topics) {
+  const nothing = { verdict: 'show', reason: null, topic: false, lookup: 0, stranger: false };
+  // If X did not say whether the user follows them, assume they do.
+  if (!settings.enabled || post.following !== false || post.self) return nothing;
+  const handle = post.handle.toLowerCase();
+  if (settings.whitelist.some(w => w.toLowerCase() === handle)) return nothing;
+
+  const matches = topics.filter(t => t.test(post.text)), topic = matches.length > 0;
+  const say = (verdict, reason, lookup) => ({ verdict, reason, topic, lookup, stranger: true });
   const anywhere = matches.find(t => t.scope === 'everyone');
   const { country, region, sure } = resolveCountry(about);
   const mode = blockMode({ country, region, sure }, settings);
-  const placeHit = mode === 'all' || (mode === 'topics' && matches.length > 0);
 
-  if (anywhere) return { verdict: 'hide', reason: anywhere.name, act: placeHit, topic: true, lookup: about ? 0 : 2 };
-  if (placeHit) return { verdict: 'hide', reason: country ?? region, act: true, topic: matches.length > 0, lookup: 0 };
-  if (post.sensitive && settings.hideSensitive) return { verdict: 'hide', reason: 'Sensitive', act: false, topic: matches.length > 0, lookup: about ? 0 : 3 };
-  if (about) return show(0);
-  if (matches.length && Object.values(settings.blocked).some(m => m !== 'off'))
-    return { verdict: 'dim', reason: matches[0].name, act: false, topic: true, lookup: 1 };
-  return show(3);
+  if (anywhere) return say('hide', anywhere.name, about ? 0 : 2);
+  if (mode === 'all' || (mode === 'topics' && topic)) return say('hide', country ?? region, 0);
+  if (post.sensitive && settings.hideSensitive) return say('hide', 'Sensitive', about ? 0 : 3);
+  if (about) return say('show', null, 0);
+  if (topic && Object.values(settings.blocked).some(m => m !== 'off')) return say('dim', matches[0].name, 1);
+  return say('show', null, claimsBlocked(post.location, settings) ? 2 : 3);
 }

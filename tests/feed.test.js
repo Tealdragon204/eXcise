@@ -14,7 +14,7 @@ const ids = j => j.data.home.home_timeline_urt.instructions[0].entries.map(e => 
 test('reads id, handle, following and text', () => {
   const [p] = readPosts(home(entry(tweet('1', 'Ann', 'hi', { following: true }))));
   const { card, ...rest } = p;
-  assert.deepEqual(rest, { id: '1', handle: 'Ann', userId: 'u-Ann', following: true, sensitive: false, text: 'hi', files: [] });
+  assert.deepEqual(rest, { id: '1', handle: 'Ann', userId: 'u-Ann', following: true, sensitive: false, location: '', text: 'hi', files: [] });
 });
 test('a repost is judged by its original author', () => {
   const orig = tweet('2', 'Bob', 'original');

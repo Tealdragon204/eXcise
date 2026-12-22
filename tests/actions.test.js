@@ -56,14 +56,16 @@ test('rate limited: waits until X says, then sends it', async () => {
   assert.ok(x.t >= 500_000);
   assert.deepEqual(log(A), { a: 'done' });
 });
-test('refused: pauses everything until resumed, losing nothing', async () => {
+test('refused three times in a row: rests for an hour or until resumed, losing nothing', async () => {
   let bad = true;
   const { x, A } = setup({ reply: () => bad ? { status: 403 } : null });
   A.add('a', 'X'); A.add('b', 'X');
-  await A.run();
-  assert.equal(x.sent.length, 1);
+  await A.run(); await A.run();
+  assert.equal(x.sent.length, 3);
   assert.equal(A.state().paused, true);
   assert.equal(A.state().queue.length, 2);
+  x.t += 60 * 60_000; await A.run();
+  assert.equal(x.sent.length, 6);
   bad = false; A.resume(); await A.run();
   assert.deepEqual(log(A), { a: 'done', b: 'done' });
 });
@@ -77,7 +79,7 @@ test('other failures are tried 3 times, then listed as failed', async () => {
 test('being offline is waited out, not counted as a failure', async () => {
   const { x, A } = setup({ reply: n => n <= 5 ? new Error('offline') : null });
   A.add('a', 'X');
-  await A.run();
+  for (let i = 0; i < 2; i++) { await A.run(); assert.equal(A.state().paused, false); x.t += 5 * 60_000; }
   assert.deepEqual(log(A), { a: 'done' });
 });
 test('undo sends the opposite, even if the account is no longer fair game', async () => {
@@ -108,27 +110,27 @@ test('the queue and log survive a restart', async () => {
 });
 test('a failed account may be tried again a day later, not sooner', async () => {
   let bad = true;
-  const { x, A } = setup({ reply: () => bad ? { status: 500 } : null });
-  A.add('a', 'X'); await A.run();
+  const { x, A } = setup({ reply: (n, h) => bad && h === 'a' ? { status: 500 } : null });
+  A.add('a', 'X'); A.add('b', 'X'); await A.run();
   bad = false;
   A.add('a', 'X'); await A.run();
-  assert.deepEqual(log(A), { a: 'failed' });
+  assert.equal(log(A).a, 'failed');
   x.t += 24 * 60 * 60_000;
   A.add('a', 'X'); await A.run();
-  assert.deepEqual(log(A), { a: 'done' });
+  assert.equal(log(A).a, 'done');
 });
-test('server trouble slows the queue down instead of burning through it', async () => {
+test('server trouble slows the queue down, and is not blamed on the accounts', async () => {
   const { x, A } = setup({ reply: () => ({ status: 503 }) });
-  A.add('a', 'X'); await A.run();
+  A.add('a', 'X'); await A.run(); await A.run();
+  assert.equal(x.sent.length, 3);
   assert.ok(x.t >= 3 * 60_000);
+  assert.deepEqual([log(A), A.state().queue.length], [{}, 1]);
 });
 test('one account X keeps refusing does not hold up the others', async () => {
   const { x, A } = setup({ reply: (n, h) => h === 'bad' ? { status: 403 } : null });
   A.add('bad', 'X'); A.add('b', 'X');
   await A.run();
-  assert.equal(A.state().paused, true);
-  A.resume(); await A.run();
-  assert.deepEqual(x.sent, ['mute bad', 'mute bad', 'mute b']);
+  assert.equal(A.state().paused, false);
   assert.deepEqual(log(A), { bad: 'failed', b: 'done' });
 });
 test('a refused undo can be tried again and does not hold up other undos', async () => {
@@ -151,7 +153,7 @@ test('nothing is sent when the check itself fails', async () => {
   const { x, A } = setup({ check: () => ({ status: 500 }) });
   A.add('a', 'X'); await A.run();
   assert.deepEqual(x.sent, []);
-  assert.deepEqual(log(A), { a: 'failed' });
+  assert.equal(A.state().queue.length, 1);
 });
 test('a setting turned off during the check still counts', async () => {
   const { x, A } = setup({ check: () => { x.action = null; return { status: 200 }; } });

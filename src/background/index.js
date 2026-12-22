@@ -13,6 +13,7 @@ let lookupId = 'TzOG2twZEfhr9KmClvVVqA';   // X changes this now and then; see l
 let selfId = null;
 
 const key = handle => handle.toLowerCase();
+const HEARTBEAT = 5 * 60_000, REPAIR_AGAIN = 6 * 60 * 60_000, DAY = 24 * 60 * 60_000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const fail = what => e => console.error(`[XOpt] ${what}:`, e);
 
@@ -27,14 +28,19 @@ async function cookie(name) {
 async function callX(url, opts = {}) {
   const csrf = await cookie('ct0');
   if (!csrf) return { status: 401 };
-  const r = await fetch(url, {
-    credentials: 'include',
-    ...opts,
-    headers: { 'Authorization': `Bearer ${BEARER}`, 'X-Csrf-Token': csrf, 'X-Twitter-Auth-Type': 'OAuth2Session', 'X-Twitter-Active-User': 'yes' },
-  });
+  const ask = async () => {
+    const r = await fetch(url, {
+      credentials: 'include',
+      ...opts,
+      headers: { 'Authorization': `Bearer ${BEARER}`, 'X-Csrf-Token': csrf, 'X-Twitter-Auth-Type': 'OAuth2Session', 'X-Twitter-Active-User': 'yes' },
+    });
+    return [r, r.status === 200 ? await r.json().catch(() => null) : null];
+  };
+  // A request can hang for good, for example when the computer went to sleep, and would hold up all the others.
+  const [r, json] = await Promise.race([ask(), sleep(30_000).then(() => { throw new Error('X did not answer'); })]);
   const n = h => { const v = r.headers.get(h); return v === null ? null : Number(v); };
   const reset = n('x-rate-limit-reset');
-  return { status: r.status, remaining: n('x-rate-limit-remaining'), reset: reset && reset * 1000, response: r };
+  return { status: r.status, remaining: n('x-rate-limit-remaining'), reset: reset && reset * 1000, json };
 }
 
 // null when X did not really answer. An account without a country, or one that is gone, gives {}.
@@ -54,13 +60,14 @@ const lookups = createLookups({
     });
     const r = await callX(`https://x.com/i/api/graphql/${lookupId}/AboutAccountQuery?${q}`);
     if (r.status !== 200) return r;
-    const about = readAbout(await r.response.json());
+    const about = readAbout(r.json);
     return about ? { ...r, about } : { ...r, status: 0 };
   },
   save: learnAccount,
   onChange: () => store.saveSoon('waiting', () => lookups.pending()),
   on: () => store.settings.enabled,
   wanted: handle => !store.settings.whitelist.some(w => key(w) === handle),
+  inUse: async () => (await xTabs()).length > 0,
 });
 
 // What is known about an account. Handles change hands: an answer about another user id does not count.
@@ -74,22 +81,26 @@ const ACTION_PATHS = {
   block: 'blocks/create',     unblock: 'blocks/destroy',
 };
 
+// 'mute', 'block' or null, from the settings as they are now.
+function actionFor({ handle, topic }) {
+  const { settings, accounts } = store;
+  if (!settings.enabled || settings.autoAction === 'off' || settings.whitelist.some(w => key(w) === handle)) return null;
+  const mode = blockMode(resolveCountry(accounts.get(handle)), settings);
+  return mode === 'all' || (mode === 'topics' && topic) ? settings.autoAction : null;
+}
+
 const actions = createActions({
   now: Date.now, sleep,
   send: (handle, action) => callX(`https://x.com/i/api/1.1/${ACTION_PATHS[action]}.json`, {
     method: 'POST', body: new URLSearchParams({ screen_name: handle }),
   }),
-  decide: ({ handle, topic }) => {
-    const { settings, accounts } = store;
-    const mode = blockMode(resolveCountry(accounts.get(handle)), settings);
-    return settings.enabled && settings.autoAction !== 'off' && !settings.whitelist.some(w => key(w) === handle)
-      && (mode === 'all' || (mode === 'topics' && topic)) ? settings.autoAction : null;
-  },
+  decide: actionFor,
   // Only X knows for sure whom the user follows: they may have followed someone a second ago, or on their phone.
   async check(handle) {
     const r = await callX(`https://x.com/i/api/1.1/friendships/lookup.json?${new URLSearchParams({ screen_name: handle })}`);
     if (r.status !== 200) return r;
-    const user = (await r.response.json())?.[0], is = user?.connections;   // e.g. ['none'] or ['following', 'muting']
+    if (Array.isArray(r.json) && !r.json.length) return { status: 200, skip: true };   // the account is gone
+    const user = r.json?.[0], is = user?.connections;   // e.g. ['none'] or ['following', 'muting']
     if (!Array.isArray(is)) return { status: 0 };
     if (is.includes('following')) { following.set(user.id_str, true); tellTabs(); }
     // Already muted or blocked by the user themselves: not ours to log, or to undo later.
@@ -97,7 +108,24 @@ const actions = createActions({
     return { status: 200, skip: ['following', 'following_requested', 'blocking'].some(c => is.includes(c)) || (is.includes('muting') && store.settings.autoAction === 'mute') };
   },
   onChange: () => store.saveSoon('actions', () => actions.state()),
+  onSettled: handle => mark(handle, { feed: false }),
 });
+
+// ── Whom to mute or block ─────────────────────────────────────────
+
+// Saved with what is known about an account: `feed`, it showed up in the feed as a stranger and has not been dealt with;
+// `topic`, with a post on one of the topics. So muting needs neither the post nor X to be open, and survives a restart.
+function mark(h, marks) {
+  const a = store.accounts.get(h);
+  if (a && Object.entries(marks).some(([k, v]) => !!a[k] !== v)) store.saveAccount(h, { ...a, ...marks }, a.at).catch(fail('saving an account'));
+}
+
+function consider(h) {
+  const a = store.accounts.get(h);
+  if (!a?.feed || !actionFor({ handle: h, topic: a.topic })) return;
+  const { country, region } = resolveCountry(a);
+  actions.add(h, country ?? region, a.topic);
+}
 
 // ── Judging ───────────────────────────────────────────────────────
 
@@ -113,28 +141,44 @@ function remember(post) {
 
 // For posts in a filtered feed: queue what the verdict asks for and note it in the activity list.
 function handle(post) {
-  const j = look(post), { country, region } = resolveCountry(aboutFor(post.handle, post.userId));
-  if (j.lookup) lookups.add(post.handle, j.lookup);
-  if (j.act && store.settings.autoAction !== 'off') actions.add(post.handle, country ?? region, j.topic);
+  const j = look(post), h = key(post.handle), about = aboutFor(post.handle, post.userId), { country, region } = resolveCountry(about);
+  const marks = j.stranger && { feed: true, ...(j.topic && { topic: true }) };
+  // An answer that is about someone else, though it is new: the post is from before the handle changed hands.
+  if (j.lookup && !(Date.now() - store.accounts.get(h)?.at < DAY)) lookups.add(h, j.lookup, marks || undefined);
+  if (marks && about) { mark(h, marks); consider(h); }
   if (j.verdict === 'show') store.dropDimmed(post.id);
   else store.addActivity({ id: post.id, handle: post.handle, reason: j.reason, country: country ?? region, verdict: j.verdict, text: post.text.slice(0, 200), time: Date.now() });
   return j;
 }
 
+// X changed the lookup ID. Its own About page uses the new one, and learnFrom() picks it up from there.
+let repairedAt = -Infinity;
+async function repair() {
+  if (!lookups.status().broken || Date.now() - repairedAt < REPAIR_AGAIN) return;
+  repairedAt = Date.now();
+  const { id } = await browser.tabs.create({ url: 'https://x.com/X/about', active: false });
+  await sleep(30_000);
+  const tab = await browser.tabs.get(id).catch(() => null);
+  if (tab && !tab.active) await browser.tabs.remove(id);   // unless the user is looking at it
+}
+
 function work() {
   store.saveSoon('waiting', () => lookups.pending());
-  lookups.run().catch(fail('lookups'));
+  lookups.run().then(repair).catch(fail('lookups'));
   actions.run().catch(fail('mute/block'));
 }
 
+const xTabs = () => browser.tabs.query({ url: ['https://x.com/*', 'https://twitter.com/*'] });
+
 function tellTabs() {
-  browser.tabs.query({ url: ['https://x.com/*', 'https://twitter.com/*'] })
-    .then(tabs => tabs.forEach(t => browser.tabs.sendMessage(t.id, { type: 'changed' }).catch(() => {})));
+  xTabs().then(tabs => tabs.forEach(t => browser.tabs.sendMessage(t.id, { type: 'changed' }).catch(() => {})));
 }
 
-function learnAccount(handleName, about) {
-  const h = key(handleName);
-  store.saveAccount(h, about).catch(fail('saving an account'));
+function learnAccount(handleName, about, marks) {
+  const h = key(handleName), old = store.accounts.get(h);
+  const { feed = false, topic = false } = !old || (old.id && old.id !== about.id) ? {} : old;   // a new owner starts afresh
+  store.saveAccount(h, { ...about, feed, topic, ...marks }).catch(fail('saving an account'));
+  consider(h);
   for (const p of posts.values()) if (p.inFeed && key(p.handle) === h) handle(p);
   tellTabs();
   actions.run().catch(fail('mute/block'));
@@ -178,8 +222,7 @@ function learnFrom(url, json) {
     lookups.resume();
   }
   const name = JSON.parse(new URL(url).searchParams.get('variables')).screenName;
-  lookups.drop(name);
-  learnAccount(name, about);
+  learnAccount(name, about, lookups.drop(name));
   work();
 }
 
@@ -236,6 +279,7 @@ async function changeSettings(changes) {
   await store.saveSettings(changes);
   topics = compileTopics(store.settings.topics);
   tellTabs();
+  for (const h of store.accounts.keys()) consider(h);   // people already known may be from a place blocked just now
   work();
   return store.settings;
 }
@@ -269,7 +313,6 @@ const MESSAGES = {
   posts(m) {
     const found = m.ids.map(id => posts.get(id)).filter(Boolean).map(p => {
       const j = p.inFeed ? handle(p) : look(p);   // judged again: the settings may have changed since it loaded
-      if (j.lookup) lookups.add(p.handle, j.lookup);   // on screen right now, so it goes first
       return { id: p.id, ...describe(p.handle, p.userId), inFeed: p.inFeed, reason: j.reason, verdict: j.verdict === 'hide' && store.settings.action === 'dim' ? 'dim' : j.verdict };
     });
     work();
@@ -314,5 +357,6 @@ const ready = (async () => {
   lookups.restore(store.saved.waiting);
   actions.restore(store.saved.actions);
   topics = compileTopics(store.settings.topics);
-  work();
+  for (const h of store.accounts.keys()) consider(h);
+  (function beat() { work(); setTimeout(beat, HEARTBEAT); })();
 })().catch(fail('starting up'));

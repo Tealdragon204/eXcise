@@ -4,21 +4,25 @@
 // decide(entry) -> 'mute' | 'block' | null, from the settings as they are now
 // check(handle) -> { status, reset, skip }, asks X; skip means leave this account alone
 // send(handle, 'mute' | 'block' | 'unmute' | 'unblock') -> { status, reset }
+// onSettled(handle): done, or X says to leave the account alone
 
 const ACTION_GAP  = 8000;
 const RETRY_AFTER = 24 * 60 * 60_000;
 const LOG_MAX     = 5000;
+const REFUSED_REST = 60 * 60_000, TROUBLE_REST = 5 * 60_000;
 
-function createActions({ send, decide, check, now, sleep, onChange }) {
-  let queue = [];              // { handle, country, topic, tries, refused }, or with `undo`: 'unmute' | 'unblock'
+function createActions({ send, decide, check, now, sleep, onChange, onSettled = () => {} }) {
+  let queue = [];              // { handle, country, topic, tries, since }, or with `undo`: 'unmute' | 'unblock'
   const log = new Map();       // handle -> { handle, action, country, status: done | failed | undone, time }
-  let running = false, paused = false;
+  let running = false, worked = 0, failsInARow = 0;
+  let restUntil = 0, refused = false;   // after trouble; run() does nothing until then
 
   const drop = entry => { queue = queue.filter(e => e !== entry); };
   const ok = r => r.status >= 200 && r.status < 300;
 
   function finish(entry, action, worked) {
     drop(entry);
+    if (worked && !entry.undo) onSettled(entry.handle);
     if (!entry.undo) log.delete(entry.handle);   // so that a second try counts as new
     if (!entry.undo) log.set(entry.handle, { handle: entry.handle, action, country: entry.country, status: worked ? 'done' : 'failed', time: now() });
     else if (worked && log.has(entry.handle)) log.get(entry.handle).status = 'undone';   // if not, it stays "done", so Undo can be tried again
@@ -33,20 +37,35 @@ function createActions({ send, decide, check, now, sleep, onChange }) {
       if (ok(r)) {
         // Things may have changed while X was answering.
         if (!entry.undo) action = !r.skip && queue.includes(entry) && decide(entry);
-        if (!action) { drop(entry); return sleep(1000); }
+        if (!action) {
+          drop(entry);
+          if (r.skip) onSettled(entry.handle);
+          return sleep(1000);
+        }
         r = await send(entry.handle, action);
       }
-    } catch { return sleep(30_000); }
+    } catch { r = { status: 0, offline: true }; }
 
     if (r.status === 429) return sleep(Math.max(60_000, (r.reset ?? 0) - now()));
-    // Refused: usually the login, so stop everything. Refused again after Resume: it is this account.
-    if (r.status === 401 || (r.status === 403 && !entry.refused)) {
-      entry.refused = r.status === 403;
-      paused = true;
-      return;
+    if (ok(r)) {
+      worked++;
+      failsInARow = 0;
+      finish(entry, action, true);
+      onChange();
+      return sleep(ACTION_GAP);
     }
-    if (ok(r)) finish(entry, action, true);
-    else if (r.status === 403 || ++entry.tries >= 3) finish(entry, action, false);
+    // Next, please. Give up on an account only if others worked in the meantime: otherwise it is X or the login.
+    if (r.status !== 401 && !r.offline) {
+      entry.since ??= worked;
+      entry.tries++;
+    }
+    if (entry.tries >= 3 && worked > entry.since) finish(entry, action, false);
+    else if (queue.includes(entry)) queue = [...queue.filter(e => e !== entry), entry];
+    if (++failsInARow >= 3 || r.status === 401) {
+      failsInARow = 0;
+      refused = r.status === 403;
+      restUntil = now() + (refused ? REFUSED_REST : TROUBLE_REST);
+    }
     onChange();
     return sleep(r.status >= 500 ? 60_000 : ACTION_GAP);
   }
@@ -73,11 +92,11 @@ function createActions({ send, decide, check, now, sleep, onChange }) {
       if (running) return;
       running = true;
       try {
-        while (!paused && queue.length) await step(queue[0]);
+        while (now() >= restUntil && queue.length) await step(queue[0]);
       } finally { running = false; onChange(); }
     },
-    resume() { paused = false; },
-    state: () => ({ queue, log: [...log.values()], paused }),
+    resume() { restUntil = 0; },
+    state: () => ({ queue, log: [...log.values()], paused: refused && now() < restUntil }),
     restore(s) {
       queue = s?.queue ?? [];
       for (const e of s?.log ?? []) log.set(e.handle, e);
