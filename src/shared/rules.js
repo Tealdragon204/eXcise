@@ -33,14 +33,21 @@ const REGIONS = new Set(Object.values(COUNTRY_DATA).map(d => d.region));
 const ALIASES = {
   'Türkiye': 'Turkey', 'Czechia': 'Czech Republic', 'Viet Nam': 'Vietnam', 'Korea': 'South Korea',
   'Republic of Korea': 'South Korea', 'Russian Federation': 'Russia', 'Ivory Coast': "Côte d'Ivoire",
-  'Cabo Verde': 'Cape Verde', 'Democratic Republic of the Congo': 'DR Congo', 'Congo': 'Republic of the Congo',
+  'West Asia': 'Middle East', 'South America': 'Latin America', 'Central America': 'Latin America', 'Caribbean': 'Latin America',
+  'Australasia': 'Oceania', 'Cabo Verde': 'Cape Verde', 'Democratic Republic of the Congo': 'DR Congo', 'Congo': 'Republic of the Congo',
+};
+// X often gives only one of these instead of a country.
+const AREAS = {
+  'Africa': ['West Africa', 'East Africa', 'North Africa', 'Southern Africa', 'Central Africa'],
+  'Europe': ['Western Europe', 'Eastern Europe'],
+  'Asia':   ['South Asia', 'Southeast Asia', 'East Asia', 'Central Asia', 'Middle East'],
 };
 // Longest first, so "Guinea-Bissau" is tried before "Guinea".
-const PLACES = [...Object.keys(COUNTRY_DATA), ...REGIONS, ...Object.keys(ALIASES)].sort((a, b) => b.length - a.length);
+const PLACES = [...Object.keys(COUNTRY_DATA), ...REGIONS, ...Object.keys(AREAS), ...Object.keys(ALIASES)].sort((a, b) => b.length - a.length);
 
 function toPlace(name) {
   name = ALIASES[name] ?? name;
-  return REGIONS.has(name) ? { country: null, region: name } : { country: name, region: COUNTRY_DATA[name]?.region ?? null };
+  return REGIONS.has(name) || AREAS[name] ? { country: null, region: name } : { country: name, region: COUNTRY_DATA[name]?.region ?? null };
 }
 
 // The app store an account connects through is harder to fake than its location, so it wins.
@@ -53,7 +60,13 @@ function resolveCountry(about) {
 }
 
 function blockMode({ country, region, sure }, settings) {
-  return sure ? settings.blocked[country] ?? settings.blocked[region] : undefined;
+  if (!sure) return undefined;
+  const { blocked } = settings, own = blocked[country] ?? blocked[region];
+  if (own || !AREAS[region]) return own;
+  // The account is somewhere in this area, so hide it only if everywhere in it is hidden.
+  const modes = AREAS[region].map(r => blocked[r]);
+  if (modes.every(m => m === 'all')) return 'all';
+  return modes.every(m => m === 'all' || m === 'topics') ? 'topics' : undefined;
 }
 
 function compileTopics(topics) {

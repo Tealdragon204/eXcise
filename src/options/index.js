@@ -17,9 +17,9 @@ const options = (pairs, value) => pairs.map(([v, text]) => el('option', { value:
 
 const MODES = [['off', 'Show'], ['topics', 'Hide my topics'], ['all', 'Hide everything']];
 
-function placeSelect(name, inherits) {
+function placeSelect(name, inherits) {   // inherits: what an unset choice means, or false
   const value = settings.blocked[name] ?? (inherits ? '' : 'off');
-  const s = el('select', { ariaLabel: name }, ...options(inherits ? [['', 'Same as region'], ...MODES] : MODES, value));
+  const s = el('select', { ariaLabel: name }, ...options(inherits ? [['', inherits], ...MODES] : MODES, value));
   const paint = () => s.classList.toggle('set', ['topics', 'all'].includes(s.value));
   paint();
   s.onclick = e => e.stopPropagation();
@@ -42,10 +42,12 @@ function drawPlaces() {
     if (!list.length) return [];
     const d = el('details', { open: find ? !wholeRegion : open.has(region) || countries.some(([c]) => settings.blocked[c]) },
       el('summary', {}, el('span', { textContent: region }), placeSelect(region, false)),
-      ...list.map(([c, { flag }]) => el('label', { className: 'place' }, el('span', { textContent: `${flag} ${c}` }), placeSelect(c, true))));
+      ...list.map(([c, { flag }]) => el('label', { className: 'place' }, el('span', { textContent: `${flag} ${c}` }), placeSelect(c, 'Same as region'))));
     d.dataset.region = region;
     return [d];
   }));
+  $('areas').replaceChildren(...Object.entries(AREAS).filter(([a]) => a.toLowerCase().includes(find)).map(([a, regions]) =>
+    el('label', { className: 'place', title: regions.join(', ') }, el('span', { textContent: a }), placeSelect(a, 'If all its regions are hidden'))));
 }
 
 // ── Topics ────────────────────────────────────────────────────────

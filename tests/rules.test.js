@@ -94,3 +94,26 @@ test('the reason names the place or topic', () => {
   assert.equal(judge(post(), IN, settings(), topics).reason, 'India');
   assert.equal(judge(post({ text: 'airdrop' }), US, settings(), topics).reason, 'Crypto');
 });
+
+// X often names only a broad area; seen live: Africa, Europe, West Asia, South Asia, North America.
+const inArea = (blocked, a = about('Africa App Store', 'Africa')) => run({}, a, { blocked })[0];
+const AFRICA = ['West Africa', 'East Africa', 'North Africa', 'Southern Africa', 'Central Africa'];
+test('a broad area is hidden once all of its regions are', () => {
+  assert.equal(inArea(Object.fromEntries(AFRICA.map(r => [r, 'all']))), 'hide');
+  assert.equal(inArea(Object.fromEntries(AFRICA.slice(1).map(r => [r, 'all']))), 'show');
+});
+test('a mix of "all" and "topics" counts as "topics"', () => {
+  const blocked = { ...Object.fromEntries(AFRICA.map(r => [r, 'all'])), 'West Africa': 'topics' };
+  assert.equal(inArea(blocked), 'show');
+  assert.equal(run({ text: 'election' }, about('Africa App Store'), { blocked })[0], 'hide');
+});
+test('a broad area can be set by itself, and that wins', () => {
+  assert.equal(inArea({ Africa: 'all' }), 'hide');
+  assert.equal(inArea({ ...Object.fromEntries(AFRICA.map(r => [r, 'all'])), Africa: 'off' }), 'show');
+});
+test('other names for our regions are understood', () => {
+  assert.equal(resolveCountry(about('West Asia Android App')).region, 'Middle East');
+  assert.equal(resolveCountry(about('Web', 'South America')).region, 'Latin America');
+});
+test('a claimed US account on a Turkish phone app counts as Turkey', () =>
+  assert.equal(resolveCountry(about('Turkey Android App', 'United States')).country, 'Turkey'));
