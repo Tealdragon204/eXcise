@@ -39,10 +39,10 @@ function saveChoices(post) {
 
 // The text as X shows it: readable links, and no links to the photos or the quoted post that are shown anyway.
 function shownText(t, quoted) {
-  const { full_text = '', display_text_range: range = [], entities = {} } = t.legacy ?? {}, long = longText(t);
-  let text = long?.text ?? [...full_text].slice(...range).join('');
+  const long = longText(t), full = t.legacy?.full_text ?? '', entities = t.legacy?.entities ?? {};
+  let text = long?.text ?? [...full].slice(...t.legacy?.display_text_range ?? []).join('');
   for (const u of (long?.entity_set ?? entities).urls ?? [])
-    text = text.replaceAll(u.url, quoted && u.expanded_url?.endsWith('/' + quoted.rest_id) ? '' : u.display_url ?? u.url);
+    text = text.replaceAll(u.url, () => quoted && u.expanded_url?.match(/\/status\/(\d+)/)?.[1] === quoted.rest_id ? '' : u.display_url ?? u.url);
   for (const m of entities.media ?? []) text = text.replaceAll(m.url, '');
   return decode(text).trim();
 }
@@ -57,15 +57,17 @@ function toCard(t, isQuoted = false) {
     name: user.core?.name ?? user.legacy?.name ?? handleOf(t),
     verified: !!user.is_blue_verified,
     avatar: user.avatar?.image_url?.replace('_normal.', '_200x200.') ?? null,
-    time: Date.parse(t.legacy?.created_at),
+    time: Date.parse(t.legacy?.created_at) || null,
     text: shownText(t, quoted),
     images: (t.legacy?.extended_entities?.media ?? []).filter(m => m.media_url_https).map(m => ({
       url: m.media_url_https + '?name=medium', width: m.original_info?.width ?? 16, height: m.original_info?.height ?? 9, video: m.type !== 'photo',
     })),
-    replyTo: t.legacy?.in_reply_to_status_id_str ?? null,
+    replyTo: t.legacy?.in_reply_to_status_id_str ?? null, replyingTo: t.legacy?.in_reply_to_screen_name ?? null,
     quote: isQuoted ? null : toCard(quoted, true),
   };
 }
+
+const attempt = f => { try { return f(); } catch { return null; } };
 
 function toPost(itemContent) {
   let t = unwrap(itemContent?.tweet_results?.result);
@@ -83,7 +85,7 @@ function toPost(itemContent) {
     location: user.location?.location ?? user.legacy?.location ?? '',   // whatever they wrote there
     text: [ownText(t), ownText(quoted)].filter(Boolean).join('\n'),
     files: [...ownFiles(t), ...ownFiles(quoted)],
-    card: toCard(t),
+    card: attempt(() => toCard(t)),   // only for saving: an odd post must not stop the filter
   };
 }
 

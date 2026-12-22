@@ -92,11 +92,14 @@ const profile = h => el('a', { href: `https://x.com/${encodeURIComponent(h)}`, t
 const DONE = { mute: 'Muted', block: 'Blocked' };
 let lastActivity = '';
 
+// X allows 200 lookups an hour.
+const wait = hours => hours < 1 ? `about ${Math.max(1, Math.ceil(hours * 60))} min` : `about ${Math.round(hours)} h`;
+
 async function drawStatus() {
   const s = await ask({ type: 'status' });
   const left = s.lookups.remaining === null || s.lookups.reset < Date.now() ? 50 : s.lookups.remaining;
   const facts = {
-    'Accounts known': s.accounts, 'Waiting for a country': s.lookups.waiting,
+    'Accounts known': s.accounts, 'Waiting for a country': s.lookups.waiting + (s.lookups.waiting ? `, done in ${wait(Math.max(s.lookups.waiting / 200, s.actions.queue.length / 400))} while Firefox stays open. X can be closed.` : ''),
     'Lookups left': `${left} of 50${left < 50 ? `, resets ${new Date(s.lookups.reset).toLocaleTimeString([], { timeStyle: 'short' })}` : ''}`,
     'Waiting to mute or block': s.actions.queue.length,
   };

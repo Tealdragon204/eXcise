@@ -9,6 +9,7 @@ function pretendX({ accounts, unsure = () => false, trouble = () => null }) {
   const x = { t: Date.UTC(2027, 0, 1), used: 0, reset: 0, lookups: [], refused: 0, acted: [], checks: 0 };
   x.answer = (url, method, body) => {
     const say = (status, json = {}, headers = {}) => ({ status, headers: { get: h => headers[h] ?? null }, json: async () => json });
+    if (url.includes('About')) x.asked = (x.asked ?? 0) + 1;
     const bad = trouble(x, url, body);
     if (bad === 'hangs') return new Promise(() => {});
     if (bad === 'offline') throw new Error('offline');

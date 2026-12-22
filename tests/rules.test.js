@@ -143,9 +143,9 @@ test('a post is shown when X does not say whether the user follows its author', 
 
 test('patterns that would freeze the feed are refused, quickly', () => {
   const t = performance.now();
-  for (const slow of ['(\\w+\\s?)+!$', '(a+)+$', '(a|a)*b', '(x+x+)+y', '(\\d+)*!x']) assert.equal(usablePattern(slow), null, slow);
+  for (const slow of ['(\\w+\\s?)+!$', '(a+)+$', '(a|a)*b', '(x+x+)+y', '(\\d+)*!x', 'make (\\w+ ?)+!', '(ha|haha)+!', '((a+)b?)*c', 'lorem.*a.*b.*c.*d.*z', '(?:[a-z]+|x){2,}y']) assert.equal(usablePattern(slow), null, slow);
   assert.ok(performance.now() - t < 5000);
-  for (const fine of ['libs?', '\\bmen (are|do)\\b', '.*trump.*', '\\p{Lu}{8,}']) assert.ok(usablePattern(fine), fine);
+  for (const fine of ['libs?', '\\bmen (are|do)\\b', '.*trump.*', '\\p{Lu}{8,}', '(?:men|women) (?:are|do) \\w+', '\\(a+\\)+', '[(+]+x']) assert.ok(usablePattern(fine), fine);
   assert.equal(usablePattern('broken('), null);
   assert.equal(compileTopics([{ name: 'T', scope: 'everyone', words: ['/(a+)+$/', 'cat'] }])[0].test('my cat aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!'), true);
 });
@@ -155,4 +155,9 @@ test('a profile that names a blocked place is looked up sooner, but never hidden
   for (const l of ['Mumbai, India', 'INDIA', '\u{1F1EE}\u{1F1F3}', 'Hanoi, Vietnam', 'London / \u{1F1F5}\u{1F1ED}']) assert.deepEqual(at(l), ['show', 2], l);
   for (const l of ['', undefined, 'Canada', 'Indiana, USA', 'constructor']) assert.deepEqual(at(l), ['show', 3], String(l));
   assert.deepEqual(at('India', {}), ['show', 3]);
+});
+
+test('patterns only see the start of very long posts, plain words see all of it', () => {
+  const [t] = compileTopics([{ name: 'T', scope: 'everyone', words: ['/zebra+/', 'cat'] }]), long = 'x '.repeat(5000);
+  assert.deepEqual([t.test('zebra ' + long), t.test(long + 'zebra'), t.test(long + 'cat')], [true, false, true]);
 });

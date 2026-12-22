@@ -4,6 +4,7 @@
 
 const THREAD_MAX = 20;    // each way
 const CARD_WIDTH = 600;
+const PAGE_MAX = 1800;    // a taller picture is shrunk by chat apps until nobody can read it
 const CANVAS_MAX = 16000; // Firefox refuses much taller canvases
 
 // What the post replies to, the post, and its author's own follow-ups, as far as X has loaded them.
@@ -14,7 +15,7 @@ function threadOf(post, posts) {
 
   const next = new Map();   // post id -> the author's own first reply to it
   for (const p of posts.values())
-    if (p.card.replyTo && p.handle.toLowerCase() === post.handle.toLowerCase() && !(next.get(p.card.replyTo)?.id < p.id)) next.set(p.card.replyTo, p);
+    if (p.card?.replyTo && p.handle.toLowerCase() === post.handle.toLowerCase() && !(next.get(p.card.replyTo)?.id < p.id)) next.set(p.card.replyTo, p);
   for (let p = post, n = 0; n < THREAD_MAX && take(p = next.get(p.id)); n++) chain.push(p.card);
   return chain;
 }
@@ -73,11 +74,12 @@ async function image(url, className = '') {
   return src ? Object.assign(document.createElement('img'), { src, className }) : div(className);
 }
 
-async function cardBody(card, isQuote) {
+async function cardBody(card, isQuote, answers) {
   const avatar = await image(card.avatar, 'avatar');
-  const head = div('head', span('name', card.name), span('dim', `${card.verified ? ' ✓' : ''} @${card.handle} · ${new Date(card.time).toLocaleDateString([], { dateStyle: 'medium' })}`));
+  const head = div('head', span('name', card.name), span('dim', `${card.verified ? ' ✓' : ''} @${card.handle}${card.time ? ' · ' + new Date(card.time).toLocaleDateString([], { dateStyle: 'medium' }) : ''}`));
   if (isQuote) head.prepend(avatar);
   const parts = isQuote ? [head] : [avatar, head];
+  if (answers) parts.push(div('dim', `Replying to @${answers}`));
   if (card.text) { const text = div('text', clean(card.text)); text.dir = 'auto'; parts.push(text); }
   if (card.images.length) {
     const many = card.images.length > 1;
@@ -91,16 +93,35 @@ async function cardBody(card, isQuote) {
   return parts;
 }
 
-// Returns a canvas, and where on it the image marked `hole` ended up. scaleFor(height) gives the enlargement.
-async function paintCards(cards, dark, scaleFor) {
-  const root = div('cards' + (dark ? ' dark' : ''), ...await Promise.all(cards.map(async c => div('post', ...await cardBody(c, false)))));
-  const style = document.createElement('style');
+// Groups posts of these heights into pictures, never cutting a post.
+function pagesOf(heights) {
+  const pages = [];
+  let left = 0;
+  heights.forEach((h, i) => {
+    if (h > left || !pages.length) { pages.push([]); left = PAGE_MAX; }
+    pages.at(-1).push(i);
+    left -= h;
+  });
+  return pages;
+}
+
+const buildPosts = cards => Promise.all(cards.map(async (c, i) =>
+  div('post', ...await cardBody(c, false, i === 0 && c.replyingTo?.toLowerCase() !== c.handle.toLowerCase() && c.replyingTo))));
+
+// Puts the posts in the background page for a moment, to measure them.
+function layOut(posts, dark) {
+  const style = document.createElement('style'), root = div('cards' + (dark ? ' dark' : ''), ...posts);
   style.textContent = CARD_CSS;
   const page = div('', style, root);
-  document.body.append(page);   // only to measure it
-  const area = root.getBoundingClientRect(), height = Math.floor(area.height), hole = root.querySelector('.hole')?.getBoundingClientRect();
+  document.body.append(page);
+  const area = root.getBoundingClientRect(), hole = root.querySelector('.hole')?.getBoundingClientRect(), heights = posts.map(p => p.getBoundingClientRect().height);
   page.remove();
+  return { page, area, hole, heights };
+}
 
+// Returns a canvas, and where on it the image marked `hole` ended up. scaleFor(height) gives the enlargement.
+async function paint(posts, dark, scaleFor) {
+  const { page, area, hole } = layOut(posts, dark), height = Math.floor(area.height);
   const xml = new XMLSerializer().serializeToString(page);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${height}"><foreignObject width="100%" height="100%">${xml}</foreignObject></svg>`;
   const picture = new Image();
@@ -115,7 +136,12 @@ async function paintCards(cards, dark, scaleFor) {
   return { canvas, hole: hole && { x: (hole.x - area.x) * scale, y: (hole.y - area.y) * scale, width: hole.width * scale, height: hole.height * scale } };
 }
 
+// One picture, or several for a long thread.
 async function drawCards(cards, dark) {
-  const { canvas } = await paintCards(cards, dark, height => Math.min(2, CANVAS_MAX / height));
-  return new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('the picture is too large')), hasImages(cards) ? 'image/jpeg' : 'image/png', .9));
+  const posts = await buildPosts(cards), pictures = [];
+  for (const page of pagesOf(layOut(posts, dark).heights)) {
+    const { canvas } = await paint(page.map(i => posts[i]), dark, height => Math.min(2, CANVAS_MAX / height));
+    pictures.push(await new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('the picture is too large')), hasImages(cards) ? 'image/jpeg' : 'image/png', .9)));
+  }
+  return pictures;
 }

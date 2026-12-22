@@ -75,7 +75,7 @@ for (const status of [403, 500]) test(`one account X always answers with ${statu
   const x = pretendX({ accounts, trouble: (x, url) => url.includes('AboutAccountQuery') && url.includes('u5%22') ? status : null }), F = await startFirefox(x, { settings });
   await F.feed(people(40)); await F.pass(3 * HOUR);
   assert.deepEqual(muted(x), indians(40));
-  assert.equal((await F.send({ type: 'status' })).lookups.waiting, 0);
+  assert.ok(x.asked < 90, `asked ${x.asked} times`);
 });
 test('while X is in use some lookups are kept free; once it is closed all 50 are used', async () => {
   const x = pretendX({ accounts }), F = await startFirefox(x, { settings });
@@ -147,4 +147,20 @@ test('accounts whose profile names a blocked place go first', async () => {
   await F.feed(people(200).map(p => ({ ...p, location: accounts(p.handle) === 'India' ? 'Delhi, India' : 'Texas' })));
   await F.pass(10 * MINUTE);
   assert.equal(x.lookups.filter(l => accounts(l.h) === 'India').length, 45);
+});
+
+test('several outages one after another lose nobody either', async () => {
+  let out = false;
+  const x = pretendX({ accounts, trouble: () => out ? 503 : null }), F = await startFirefox(x, { settings });
+  await F.feed(people(400));
+  for (let i = 0; i < 6; i++) { await F.pass(5 * MINUTE); out = true; await F.pass(4 * HOUR); out = false; }
+  await F.pass(12 * HOUR);
+  assert.deepEqual(muted(x), indians(400));
+});
+test('a mute that failed is tried again a day later by itself', async () => {
+  let refuse = true;
+  const x = pretendX({ accounts, trouble: (x, url, body) => refuse && url.includes('mutes/') && body.get('screen_name') === 'u0' ? 403 : null }), F = await startFirefox(x, { settings });
+  await F.feed(people(40)); await F.pass(2 * HOUR); refuse = false;
+  await F.pass(25 * HOUR);
+  assert.deepEqual(muted(x), indians(40));
 });

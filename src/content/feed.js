@@ -8,7 +8,10 @@ let settings = null;
 
 const isProfile = () => !/^\/(home|search|explore|notifications|messages|settings|i|compose|hashtag)(\/|$)/.test(location.pathname) && /^\/\w{1,15}(\/|$)/.test(location.pathname) && !/\/status\//.test(location.pathname);
 // Not on profiles, bookmarks or lists: there the user went looking for these posts.
-const hidesHere = () => /^\/(home|search|hashtag\/[^/]+|\w+\/status\/\d+)(\/|$)/.test(location.pathname);
+// The composer and the photo viewer change the address too, but lie over a page: that page counts.
+let page = null;
+const here = () => page && /^\/(compose|i\/flow)\/|\/(photo|video)\/\d+/.test(location.pathname) ? page : page = location.pathname;
+const hidesHere = () => /^\/(home|search|hashtag\/[^/]+|\w+\/status\/\d+)(\/|$)/.test(here());
 const openedPost = () => location.pathname.match(/\/status\/(\d+)/)?.[1];
 const postId = article => article.querySelector('a[href*="/status/"] time')?.closest('a').getAttribute('href').match(/\/status\/(\d+)/)?.[1];
 
@@ -51,12 +54,13 @@ function drawLabel(parent, a) {
 
 // ── Click menu ────────────────────────────────────────────────────
 
-let menu = null;
+let menu = null, menuFor = null;
 const closeMenu = () => { menu?.remove(); menu = null; };
 
 // items: [text, action]
 function showMenu(anchor, items) {
   closeMenu();
+  menuFor = anchor;
   menu = document.createElement('div');
   menu.className = 'xopt-menu';
   for (const [text, action] of items) {
@@ -68,7 +72,7 @@ function showMenu(anchor, items) {
   document.body.append(menu);
   const r = anchor.getBoundingClientRect();
   menu.style.left = Math.min(r.left, innerWidth - menu.offsetWidth - 8) + 'px';
-  menu.style.top = Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8) + 'px';
+  menu.style.top = Math.max(8, Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8)) + 'px';
   menu.querySelector('button').focus();
 }
 
@@ -81,7 +85,7 @@ function openMenu(anchor, a) {
   showMenu(anchor, items.map(([text, msg]) => [text, () => ask(msg)]));
 }
 addEventListener('click', e => { if (menu && !menu.contains(e.target)) closeMenu(); }, true);
-addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); }, true);
+addEventListener('keydown', e => { if (e.key === 'Escape' && menu) { closeMenu(); menuFor.focus(); } }, true);
 addEventListener('scroll', closeMenu, { passive: true });
 
 // ── Save button ───────────────────────────────────────────────────
@@ -104,11 +108,13 @@ function drawSave(article, p) {
     bar.append(b);
   }
   const dark = !/rgb\(255, 255, 255\)/.test(getComputedStyle(document.body).backgroundColor);
-  const save = n => ask({ type: 'save', id: p.id, n, dark }).catch(e => alert(`XOpt could not save this: ${e.message}`));
+  const sorry = e => alert(`XOpt could not save this: ${e.message}`);
+  const save = n => ask({ type: 'save', id: p.id, n, dark }).catch(sorry);
   b.onclick = async e => {
     e.preventDefault();
     e.stopPropagation();
-    const saves = await ask({ type: 'saves', id: p.id });
+    const saves = await ask({ type: 'saves', id: p.id }).catch(sorry);
+    if (!saves) return;
     if (saves.length === 1) save(0);
     else showMenu(b, saves.map((text, n) => [text, () => save(n)]));
   };
@@ -123,7 +129,7 @@ const CSS = `
   .xopt-save { all: unset; display: flex; align-items: center; margin-left: 12px; cursor: pointer; }
   .xopt-save svg { width: 18.75px; height: 18.75px; fill: rgb(113,118,123); }
   .xopt-save:hover svg, .xopt-save:focus-visible svg { fill: rgb(29,155,240); }
-  .xopt-menu { position: fixed; z-index: 100000; display: flex; flex-direction: column; min-width: 220px; padding: 4px 0; border-radius: 12px; background: Canvas; color: CanvasText; color-scheme: light dark; box-shadow: 0 2px 16px rgba(128,128,128,.5); }
+  .xopt-menu { position: fixed; box-sizing: border-box; max-height: calc(100vh - 16px); overflow: auto; z-index: 100000; display: flex; flex-direction: column; min-width: 220px; padding: 4px 0; border-radius: 12px; background: Canvas; color: CanvasText; color-scheme: light dark; box-shadow: 0 2px 16px rgba(128,128,128,.5); }
   .xopt-menu button { all: unset; padding: 10px 16px; cursor: pointer; font: 14px system-ui, sans-serif; }
   .xopt-menu button:hover, .xopt-menu button:focus-visible { background: rgba(128,128,128,.2); }
   [data-xopt="hide"] { display: none !important; }
@@ -167,14 +173,15 @@ async function drawProfile() {
 }
 
 // No timer here: Firefox slows timers in background tabs, which left labels missing for a long time.
-let busy = false, again = false, drawAll = false, lastProfile = null;
+let busy = false, again = false, drawAll = false, lastProfile = null, lastPage = null;
 async function redraw(all = false) {
   drawAll ||= all;
   again = true;
   if (busy) return;
   busy = true;
   while (again) {
-    const everything = drawAll;
+    const everything = drawAll || lastPage !== here();
+    lastPage = here();
     again = drawAll = false;
     try {
       cleanUp(settings);

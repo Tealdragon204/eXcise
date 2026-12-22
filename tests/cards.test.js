@@ -12,7 +12,7 @@ const raw = (text, legacy = {}, extra = {}) => ({
 
 test('takes what a card shows', () => assert.deepEqual(plain(toCard(raw('hi'))), {
   id: '10', handle: 'Ann', name: 'Ann & co', verified: true, avatar: 'https://pbs.twimg.com/profile_images/1/a_200x200.jpg',
-  time: Date.UTC(2026, 11, 18, 17, 17, 12), text: 'hi', images: [], replyTo: null, quote: null,
+  time: Date.UTC(2026, 11, 18, 17, 17, 12), text: 'hi', images: [], replyTo: null, replyingTo: null, quote: null,
 }));
 test('links read as on X; media links, reply names and HTML codes are cleaned up', () => {
   const t = raw('@Bob 👍 R&amp;B https://t.co/aa https://t.co/pic', {
@@ -70,4 +70,23 @@ test('picks the best version up to 720p, or the smallest there is', () => {
   assert.match(versionFor(file('1920x1080', '720x1280', '320x568')).url, /720x1280/);
   assert.match(versionFor(file('3840x2160', '1920x1080')).url, /1920x1080/);
   assert.equal(versionFor({ versions: [{ url: 'https://x/G.mp4' }] }).url, 'https://x/G.mp4');
+});
+
+test('threads are split into pictures of a readable height, whole posts only', () => {
+  const { pagesOf } = require('./load')(['background/cards.js'], ['pagesOf']);
+  assert.deepEqual(plain(pagesOf([500, 900, 700, 5000, 100, 100])), [[0, 1], [2], [3], [4, 5]]);
+  assert.deepEqual(plain(pagesOf([100])), [[0]]);
+});
+test('long text is cut in videos', () => {
+  const { shorten } = require('./load')(['background/combine.js'], ['shorten']);
+  assert.equal(shorten('short'), 'short');
+  const s = shorten('word '.repeat(300));
+  assert.ok(s.length <= 501 && s.endsWith('word…'), s.slice(-10));
+});
+test('a card says whom it answers, and copes with links and dates that look different', () => {
+  const t = { rest_id: '1', core: { user_results: { result: { rest_id: 'u', core: { screen_name: 'Ann' } } } }, legacy: { full_text: 'a https://t.co/q https://t.co/x', in_reply_to_status_id_str: '9', in_reply_to_screen_name: 'Bob',
+    entities: { urls: [{ url: 'https://t.co/q', expanded_url: 'https://x.com/Z/status/2?s=20' }, { url: 'https://t.co/x', display_url: 'a.b/$&' }] } },
+    quoted_status_result: { result: { rest_id: '2', core: { user_results: { result: { rest_id: 'z', core: { screen_name: 'Z' } } } }, legacy: { full_text: 'q' } } } };
+  const card = toCard(t);
+  assert.deepEqual([card.text, card.replyingTo, card.time], ['a  a.b/$&', 'Bob', null]);
 });

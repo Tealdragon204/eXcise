@@ -75,18 +75,34 @@ function blockMode({ country, region, sure }, { blocked }) {
   return modes.every(m => m === 'all' || m === 'topics') ? 'topics' : undefined;
 }
 
-// Some patterns take minutes on an ordinary sentence and would freeze all of X. Tried on ever longer text, those
-// show themselves long before that. Returns null for them, and for typos.
+// Some patterns take minutes on an ordinary sentence and would freeze all of X. Returns null for those, and for typos.
+const PATTERN_TEXT_MAX = 2000;   // custom patterns see this much of a post
 function usablePattern(source) {
   let re;
   try { re = new RegExp(source, 'iu'); } catch { return null; }
-  const letters = new Set(['a', '1', 'a ', ...source.replace(/\\./g, '').match(/[\p{L}\p{N}]/gu) ?? []]);
-  for (let n = 8; n <= 40; n += 2)
-    for (const x of letters) {
-      const start = Date.now();
-      re.test(x.repeat(n) + '~');
-      if (Date.now() - start > 30) return null;
-    }
+
+  // A repeated group with a choice or another repeat inside is what blows up: (a+)+, (a|aa)*.
+  let shape = source.replace(/\\[pP]\{[^}]*\}|\\./g, 'x').replace(/\[[^\]]*\]/g, 'x'), before;
+  const LOOP = /[*+]|\{\d+,\}/;
+  do {
+    before = shape;
+    shape = shape.replace(/\((?:\?(?:[:=!]|<[=!]|<\w+>))?([^()]*)\)([*+]|\{\d+,\})?/, (_, inner, loop) => {
+      const risky = LOOP.test(inner) || inner.includes('|') || inner.includes('\0');
+      return risky && loop ? '\x01' : risky ? '\0' : 'x' + (loop ?? '');
+    });
+  } while (shape !== before);
+  if (shape.includes('\x01')) return null;
+
+  // Many repeats in a row are slow too. Tried on ever longer text, that shows long before it hurts.
+  const words = source.replace(/\\./g, ' ').match(/[\p{L}\p{N}]+/gu) ?? [];
+  const slow = text => { const start = Date.now(); re.test(text); return Date.now() - start > 30; };
+  const most = words.slice(0, -1).join(' ');   // almost a match, again and again, is the worst case
+  for (let n = 8; n <= PATTERN_TEXT_MAX; n *= 2)
+    for (const start of new Set(['', words[0] ?? '', most]))
+      for (const x of new Set(['a', '1', 'a ', ...words, most + ' '])) {
+        const text = `${start} ${x.repeat(Math.ceil(n / x.length))}~`;
+        if (slow(text) && slow(text)) return null;   // twice: the computer may just have been busy
+      }
   return re;
 }
 
@@ -99,8 +115,8 @@ function compileTopics(topics) {
       const usable = usablePattern(re[1]);   // a bad pattern must not disable the rest of the topic
       if (usable) tests.push(usable);
     }
-    if (plain.length) tests.push(new RegExp(`(?<![\\p{L}\\p{N}])(?:${plain.join('|')})(?![\\p{L}\\p{N}])`, 'iu'));
-    return { name, scope, test: text => tests.some(t => t.test(text)) };
+    const all = plain.length && new RegExp(`(?<![\\p{L}\\p{N}])(?:${plain.join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+    return { name, scope, test: text => (all && all.test(text)) || tests.some(t => t.test(text.slice(0, PATTERN_TEXT_MAX))) };
   });
 }
 

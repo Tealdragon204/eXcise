@@ -7,13 +7,14 @@ const LOOKUP_RESERVE   = 5;        // left for the user's own visits to About pa
 const URGENT_RESERVE   = 20;       // left for urgent lookups until the window is nearly over
 const WINDOW_NEARLY_UP = 120_000;
 const LOOKUP_WINDOW    = 15 * 60_000;
+const FAILS_MAX        = 40;
 const WAITING_MAX      = 5000;     // weeks of lookups; more would never be reached
 
 // on() says whether to look anything up at all, wanted(handle) whether that account still needs it, inUse() whether X is open.
 // save(handle, about, marks) gets back the marks given to add().
 function createLookups({ fetchAbout, save, now, sleep, onChange, on = () => true, wanted = () => true, inUse = async () => true }) {
-  const waiting = new Map();       // handle -> { priority, seen, last, marks, fails, since }
-  let clock = 0, answers = 0, failsInARow = 0;
+  const waiting = new Map();       // handle -> { priority, seen, last, marks, fails }
+  let clock = 0, failsInARow = 0;
   let remaining = null, reset = 0; // null: not known yet for this window
   let running = false, broken = false, wake = null;
 
@@ -33,12 +34,12 @@ function createLookups({ fetchAbout, save, now, sleep, onChange, on = () => true
   }
 
   // Trouble at X or with the connection: wait longer each time.
-  const rest = () => sleep(Math.min(300_000, 30_000 * 2 ** failsInARow++));
+  const nap = ms => Promise.race([sleep(ms), new Promise(r => { wake = r; })]);
+  const rest = () => nap(Math.min(300_000, 30_000 * 2 ** failsInARow++));
 
   async function step({ handle, priority }) {
     if (!await affordable(priority)) {
-      const nap = Math.min(5000, Math.max(1, reset - now()));
-      return Promise.race([sleep(nap), new Promise(r => { wake = r; })]);
+      return nap(Math.min(5000, Math.max(1, reset - now())));
     }
 
     let r;
@@ -47,7 +48,6 @@ function createLookups({ fetchAbout, save, now, sleep, onChange, on = () => true
 
     if (r.reset) { remaining = r.remaining; reset = r.reset; }
     if (r.status === 200) {
-      answers++;
       failsInARow = 0;
       save(handle, r.about ?? {}, waiting.get(handle)?.marks);
       waiting.delete(handle);
@@ -59,9 +59,9 @@ function createLookups({ fetchAbout, save, now, sleep, onChange, on = () => true
     } else if (r.status === 401) {
       return sleep(60_000);        // logged out; try again later
     } else {
-      // Give up on an account only if X answered for others in the meantime. Otherwise it is X, not the account.
+      // Mostly it is X, not the account. It goes last, so trying it many times holds up nobody.
       const w = waiting.get(handle);
-      if (w) { w.since ??= answers; if (++w.fails >= 3 && answers > w.since) waiting.delete(handle); }
+      if (w && ++w.fails >= FAILS_MAX) waiting.delete(handle);
       onChange();
       return rest();
     }

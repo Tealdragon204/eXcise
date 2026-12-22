@@ -4,7 +4,7 @@ const load = require('./load');
 const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/mp4.js', 'background/combine.js', 'background/lookups.js', 'background/actions.js', 'background/store.js', 'background/index.js'];
 
 // A fake Firefox. X answers lookups from `abouts`; everything sent to X is recorded in `calls`.
-async function start({ webCodecs = false, settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
+async function start({ cancels = false, webCodecs = false, settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
   const storage = { ...stored, ...(settings && { settings }) }, calls = [], hooks = {}, told = [], errors = [], badges = [];
   const event = name => ({ addListener: f => { hooks[name] = f; } });
   const browser = {
@@ -13,7 +13,7 @@ async function start({ webCodecs = false, settings, abouts = {}, stored = {}, fo
     tabs: { query: async () => [{ id: 1 }], sendMessage: async (_, m) => { told.push(m); } },
     runtime: { getURL: () => 'moz-extension://me/', onMessage: event('message'), openOptionsPage() {} },
     browserAction: { onClicked: event('click'), setBadgeText: ({ text }) => badges.push(text) },
-    downloads: { download: async o => { calls.push({ download: { ...o } }); return 1; } },
+    downloads: { download: async o => { calls.push({ download: { ...o } }); if (cancels) throw new Error('Download canceled by the user'); return 1; } },
     webRequest: { onBeforeRequest: { addListener: (f, filter) => { hooks[filter.urls[0].includes('friendships') ? 'follow' : 'request'] = f; } }, onBeforeSendHeaders: event('headers'), filterResponseData: () => browser.filter = { written: [], write(b) { this.written.push(b); }, close() { this.closed = true; }, disconnect() {} } },
   };
   const fetch = async (url, opts = {}) => {
@@ -28,11 +28,11 @@ async function start({ webCodecs = false, settings, abouts = {}, stored = {}, fo
     return { status: 200, headers: { get: h => ({ 'x-rate-limit-remaining': '40', 'x-rate-limit-reset': String(Date.now() / 1000 + 900) })[h] ?? null },
       json: async () => ({ data: { user_result_by_screen_name: { result: { about_profile: abouts[handle] } } } }) };
   };
-  load(FILES, ['x: drawCards = async () => new Blob([])', 'y: combineVideo = async (card, file, dark, onProgress) => { onProgress(.5); return new Blob([]); }'],   // no page to draw on here
+  load(FILES, ['x: drawCards = async cards => cards.map(() => new Blob([]))', 'y: combineVideo = async (card, file, dark, onProgress) => { onProgress(.5); return new Blob([]); }'],   // no page to draw on here
     { console: { error: (...a) => errors.push(a) }, browser, fetch, URL, URLSearchParams, TextDecoder, TextEncoder, Blob, clearTimeout,
     setTimeout: (...a) => setTimeout(...a).unref(),   // the queues nap for seconds; do not make Node wait for that
     structuredClone,
-    ...(webCodecs && { VideoEncoder: class {}, VideoDecoder: class {} }) });
+    ...(webCodecs && { VideoEncoder: class { static isConfigSupported = async () => ({ supported: webCodecs !== 'no H.264' }); }, VideoDecoder: class {} }) });
   await tick();
   const send = m => hooks.message(m);
   const respond = async (op, body) => {
@@ -285,4 +285,29 @@ test('posts X marks as sensitive can be hidden, but not from people the user fol
   assert.equal((await b.send({ type: 'status' })).activity[0].reason, 'Sensitive');
   await tick(60);
   assert.deepEqual(posted(b), []);
+});
+
+const videoOf = ms => ({ ...gifMedia('v'), type: 'video', video_info: { ...gifMedia('v').video_info, duration_millis: ms } });
+const withMedia = (id, media, more) => { const e = entry(id, 'Ann', 'x'); Object.assign(e.content.itemContent.tweet_results.result.legacy, { extended_entities: { media } }, more); return e; };
+test('video with post: says how large it gets, and is not offered for long videos or without H.264', async () => {
+  const first = async (ms, webCodecs = true) => { const b = await start({ webCodecs }); await b.respond('HomeTimeline', home(withMedia('1', [videoOf(ms)]))); return (await b.send({ type: 'saves', id: '1' }))[0]; };
+  assert.equal(await first(60_000), 'Save video with post, up to 13 MB');
+  assert.equal(await first(11 * 60_000), 'Save video');
+  assert.equal(await first(60_000, 'no H.264'), 'Save video');
+});
+test('a thread too long for one picture becomes several', async () => {
+  const b = await start({});
+  await b.respond('HomeTimeline', home(withMedia('1', []), withMedia('2', [], { in_reply_to_status_id_str: '1' })));
+  await b.send({ type: 'save', id: '1', n: 1 });
+  assert.deepEqual(b.calls.filter(c => c.download).map(c => c.download.filename), ['Ann-1-thread-1.png', 'Ann-1-thread-2.png']);
+});
+test('a post no longer remembered says what to do; a cancelled download says nothing', async () => {
+  const b = await start({ cancels: true });
+  await assert.rejects(b.send({ type: 'saves', id: '404' }), /reload/i);
+  await b.respond('HomeTimeline', home(withMedia('1', [])));
+  await b.send({ type: 'save', id: '1', n: 0 });
+});
+test('one odd post does not switch off filtering for the others', async () => {
+  const b = await start({ settings: blockIndia, stored: { 'a:bad': IN } });
+  assert.equal(shown(await b.respond('HomeTimeline', home(withMedia('1', [], { entities: null, display_text_range: null }), entry('2', 'Bad', 'x'), entry('3', 'C', 'x')))), '1,3');
 });

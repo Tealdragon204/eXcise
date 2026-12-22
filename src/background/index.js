@@ -296,13 +296,14 @@ async function withProgress(work) {
 }
 
 function savesFor(post) {
-  const thread = threadOf(post, posts), name = `${post.handle}-${post.id}`;
+  if (!post) throw new Error('reload this page and try again');
+  const thread = post.card ? threadOf(post, posts) : [], name = `${post.handle}-${post.id}`;
   const picture = (text, cards, filename) => ({ text, cards, filename: `${filename}.${hasImages(cards) ? 'jpg' : 'png'}` });
   const nth = f => (f.of > 1 ? ' ' + f.nth : '') + (f.id === post.id ? '' : ` from @${f.handle}`);
   return [
-    ...(canCombine ? post.files : []).map((file, i) => ({ text: `Save ${file.gif ? 'GIF' : 'video'}${nth(file)} with post`, file, card: post.card, filename: `${name}-post${i ? '-' + (i + 1) : ''}.mp4` })),
+    ...(post.card ? post.files.filter(canCombine) : []).map((file, i) => ({ text: `Save ${file.gif ? 'GIF' : 'video'}${nth(file)} with post${file.ms ? `, up to ${combinedMegabytes(file)} MB` : ''}`, file, card: post.card, filename: `${name}-post${i ? '-' + (i + 1) : ''}.mp4` })),
     ...saveChoices(post),
-    picture('Save post as picture', [post.card], name),
+    ...(post.card ? [picture('Save post as picture', [post.card], name)] : []),
     ...(thread.length > 1 ? [picture(`Save thread as picture, ${thread.length} posts`, thread, `${name}-thread`)] : []),
   ];
 }
@@ -321,10 +322,13 @@ const MESSAGES = {
   saves: m => savesFor(posts.get(m.id)).map(s => s.text),
   async save(m) {
     const s = savesFor(posts.get(m.id))[m.n];
-    const made = s.cards ? await drawCards(s.cards, m.dark) : s.file ? await withProgress(p => combineVideo(s.card, s.file, m.dark, p)) : null;
-    const url = made ? URL.createObjectURL(made) : s.url;
-    await browser.downloads.download({ url, filename: s.filename, conflictAction: 'uniquify' });
-    if (made) setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    const made = s.cards ? await drawCards(s.cards, m.dark) : s.file ? [await withProgress(p => combineVideo(s.card, s.file, m.dark, p))] : null;
+    const urls = made?.map(b => URL.createObjectURL(b)) ?? [s.url];
+    try {
+      for (const [i, url] of urls.entries())
+        await browser.downloads.download({ url, filename: urls.length > 1 ? s.filename.replace(/(?=\.\w+$)/, `-${i + 1}`) : s.filename, conflictAction: 'uniquify' });
+    } catch (e) { if (!/cancel/i.test(e.message)) throw e; }   // the user closed Firefox's "Save as" window
+    finally { if (made) setTimeout(() => urls.forEach(u => URL.revokeObjectURL(u)), 60_000); }
   },
   account: m => {
     if (!store.accounts.has(key(m.handle))) { lookups.add(m.handle, 2); work(); }
@@ -357,6 +361,9 @@ const ready = (async () => {
   lookups.restore(store.saved.waiting);
   actions.restore(store.saved.actions);
   topics = compileTopics(store.settings.topics);
-  for (const h of store.accounts.keys()) consider(h);
-  (function beat() { work(); setTimeout(beat, HEARTBEAT); })();
+  (function beat() {
+    for (const h of store.accounts.keys()) consider(h);
+    work();
+    setTimeout(beat, HEARTBEAT);
+  })();
 })().catch(fail('starting up'));

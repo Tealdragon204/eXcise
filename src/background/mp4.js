@@ -81,6 +81,7 @@ function readMp4(bytes) {
   const description = bytes.slice(avcC.at, avcC.end);
 
   const sound = tracks.soun && readTrack(tracks.soun);
+  if (!samples.length || [...samples, ...sound?.samples ?? []].some(s => !s.data.length)) throw new Error('the video file is incomplete');
   return {
     video: {
       width: v.getUint16(entry.at + 24), height: v.getUint16(entry.at + 26), description,

@@ -19,5 +19,8 @@ test('posts are hidden on the feed, search and replies only', () => {
   const { hidesHere } = load(['content/feed.js'], ['hidesHere'], { browser: { runtime: { sendMessage: () => new Promise(() => {}) } }, addEventListener() {}, location });
   const at = p => { location.pathname = p; return hidesHere(); };
   for (const p of ['/home', '/search', '/hashtag/cats', '/Ann/status/123']) assert.equal(at(p), true, p);
+  // The composer and the photo viewer lie over a page, so the page behind them counts.
+  const over = (page, overlay) => { at(page); return at(overlay); };
+  assert.deepEqual([over('/home', '/compose/post'), over('/Ann', '/compose/post'), over('/Ann', '/Ann/status/1/photo/1'), over('/home', '/Ann/status/1/video/1')], [true, false, false, true]);
   for (const p of ['/i/bookmarks', '/i/lists/5', '/Ann', '/Ann/likes', '/searchlight', '/homer']) assert.equal(at(p), false, p);
 });

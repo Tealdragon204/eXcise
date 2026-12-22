@@ -52,3 +52,11 @@ test('ffprobe agrees', { skip: spawnSync('ffprobe', ['-version']).error && 'ffpr
   assert.equal(a.codec_name, 'aac');
   assert.ok(Math.abs(a.duration - 2.5) < .05 && Math.abs(a.start_time) < .001, JSON.stringify(a));
 });
+
+test('cut-off files are refused with a clear message', () => {
+  const file = require('node:fs').readFileSync(require('node:path').join(__dirname, 'fixtures/clip.mp4'));
+  const { readMp4, writeMp4 } = require('./load')(['background/mp4.js'], ['readMp4', 'writeMp4'], { TextEncoder, TextDecoder });
+  const { video, audio } = readMp4(new Uint8Array(file));
+  const whole = Buffer.concat([...writeMp4({ ...video, frames: video.samples, audio })]);   // X's files, too, have the table of contents first
+  assert.throws(() => readMp4(new Uint8Array(whole.subarray(0, whole.length - 500))), /incomplete/);
+});
