@@ -42,6 +42,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 - X's MP4s are not fragmented, reorder their frames and use edit lists. Firefox encodes H.264 but not AAC, so sound is copied, never re-encoded.
 - Articles (`article`), link previews, polls, YouTube players and broadcasts (`card.legacy.binding_values`) are not in the text or media; `attachedTo()` in `background/feed.js` reads them. Broadcasts have no MP4. Ads are said to keep videos in a `unified_card`; that part was never seen live.
 - `downloads.download()` succeeds once a download starts, even if the server then answers 403. `download()` in `background/index.js` waits for the end.
+- X takes each post in a feed for about 250 pixels high until it has drawn it, then moves everything below. A remembered place goes stale. In a hidden tab it never corrects them, so posts overlap there.
 - Requests first fail with "ServiceWorker fallback redirection" and are then sent again. That is normal.
 - Post data holds direct MP4 links (`extended_entities.media[].video_info.variants`), also for GIFs, which are silent MP4s. The server varies (seen: `fred-x.global.ssl.fastly.net`), so never check for a fixed host. It also holds X's own `possibly_sensitive` flag.
 

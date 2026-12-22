@@ -151,7 +151,7 @@ async function edges() {
   const x = await pretendX({ windowMs: 900_000, perWindow: 50 }), f = await startFirefox(x.firefox);
   const other = await f.tab().then(async first => f.tab(first));   // the settings stay in a tab of their own
   const set = async changes => { const tab = await f.tab(other); await f.ask({ type: 'set', changes }); await f.tab(tab); await wait(400); };
-  const open = async () => { await f.open('https://x.com/home'); await f.page(() => (window.wrappedJSObject ?? window).endless()); await wait(500); };
+  const open = async uneven => { await f.open('https://x.com/home'); await f.page(u => (window.wrappedJSObject ?? window).endless(u), uneven ?? false); await wait(500); };
   const call = async (name, ...args) => { await f.page((name, args) => { (window.wrappedJSObject ?? window)[name](...args); }, name, args); await wait(500); };
   const view = () => f.page(() => {
     const bottom = Math.min(innerHeight, document.querySelector('[data-xopt-cut]')?.getBoundingClientRect().bottom ?? Infinity);
@@ -175,6 +175,15 @@ async function edges() {
     await set({ stopAfter: 20 });
     await open(); await to(1e7); await to(1e7);
     await up(6, 'End key, then back up');
+
+    // Posts far down move a lot once X knows how tall those above are.
+    await set({ stopAfter: 13 });
+    await open(true); for (let i = 0; i < 4; i++) await to(1e7);
+    for (let i = 0, at = (await view()).posts[0]; i < 40 && at > 0; i++) {
+      const [now] = (await by(-500)).posts;
+      assert.ok(now <= at && now >= at - 3, `from post ${at} to ${now}`);
+      at = now;
+    }
 
     await set({ stopAfter: 11 });
     await open(); await down();

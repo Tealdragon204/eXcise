@@ -27,8 +27,10 @@ const PAGE = `<!doctype html><title>X</title><body><a data-testid="AppTabBar_Pro
     return { took, handles: entries.map(e => e.content.itemContent.tweet_results.result.core.user_results.result.core.screen_name) };
   };
   // Like X's own list: only posts near the screen exist, each at a fixed place, and more are fetched near the end.
-  window.endless = async () => {
-    const TALL = 300, all = [], drawn = new Map(), list = document.createElement('div');
+  // uneven: X takes a post for 250 pixels until it has drawn it, then moves everything below and scrolls along.
+  window.endless = async uneven => {
+    const all = [], high = [], drawn = new Map(), list = document.createElement('div');
+    const guess = uneven ? 250 : 300, real = i => uneven ? 300 + i * 137 % 400 : 300;
     let fetching = false;
     window.fetches = 0;
     list.style.position = 'relative';
@@ -36,27 +38,38 @@ const PAGE = `<!doctype html><title>X</title><body><a data-testid="AppTabBar_Pro
     const more = async () => {
       if (fetching) return;
       fetching = true; window.fetches++;
-      const json = await (await new Promise(done => { const q = new XMLHttpRequest(); q.open('GET', '/i/api/graphql/AAA/HomeTimeline?from=' + all.length); q.onload = () => done(new Response(q.responseText)); q.send(); })).json();
+      const json = await new Promise(done => { const q = new XMLHttpRequest(); q.open('GET', '/i/api/graphql/AAA/HomeTimeline?from=' + all.length); q.onload = () => done(JSON.parse(q.responseText)); q.send(); });
       all.push(...json.data.home.home_timeline_urt.instructions[0].entries.map(e => e.content.itemContent.tweet_results.result));
-      list.style.minHeight = all.length * TALL + 'px';
       fetching = false; draw();
     };
     const draw = () => {
-      const top = scrollY - list.offsetTop, from = Math.max(0, Math.floor((top - innerHeight) / TALL)), to = Math.min(all.length, Math.ceil((top + 2 * innerHeight) / TALL));
-      for (const [i, cell] of drawn) if (i < from || i >= to) { cell.remove(); drawn.delete(i); }
-      for (let i = from; i < to; i++) if (!drawn.has(i)) {
-        const post = all[i], handle = post.core.user_results.result.core.screen_name, cell = document.createElement('div');
-        cell.dataset.testid = 'cellInnerDiv'; cell.dataset.n = i;
-        cell.style.cssText = 'position:absolute;width:100%;height:' + TALL + 'px;transform:translateY(' + i * TALL + 'px)';
-        cell.innerHTML = '<article data-testid="tweet"><div data-testid="User-Name">' + handle + '</div><a href="/' + handle + '/status/' + post.rest_id + '"><time>now</time></a><div role="group"><button data-testid="reply"></button></div></article>';
-        const next = [...drawn.keys()].filter(j => j > i);
-        list.insertBefore(cell, next.length ? drawn.get(Math.min(...next)) : null);
-        drawn.set(i, cell);
+      for (;;) {
+        const places = [0];
+        for (let i = 0; i < all.length; i++) places.push(places[i] + (high[i] ?? guess));
+        const top = scrollY - list.offsetTop, total = places[all.length], after = y => { const i = places.findIndex((p, i) => i && p > y); return i < 0 ? all.length : i - 1; };
+        const from = after(top - innerHeight), to = Math.min(all.length, after(top + 2 * innerHeight) + 1);
+        list.style.minHeight = total + 'px';
+        for (const [i, cell] of drawn) if (i < from || i >= to) { cell.remove(); drawn.delete(i); }
+        for (let i = from; i < to; i++) {
+          if (!drawn.has(i)) {
+            const post = all[i], handle = post.core.user_results.result.core.screen_name, cell = document.createElement('div');
+            cell.dataset.testid = 'cellInnerDiv'; cell.dataset.n = i;
+            cell.innerHTML = '<article data-testid="tweet"><div data-testid="User-Name">' + handle + '</div><a href="/' + handle + '/status/' + post.rest_id + '"><time>now</time></a><div role="group"><button data-testid="reply"></button></div></article>';
+            const next = [...drawn.keys()].filter(j => j > i);
+            list.insertBefore(cell, next.length ? drawn.get(Math.min(...next)) : null);
+            drawn.set(i, cell);
+          }
+          drawn.get(i).style.cssText = 'position:absolute;width:100%;height:' + real(i) + 'px;transform:translateY(' + places[i] + 'px)';
+        }
+        const fresh = [...drawn.keys()].filter(i => high[i] === undefined), reading = after(top);
+        if (!fresh.length) { if (total - (top + innerHeight) < 2 * innerHeight) more(); return; }
+        let grown = 0;
+        for (const i of fresh) { high[i] = real(i); list.style.minHeight = parseFloat(list.style.minHeight) + real(i) - guess + 'px'; if (i < reading) grown += real(i) - guess; }
+        if (grown) scrollBy(0, grown);
       }
-      if (all.length * TALL - (top + innerHeight) < 2 * innerHeight) more();
     };
     addEventListener('scroll', draw);
-    const change = (...how) => { all.splice(...how); for (const c of drawn.values()) c.remove(); drawn.clear(); list.style.minHeight = all.length * TALL + 'px'; draw(); };
+    const change = (at, ...how) => { all.splice(at, ...how); high.length = 0; for (const c of drawn.values()) c.remove(); drawn.clear(); draw(); };
     window.insert = (at, id, handle) => change(at, 0, { rest_id: id, core: { user_results: { result: { core: { screen_name: handle } } } } });
     window.drop = at => change(at, 1);
     await more();
