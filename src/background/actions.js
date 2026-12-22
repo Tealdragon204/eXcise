@@ -7,6 +7,7 @@
 
 const ACTION_GAP  = 8000;
 const RETRY_AFTER = 24 * 60 * 60_000;
+const LOG_MAX     = 5000;
 
 function createActions({ send, decide, check, now, sleep, onChange }) {
   let queue = [];              // { handle, country, topic, tries, refused }, or with `undo`: 'unmute' | 'unblock'
@@ -18,8 +19,10 @@ function createActions({ send, decide, check, now, sleep, onChange }) {
 
   function finish(entry, action, worked) {
     drop(entry);
+    if (!entry.undo) log.delete(entry.handle);   // so that a second try counts as new
     if (!entry.undo) log.set(entry.handle, { handle: entry.handle, action, country: entry.country, status: worked ? 'done' : 'failed', time: now() });
-    else if (worked) log.get(entry.handle).status = 'undone';   // if not, it stays "done", so Undo can be tried again
+    else if (worked && log.has(entry.handle)) log.get(entry.handle).status = 'undone';   // if not, it stays "done", so Undo can be tried again
+    if (log.size > LOG_MAX) log.delete(log.keys().next().value);   // the oldest
   }
 
   async function step(entry) {

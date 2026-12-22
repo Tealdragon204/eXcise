@@ -146,3 +146,11 @@ test('an urgent account wakes a napping queue at once', async () => {
   L.add('now', 2); await settle();
   assert.deepEqual(sent, ['first', 'now']);
 });
+
+test('the waiting list stops growing at 5000, except for urgent accounts', () => {
+  const L = createLookups({ now: () => 0, sleep: async () => {}, save() {}, onChange() {}, fetchAbout: async () => ({}) });
+  for (let i = 0; i < 5100; i++) L.add('h' + i, 3);
+  assert.equal(L.status().waiting, 5000);
+  L.add('urgent', 1);
+  assert.equal(L.status().waiting, 5001);
+});

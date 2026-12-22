@@ -158,3 +158,12 @@ test('a setting turned off during the check still counts', async () => {
   A.add('a', 'X'); await A.run();
   assert.deepEqual(x.sent, []);
 });
+
+test('the log keeps the newest 5000 and forgets older ones', async () => {
+  const { A } = setup();
+  A.restore({ queue: [], log: Array.from({ length: 5000 }, (_, i) => ({ handle: 'h' + i, action: 'mute', status: 'done', time: i })) });
+  A.add('new', 'X'); await A.run();
+  assert.equal(A.state().log.length, 5000);
+  assert.equal(A.state().log.some(e => e.handle === 'h0'), false);
+  assert.equal(log(A).new, 'done');
+});

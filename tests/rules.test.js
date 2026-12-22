@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert');
-const { resolveCountry, compileTopics, judge, DEFAULT_SETTINGS } = require('./load')(
-  ['shared/countries.js', 'shared/rules.js'], ['resolveCountry', 'compileTopics', 'judge', 'DEFAULT_SETTINGS']);
+const { usablePattern, resolveCountry, compileTopics, judge, DEFAULT_SETTINGS } = require('./load')(
+  ['shared/countries.js', 'shared/rules.js'], ['usablePattern', 'resolveCountry', 'compileTopics', 'judge', 'DEFAULT_SETTINGS']);
 
 const about = (source, account_based_in, location_accurate = true) => ({ source, account_based_in, location_accurate });
 const where = a => { const { country, region, via, sure } = resolveCountry(a); return [country, region, via, sure]; };
@@ -140,3 +140,12 @@ test('an allowed country keeps accounts from only "somewhere around there" visib
 });
 test('a post is shown when X does not say whether the user follows its author', () =>
   assert.equal(run({ following: undefined }, about('India App Store'), { blocked: { India: 'all' } })[0], 'show'));
+
+test('patterns that would freeze the feed are refused, quickly', () => {
+  const t = performance.now();
+  for (const slow of ['(\\w+\\s?)+!$', '(a+)+$', '(a|a)*b', '(x+x+)+y', '(\\d+)*!x']) assert.equal(usablePattern(slow), null, slow);
+  assert.ok(performance.now() - t < 5000);
+  for (const fine of ['libs?', '\\bmen (are|do)\\b', '.*trump.*', '\\p{Lu}{8,}']) assert.ok(usablePattern(fine), fine);
+  assert.equal(usablePattern('broken('), null);
+  assert.equal(compileTopics([{ name: 'T', scope: 'everyone', words: ['/(a+)+$/', 'cat'] }])[0].test('my cat aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!'), true);
+});

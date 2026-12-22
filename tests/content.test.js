@@ -13,3 +13,11 @@ test('the page script keeps asking when the background is not up yet', async () 
   await new Promise(r => setTimeout(r, 50));
   assert.equal(observing, true);
 });
+
+test('posts are hidden on the feed, search and replies only', () => {
+  const location = {};
+  const { hidesHere } = load(['content/feed.js'], ['hidesHere'], { browser: { runtime: { sendMessage: () => new Promise(() => {}) } }, addEventListener() {}, location });
+  const at = p => { location.pathname = p; return hidesHere(); };
+  for (const p of ['/home', '/search', '/hashtag/cats', '/Ann/status/123']) assert.equal(at(p), true, p);
+  for (const p of ['/i/bookmarks', '/i/lists/5', '/Ann', '/Ann/likes', '/searchlight', '/homer']) assert.equal(at(p), false, p);
+});

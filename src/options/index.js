@@ -53,7 +53,7 @@ function drawPlaces() {
 function drawTopics() {
   const change = (i, part) => save({ topics: settings.topics.map((t, n) => n === i ? { ...t, ...part } : t) });
   $('topic-list').replaceChildren(...settings.topics.map((t, i) => {
-    const bad = t.words.filter(w => { const m = w.match(/^\/(.+)\/$/); try { return m && !new RegExp(m[1], 'iu'); } catch { return true; } });
+    const bad = t.words.filter(w => { const m = w.match(/^\/(.+)\/$/); return m && !usablePattern(m[1]); });
     return el('div', { className: 'topic' },
       el('div', { className: 'row' },
         el('label', {}, 'Name ', el('input', { value: t.name, onchange: e => change(i, { name: e.target.value }) })),
@@ -66,7 +66,7 @@ function drawTopics() {
         } })),
       el('textarea', { rows: 6, spellcheck: false, ariaLabel: `Words for ${t.name}`, value: t.words.join('\n'),
         onchange: async e => { await change(i, { words: lines(e.target.value) }); drawTopics(); } }),
-      ...(bad.length ? [el('small', { textContent: `Skipped, not a valid pattern: ${bad.join(', ')}` })] : []));
+      ...(bad.length ? [el('small', { textContent: `Skipped, not valid or far too slow: ${bad.join(', ')}` })] : []));
   }));
 }
 
@@ -129,7 +129,7 @@ async function drawStatus() {
 }
 
 function drawSettings() {
-  $('enabled').checked = settings.enabled;
+  for (const id of ['enabled', 'hideSensitive']) $(id).checked = settings[id];
   for (const id of ['action', 'label', 'autoAction']) $(id).value = settings[id];
   $('whitelist').value = settings.whitelist.join('\n');
   drawPlaces(); drawTopics(); drawCleanup();
@@ -145,7 +145,7 @@ async function refresh() {
 
 (async () => {
   settings = await ask({ type: 'settings' });
-  $('enabled').onchange = e => save({ enabled: e.target.checked });
+  for (const id of ['enabled', 'hideSensitive']) $(id).onchange = e => save({ [id]: e.target.checked });
   for (const id of ['action', 'label', 'autoAction']) $(id).onchange = e => save({ [id]: e.target.value });
   $('whitelist').onchange = async e => {
     const typed = lines(e.target.value).map(h => h.replace(/^@/, '').toLowerCase());

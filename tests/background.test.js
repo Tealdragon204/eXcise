@@ -251,3 +251,38 @@ test('offers each video together with its post, and shows progress', async () =>
   assert.equal(b.calls.find(c => c.download).download.filename, 'Ann-1-post-2.mp4');
   assert.deepEqual(b.badges, ['50%', '']);
 });
+
+test('turning XOpt on hides posts that loaded while it was off', async () => {
+  const b = await start({ settings: { ...blockIndia, enabled: false }, stored: { 'a:bad': IN } });
+  assert.equal(shown(await b.respond('HomeTimeline', home(entry('1', 'Bad', 'x')))), '1');
+  await b.send({ type: 'set', changes: { enabled: true } });
+  const [p] = await b.send({ type: 'posts', ids: ['1'] });
+  assert.deepEqual([p.verdict, p.inFeed], ['hide', true]);
+});
+test('no lookups while XOpt is off, nor for accounts whitelisted since', async () => {
+  const waiting = [{ handle: 'pal', priority: 1, seen: 1 }, { handle: 'other', priority: 2, seen: 1 }];
+  const asked = b => b.calls.filter(c => c.url?.includes('AboutAccountQuery')).length;
+  const off = await start({ settings: { enabled: false }, stored: { waiting } });
+  assert.equal(asked(off), 0);
+  await off.send({ type: 'set', changes: { enabled: true, whitelist: ['pal'] } });
+  await tick();
+  assert.deepEqual(off.calls.map(c => c.url).filter(u => u.includes('About')).map(u => JSON.parse(new URL(u).searchParams.get('variables')).screenName), ['other']);
+});
+test('a handle that now belongs to someone else is neither judged by the old answer nor muted', async () => {
+  const b = await start({ settings: blocking, stored: { 'a:bad': { ...IN, id: 'uOld' } } });
+  await b.respond('HomeTimeline', home(entry('1', 'bad', 'x')));
+  assert.equal((await b.send({ type: 'posts', ids: ['1'] }))[0].known, false);
+  const c = await start({ settings: blocking, stored: { 'a:bad': { ...IN, id: 'uOld' }, actions: { queue: [{ handle: 'bad', topic: false, tries: 0 }], log: [] } } });
+  await tick(60);
+  assert.deepEqual(posted(c), []);
+});
+test('posts X marks as sensitive can be hidden, but not from people the user follows', async () => {
+  const mark = e => { e.content.itemContent.tweet_results.result.legacy.possibly_sensitive = true; return e; };
+  const feed = () => home(mark(entry('1', 'A', 'x')), mark(entry('2', 'Pal', 'x', true)), entry('3', 'B', 'x'));
+  assert.equal(shown(await (await start({})).respond('HomeTimeline', feed())), '1,2,3');
+  const b = await start({ settings: { ...blocking, hideSensitive: true } });
+  assert.equal(shown(await b.respond('HomeTimeline', feed())), '2,3');
+  assert.equal((await b.send({ type: 'status' })).activity[0].reason, 'Sensitive');
+  await tick(60);
+  assert.deepEqual(posted(b), []);
+});

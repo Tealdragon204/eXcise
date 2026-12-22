@@ -2,7 +2,7 @@
 
 Firefox extension (Manifest V2) that makes the X feed calmer: it filters posts by the author's country and by topic, and can mute or block those accounts on X so the phone feed improves too.
 
-Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: `docs/superpowers/specs/2026-12-22-video-saver-design.md`. Cards: `docs/superpowers/specs/2026-12-22-tweet-cards-design.md`. Combiner: `docs/superpowers/specs/2026-12-22-combiner-design.md`. Later features, in the user's order: ragebait detection, NSFW.
+Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: `docs/superpowers/specs/2026-12-22-video-saver-design.md`. Cards: `docs/superpowers/specs/2026-12-22-tweet-cards-design.md`. Combiner: `docs/superpowers/specs/2026-12-22-combiner-design.md`. Later features, in the user's order: ragebait detection. NSFW so far: one switch that uses X's own `possibly_sensitive` flag.
 
 ## How it works
 
@@ -28,6 +28,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 
 - Country lookups (`AboutAccountQuery`): 50 per 15 minutes, given in `x-rate-limit-*` headers. The country is not in timeline or profile data.
 - `source` looks like "Turkey App Store", "Pakistan Android App" or "Web". X may name only an area: "Africa", "Europe", "West Asia".
+- The About answer's `result.rest_id` equals the user id in posts. It is saved with the answer, because handles change hands.
 - The lookup ID in the URL changes now and then. The extension learns the new one when the user opens any "About this account" page.
 - `1.1/friendships/lookup.json?screen_name=` allows 500 per 15 minutes and returns `connections`, such as `["none"]`. Not seen live: `following`, `muting`, `blocking` (from X's old API docs).
 - A home batch with no posts left makes X show "Welcome to X!" and stop loading, so `filterFeed` always leaves one for the page script to hide.

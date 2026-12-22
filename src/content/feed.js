@@ -7,6 +7,8 @@ const ask = msg => browser.runtime.sendMessage(msg);
 let settings = null;
 
 const isProfile = () => !/^\/(home|search|explore|notifications|messages|settings|i|compose|hashtag)(\/|$)/.test(location.pathname) && /^\/\w{1,15}(\/|$)/.test(location.pathname) && !/\/status\//.test(location.pathname);
+// Not on profiles, bookmarks or lists: there the user went looking for these posts.
+const hidesHere = () => /^\/(home|search|hashtag\/[^/]+|\w+\/status\/\d+)(\/|$)/.test(location.pathname);
 const openedPost = () => location.pathname.match(/\/status\/(\d+)/)?.[1];
 const postId = article => article.querySelector('a[href*="/status/"] time')?.closest('a').getAttribute('href').match(/\/status\/(\d+)/)?.[1];
 
@@ -151,7 +153,7 @@ async function drawPosts(all) {
     const p = info.get(id);
     const name = article.querySelector('[data-testid="User-Name"]');
     if (!p || !settings.enabled) { mark(article, 'show'); article.querySelector('.xopt-label')?.remove(); drawSave(article, null); continue; }
-    mark(article, isProfile() || id === openedPost() || !p.inFeed ? 'show' : p.verdict);
+    mark(article, !hidesHere() || id === openedPost() || !p.inFeed ? 'show' : p.verdict);
     if (name) drawLabel(name, p);
     drawSave(article, p);
   }

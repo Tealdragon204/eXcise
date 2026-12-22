@@ -7,8 +7,10 @@ const LOOKUP_RESERVE   = 5;        // left for the user's own visits to About pa
 const URGENT_RESERVE   = 20;       // left for urgent lookups until the window is nearly over
 const WINDOW_NEARLY_UP = 120_000;
 const LOOKUP_WINDOW    = 15 * 60_000;
+const WAITING_MAX      = 5000;     // weeks of lookups; more would never be reached
 
-function createLookups({ fetchAbout, save, now, sleep, onChange }) {
+// on() says whether to look anything up at all, wanted(handle) whether that account still needs it.
+function createLookups({ fetchAbout, save, now, sleep, onChange, on = () => true, wanted = () => true }) {
   const waiting = new Map();       // handle -> { priority, seen, tries }
   let remaining = null, reset = 0; // null: not known yet for this window
   let running = false, broken = false, wake = null;
@@ -60,7 +62,7 @@ function createLookups({ fetchAbout, save, now, sleep, onChange }) {
     add(handle, priority) {
       const h = handle.toLowerCase(), w = waiting.get(h);
       if (w) { w.seen++; w.priority = Math.min(w.priority, priority); }
-      else waiting.set(h, { priority, seen: 1, tries: 0 });
+      else if (priority < 3 || waiting.size < WAITING_MAX) waiting.set(h, { priority, seen: 1, tries: 0 });
       if (priority < 3) wake?.();   // do not let an urgent account wait out a nap
     },
     drop: handle => waiting.delete(handle.toLowerCase()),
@@ -68,7 +70,10 @@ function createLookups({ fetchAbout, save, now, sleep, onChange }) {
       if (running) return;
       running = true;
       try {
-        for (let n; !broken && (n = next());) await step(n);
+        for (let n; on() && !broken && (n = next());) {
+          if (wanted(n.handle)) await step(n);
+          else waiting.delete(n.handle);
+        }
       } finally { running = false; }
     },
     resume() { broken = false; },

@@ -79,6 +79,7 @@ function toPost(itemContent) {
     handle,
     userId: user.rest_id,
     following: user.relationship_perspectives?.following ?? user.legacy?.following,   // undefined: X did not say
+    sensitive: !!t.legacy?.possibly_sensitive,
     text: [ownText(t), ownText(quoted)].filter(Boolean).join('\n'),
     files: [...ownFiles(t), ...ownFiles(quoted)],
     card: toCard(t),

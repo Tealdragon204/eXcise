@@ -8,6 +8,7 @@ const DEFAULT_SETTINGS = {
   label:      'both',   // both | country | region
   blocked:    {},       // { [country or region]: 'all' | 'topics' | 'off' }; a country beats its region
   whitelist:  [],
+  hideSensitive: false, // posts X itself marks as possibly sensitive
   autoAction: 'off',    // off | mute | block
   topics: [
     { name: 'Politics', scope: 'blocked', words: [
@@ -74,13 +75,29 @@ function blockMode({ country, region, sure }, { blocked }) {
   return modes.every(m => m === 'all' || m === 'topics') ? 'topics' : undefined;
 }
 
+// Some patterns take minutes on an ordinary sentence and would freeze all of X. Tried on ever longer text, those
+// show themselves long before that. Returns null for them, and for typos.
+function usablePattern(source) {
+  let re;
+  try { re = new RegExp(source, 'iu'); } catch { return null; }
+  const letters = new Set(['a', '1', 'a ', ...source.replace(/\\./g, '').match(/[\p{L}\p{N}]/gu) ?? []]);
+  for (let n = 8; n <= 40; n += 2)
+    for (const x of letters) {
+      const start = Date.now();
+      re.test(x.repeat(n) + '~');
+      if (Date.now() - start > 30) return null;
+    }
+  return re;
+}
+
 function compileTopics(topics) {
   return topics.map(({ name, scope, words }) => {
     const tests = [], plain = [];
     for (const w of words.map(w => w.trim()).filter(Boolean)) {
       const re = w.match(/^\/(.+)\/$/);
       if (!re) { plain.push(w.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replace(/\s+/g, '\\s+')); continue; }
-      try { tests.push(new RegExp(re[1], 'iu')); } catch { /* a typo in one pattern must not disable the topic */ }
+      const usable = usablePattern(re[1]);   // a bad pattern must not disable the rest of the topic
+      if (usable) tests.push(usable);
     }
     if (plain.length) tests.push(new RegExp(`(?<![\\p{L}\\p{N}])(?:${plain.join('|')})(?![\\p{L}\\p{N}])`, 'iu'));
     return { name, scope, test: text => tests.some(t => t.test(text)) };
@@ -104,6 +121,7 @@ function judge(post, about, settings, topics) {
 
   if (anywhere) return { verdict: 'hide', reason: anywhere.name, act: placeHit, topic: true, lookup: about ? 0 : 2 };
   if (placeHit) return { verdict: 'hide', reason: country ?? region, act: true, topic: matches.length > 0, lookup: 0 };
+  if (post.sensitive && settings.hideSensitive) return { verdict: 'hide', reason: 'Sensitive', act: false, topic: matches.length > 0, lookup: about ? 0 : 3 };
   if (about) return show(0);
   if (matches.length && Object.values(settings.blocked).some(m => m !== 'off'))
     return { verdict: 'dim', reason: matches[0].name, act: false, topic: true, lookup: 1 };

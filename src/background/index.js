@@ -41,7 +41,8 @@ async function callX(url, opts = {}) {
 function readAbout(json) {
   const answered = 'user_result_by_screen_name' in (json?.data ?? {});
   if (!answered && json?.errors) return null;
-  return json?.data?.user_result_by_screen_name?.result?.about_profile ?? {};
+  const user = json?.data?.user_result_by_screen_name?.result;
+  return { ...user?.about_profile, ...(user?.rest_id && { id: user.rest_id }) };
 }
 
 const lookups = createLookups({
@@ -58,7 +59,15 @@ const lookups = createLookups({
   },
   save: learnAccount,
   onChange: () => store.saveSoon('waiting', () => lookups.pending()),
+  on: () => store.settings.enabled,
+  wanted: handle => !store.settings.whitelist.some(w => key(w) === handle),
 });
+
+// What is known about an account. Handles change hands: an answer about another user id does not count.
+function aboutFor(handle, userId) {
+  const a = store.accounts.get(key(handle));
+  return a?.id && userId && a.id !== userId ? undefined : a;
+}
 
 const ACTION_PATHS = {
   mute: 'mutes/users/create', unmute: 'mutes/users/destroy',
@@ -84,6 +93,7 @@ const actions = createActions({
     if (!Array.isArray(is)) return { status: 0 };
     if (is.includes('following')) { following.set(user.id_str, true); tellTabs(); }
     // Already muted or blocked by the user themselves: not ours to log, or to undo later.
+    if (!aboutFor(handle, user.id_str)) return { status: 200, skip: true };
     return { status: 200, skip: ['following', 'following_requested', 'blocking'].some(c => is.includes(c)) || (is.includes('muting') && store.settings.autoAction === 'mute') };
   },
   onChange: () => store.saveSoon('actions', () => actions.state()),
@@ -91,7 +101,7 @@ const actions = createActions({
 
 // ── Judging ───────────────────────────────────────────────────────
 
-const look = post => judge({ ...post, self: post.userId === selfId, following: following.get(post.userId) ?? post.following }, store.accounts.get(key(post.handle)), store.settings, topics);
+const look = post => judge({ ...post, self: post.userId === selfId, following: following.get(post.userId) ?? post.following }, aboutFor(post.handle, post.userId), store.settings, topics);
 
 function remember(post) {
   const old = posts.get(post.id);
@@ -103,7 +113,7 @@ function remember(post) {
 
 // For posts in a filtered feed: queue what the verdict asks for and note it in the activity list.
 function handle(post) {
-  const j = look(post), { country, region } = resolveCountry(store.accounts.get(key(post.handle)));
+  const j = look(post), { country, region } = resolveCountry(aboutFor(post.handle, post.userId));
   if (j.lookup) lookups.add(post.handle, j.lookup);
   if (j.act && store.settings.autoAction !== 'off') actions.add(post.handle, country ?? region, j.topic);
   if (j.verdict === 'show') store.dropDimmed(post.id);
@@ -136,14 +146,14 @@ function learnAccount(handleName, about) {
 function processFeed(op, json) {
   const found = readPosts(json);
   found.forEach(remember);
-  const filtered = FILTERED_OPS.has(op) && store.settings.enabled;
+  const filtered = FILTERED_OPS.has(op);   // also while XOpt is off, so that turning it on can hide these posts
   const inFeed = new Set();
   const removed = filtered && filterFeed(json, op, p => {
     posts.get(p.id).inFeed = true;
     inFeed.add(p.id);
     return !(handle(p).verdict === 'hide' && store.settings.action === 'hide');
   });
-  const tidied = filtered && store.settings.cleanup.hideWhoToFollow && dropWhoToFollow(json);
+  const tidied = filtered && store.settings.enabled && store.settings.cleanup.hideWhoToFollow && dropWhoToFollow(json);
   for (const p of found) {
     if (inFeed.has(p.id)) continue;
     const { lookup } = look(p);
@@ -212,8 +222,8 @@ browser.webRequest.onBeforeSendHeaders.addListener(req => {
 
 // ── Messages from the page and the settings page ──────────────────
 
-function describe(handleName) {
-  const about = store.accounts.get(key(handleName));
+function describe(handleName, userId) {
+  const about = aboutFor(handleName, userId);
   return {
     handle: handleName, known: !!about, ...resolveCountry(about),
     source: about?.source ?? null, basedIn: about?.account_based_in ?? null,
@@ -260,7 +270,7 @@ const MESSAGES = {
     const found = m.ids.map(id => posts.get(id)).filter(Boolean).map(p => {
       const j = p.inFeed ? handle(p) : look(p);   // judged again: the settings may have changed since it loaded
       if (j.lookup) lookups.add(p.handle, j.lookup);   // on screen right now, so it goes first
-      return { id: p.id, ...describe(p.handle), inFeed: p.inFeed, reason: j.reason, verdict: j.verdict === 'hide' && store.settings.action === 'dim' ? 'dim' : j.verdict };
+      return { id: p.id, ...describe(p.handle, p.userId), inFeed: p.inFeed, reason: j.reason, verdict: j.verdict === 'hide' && store.settings.action === 'dim' ? 'dim' : j.verdict };
     });
     work();
     return found;
