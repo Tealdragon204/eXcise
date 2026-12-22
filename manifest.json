@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "XOpt",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "A calmer X feed: filter by country, topic and ragebait, and save videos and threads",
   "icons": { "96": "src/icon.svg" },
   "browser_specific_settings": {
@@ -20,6 +20,7 @@
       "src/background/cards.js",
       "src/background/mp4.js",
       "src/background/combine.js",
+      "src/background/gif.js",
       "src/background/lookups.js",
       "src/background/community.js",
       "src/background/actions.js",

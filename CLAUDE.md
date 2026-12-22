@@ -13,7 +13,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 4. `content/feed.js` only draws: country labels, the click menu, dimming, and hiding posts already on screen.
 5. `background/actions.js` mutes or blocks, if the user turned that on. Whom: accounts marked `feed` in storage (`mark()` and `consider()` in `background/index.js`), so it needs neither the post nor an open X tab, and goes on after a restart. Firefox itself must be running.
 6. End of the feed, off by default: `background/portions.js` counts the posts shown on the home feed, so a reload or second tab brings nothing new; `drawEnd()` in `content/feed.js` cuts X's list at that post. Cut the list, never hide the posts after it: X would take them for an empty page and load without end. Never change X's own inline styles either.
-7. Save button: `savesFor()` in `background/index.js` lists what can be saved. Video files come from `saveChoices()` in `background/feed.js`; pictures of posts and threads are drawn by `background/cards.js`; `background/combine.js` puts a video inside its post's card, with `background/mp4.js` reading and writing the files.
+7. Save button: `savesFor()` in `background/index.js` lists what can be saved. Video files come from `saveChoices()` in `background/feed.js`; pictures of posts and threads are drawn by `background/cards.js`; `background/combine.js` puts a video inside its post's card, `background/gif.js` makes real GIF files, with `background/mp4.js` reading and writing the files.
 
 `shared/rules.js`, `background/feed.js`, `lookups.js` and `actions.js` never touch the browser directly, so they can be tested in Node.
 

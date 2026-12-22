@@ -1,10 +1,10 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert');
 const load = require('./load');
-const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/mp4.js', 'background/combine.js', 'background/lookups.js', 'background/community.js', 'background/actions.js', 'background/portions.js', 'background/store.js', 'background/index.js'];
+const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/mp4.js', 'background/combine.js', 'background/gif.js', 'background/lookups.js', 'background/community.js', 'background/actions.js', 'background/portions.js', 'background/store.js', 'background/index.js'];
 
 // A fake Firefox. X answers lookups from `abouts`; everything sent to X is recorded in `calls`.
-async function start({ combine = null, refuses = () => null, cancels = false, webCodecs = false, settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
+async function start({ combine = null, gif = null, refuses = () => null, cancels = false, webCodecs = false, settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
   const storage = { ...stored, ...(settings && { settings }) }, calls = [], hooks = {}, told = [], errors = [], badges = [];
   const event = name => ({ addListener: f => { hooks[name] = f; } });
   const browser = {
@@ -29,8 +29,8 @@ async function start({ combine = null, refuses = () => null, cancels = false, we
     return { status: 200, headers: { get: h => ({ 'x-rate-limit-remaining': '40', 'x-rate-limit-reset': String(Date.now() / 1000 + 900) })[h] ?? null },
       json: async () => ({ data: { user_result_by_screen_name: { result: { about_profile: abouts[handle] } } } }) };
   };
-  load(FILES, ['x: drawCards = async cards => cards.map(() => new Blob([]))', 'y: combineVideo = globalThis.fakeCombine ?? (async (card, file, dark, onProgress) => { onProgress(.5); return new Blob([]); })'],   // no page to draw on here
-    { ...(combine && { fakeCombine: combine }), console: { error: (...a) => errors.push(a) }, browser, fetch, URL, URLSearchParams, TextDecoder, TextEncoder, Blob, clearTimeout, AbortSignal: { timeout: () => undefined },
+  load(FILES, ['x: drawCards = async cards => cards.map(() => new Blob([]))', 'y: combineVideo = globalThis.fakeCombine ?? (async (card, file, dark, onProgress) => { onProgress(.5); return new Blob([]); })', 'z: makeGif = globalThis.fakeGif'],   // no page to draw on here
+    { ...(combine && { fakeCombine: combine }), fakeGif: gif, console: { error: (...a) => errors.push(a) }, browser, fetch, URL, URLSearchParams, TextDecoder, TextEncoder, Blob, clearTimeout, AbortSignal: { timeout: () => undefined },
     setTimeout: (...a) => setTimeout(...a).unref(),   // the queues nap for seconds; do not make Node wait for that
     structuredClone,
     ...(webCodecs && { VideoEncoder: class { static isConfigSupported = async () => ({ supported: webCodecs !== 'no H.264' }); }, VideoDecoder: class {} }) });
@@ -427,4 +427,17 @@ test('a list answer without an app store does not keep X from being asked', asyn
   await b.respond('HomeTimeline', home(entry('1', 'New', 'x')));
   await tick(60);
   assert.ok(b.calls.some(c => c.url?.includes('AboutAccountQuery')));
+});
+
+test('a GIF can be saved as a real .gif, and stopped like a video', async () => {
+  let stopped = null;
+  const b = await start({ webCodecs: true, gif: async (file, progress, stop) => { stopped = stop; progress(.3); assert.equal(file.gif, true); return new Blob([]); } });
+  await b.respond('HomeTimeline', home(withMedia('1', [gifMedia('a')]), withMedia('2', [videoOf(4000)])));
+  const saves = [...await b.send({ type: 'saves', id: '1' })];
+  assert.deepEqual(saves, ['Save GIF with post', 'Save GIF as MP4', 'Save GIF as .gif', 'Save post as picture']);
+  await b.send({ type: 'save', id: '1', n: 2 });
+  assert.equal(b.calls.find(c => c.download).download.filename, 'Ann-1.gif');
+  assert.equal(stopped(), false);
+  assert.deepEqual(b.badges, ['30%', '']);
+  assert.ok(!(await b.send({ type: 'saves', id: '2' })).some(t => t.includes('.gif')));
 });

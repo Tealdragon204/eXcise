@@ -16,6 +16,7 @@ The user shares clips with friends who don't have X. Those friends need a file t
 
 - Posts with a video or GIF get a save button in the row with reply, repost and like.
 - Clicking it lists each quality with its largest possible size, because chat apps limit file size. With a single choice it saves at once.
+- X's GIFs can also be saved as real `.gif` files, because some chats only loop those: at most 480 pixels and about 15 pictures a second, and still several times larger than the MP4.
 - A quoted post's video can be saved too.
 - Files go to the Downloads folder as `handle-postid.mp4`, with `-2`, `-3` added when a post has several.
 - Firefox shows the progress in its own downloads list. If the server refuses a size, the others are tried; if none works, XOpt says so.

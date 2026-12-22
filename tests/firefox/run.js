@@ -1,7 +1,7 @@
 'use strict';
 // XOpt in a real Firefox against a pretend X. Takes a minute and needs Firefox and openssl, so it is not part of `node --test`:
 //   node tests/firefox/run.js [name of one test]
-const assert = require('node:assert'), { startFirefox, wait } = require('./firefox'), { pretendX, countryOf } = require('./pretend-x');
+const assert = require('node:assert'), fs = require('node:fs'), path = require('node:path'), { startFirefox, wait } = require('./firefox'), { pretendX, countryOf } = require('./pretend-x');
 const people = (n, from) => Array.from({ length: n }, (_, i) => ({ id: String(1000 + from + i), handle: `u${from + i}` }));
 const load = f => f.page(() => (window.wrappedJSObject ?? window).load());
 
@@ -146,9 +146,35 @@ async function rounds() {
   } finally { await f.stop(); }
 }
 
+// What only a browser can do: read and write video, and draw posts.
+async function saves() {
+  const f = await startFirefox();
+  try {
+    const host = await f.browser(() => WebExtensionPolicy.getByID('xopt@tealdragon204').mozExtensionHostname);
+    await f.open(`moz-extension://${host}/_generated_background_page.html`);
+    await wait(500);
+    const clip = 'data:video/mp4;base64,' + fs.readFileSync(path.join(__dirname, '../fixtures/clip.mp4')).toString('base64');
+    const made = await f.page(async clip => {
+      const w = window.wrappedJSObject ?? window, own = x => w.JSON.parse(JSON.stringify(x)), call = g => typeof exportFunction === 'function' ? exportFunction(g, window) : g;
+      const start = async b => new TextDecoder().decode(new Uint8Array(await b.slice(0, 12).arrayBuffer())).replace(/[^\w]/g, '');
+      const file = { id: '1', media: 0, ms: 1000, gif: true, versions: [{ url: clip, bitrate: 0 }] };
+      const card = more => ({ id: '1', handle: 'ann', name: 'Ann', avatar: null, time: 1, text: 'Hi', images: [], attached: null, quote: null, ...more });
+      const none = call(() => {}), no = call(() => false);
+      const gif = await w.makeGif(own(file), none, no), video = await w.combineVideo(own(card({ images: [{ url: '', width: 640, height: 360, video: true }] })), own(file), true, none, no);
+      const long = await w.drawCards(own([card({ text: 'word '.repeat(3000) })]), true), size = await w.createImageBitmap(long[0]);
+      return { gif: [await start(gif), gif.size > 1000], video: [await start(video), video.size > 1000], pages: long.length, width: size.width };
+    }, clip);
+    assert.match(made.gif[0], /^GIF89a/);
+    assert.match(made.video[0], /ftyp/);
+    assert.ok(made.gif[1] && made.video[1]);
+    assert.ok(made.pages > 2);
+    assert.equal(made.width, 1200, 'long posts stay readable');
+  } finally { await f.stop(); }
+}
+
 (async () => {
   let failed = false;
-  await Promise.all(Object.entries({ consent, list, end, rounds, unattended }).map(async ([name, test]) => {
+  await Promise.all(Object.entries({ consent, saves, list, end, rounds, unattended }).map(async ([name, test]) => {
     if (process.argv[2] && process.argv[2] !== name) return;
     const start = Date.now();
     try { await test(); console.log(`ok      ${name} (${Math.round((Date.now() - start) / 1000)} s)`); }

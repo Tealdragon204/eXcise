@@ -40,7 +40,7 @@ function ownFiles(t) {
 function saveChoices(post) {
   return post.files.flatMap(f => f.versions.map(({ url, bitrate }, i) => {
     const size = url.match(/\/(\d+)x(\d+)\//);
-    const what = `Save ${f.gif ? 'GIF' : 'video'}${f.of > 1 ? ' ' + f.nth : ''}${f.id === post.id ? '' : ` from @${f.handle}`}`;
+    const what = `Save ${f.gif ? 'GIF' : 'video'}${f.of > 1 ? ' ' + f.nth : ''}${f.id === post.id ? '' : ` from @${f.handle}`}${f.gif ? ' as MP4' : ''}`;
     const megabytes = Number((bitrate * f.ms / 8e9).toFixed(1));
     return {
       text: [what, size && !f.gif && `${Math.min(size[1], size[2])}p`, megabytes && `up to ${megabytes} MB`].filter(Boolean).join(', '),

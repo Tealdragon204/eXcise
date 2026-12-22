@@ -52,6 +52,34 @@ async function readVideo(file, stopped) {
   throw error;
 }
 
+// Shows every picture of a video in turn. backlog(): how many the receiver still has to work through.
+async function playThrough(video, show, stopped, backlog = () => 0) {
+  let broken = null;
+  const fail = e => { broken ??= e; };
+  const decoder = new VideoDecoder({
+    error: fail,
+    output(frame) {
+      try { if (frame.timestamp >= 0 && !broken) show(frame); }   // earlier ones only help to decode the rest
+      catch (e) { fail(e); }
+      frame.close();
+    },
+  });
+  try {
+    decoder.configure({ codec: video.codec, description: video.description, codedWidth: video.width, codedHeight: video.height });
+    for (const s of video.samples) {
+      do {
+        if (stopped()) fail(new Error('canceled'));
+        else if (decoder.decodeQueueSize + backlog() > 16) await sleep(5);
+      } while (!broken && decoder.decodeQueueSize + backlog() > 16);
+      if (broken) break;
+      decoder.decode(new EncodedVideoChunk({ type: s.key ? 'key' : 'delta', timestamp: s.time, duration: s.duration, data: s.data }));
+    }
+    if (!broken) await decoder.flush();
+  } catch (e) { fail(e); }
+  if (decoder.state !== 'closed') decoder.close();
+  if (broken) throw broken;
+}
+
 async function combineVideo(card, file, dark, onProgress, stopped = () => false) {
   const { video, audio } = await readVideo(file, stopped);
 
@@ -64,10 +92,9 @@ async function combineVideo(card, file, dark, onProgress, stopped = () => false)
   const total = video.samples.length, frames = [];
   const seconds = Math.max(...video.samples.map(s => s.time + s.duration)) / 1e6;
   let description, broken = null, shown = 0, lastKey = -Infinity;
-  const fail = e => { broken ??= e; };
 
   const encoder = new VideoEncoder({
-    error: fail,
+    error: e => { broken = e; },
     output(chunk, meta) {
       description ??= meta?.decoderConfig?.description;
       const data = new Uint8Array(chunk.byteLength);
@@ -75,39 +102,20 @@ async function combineVideo(card, file, dark, onProgress, stopped = () => false)
       frames.push({ data, time: chunk.timestamp, duration: chunk.duration ?? 0, key: chunk.type === 'key' });
     },
   });
-  encoder.configure({ codec: OUT_CODEC, width, height, framerate: total / seconds, bitrate: Math.min(8e6, Math.round(width * height * VIDEO_BITS)), avc: { format: 'avc' } });
-
-  const decoder = new VideoDecoder({
-    error: fail,
-    output(frame) {
-      const time = frame.timestamp;
-      if (time >= 0 && !broken) {   // earlier ones only help to decode the rest
-        ctx.drawImage(frame, hole.x, hole.y, hole.width, hole.height);
-        const out = new VideoFrame(canvas, { timestamp: time, duration: frame.duration ?? undefined });
-        const keyFrame = time - lastKey >= 2e6;
-        if (keyFrame) lastKey = time;
-        try { encoder.encode(out, { keyFrame }); } catch (e) { fail(e); }
-        out.close();
-      }
-      frame.close();
-      onProgress(++shown / total);
-    },
-  });
-  decoder.configure({ codec: video.codec, description: video.description, codedWidth: video.width, codedHeight: video.height });
-
   try {
-    for (const s of video.samples) {
-      do {
-        if (stopped()) fail(new Error('canceled'));
-        else if (decoder.decodeQueueSize + encoder.encodeQueueSize > 16) await sleep(5);
-      } while (!broken && decoder.decodeQueueSize + encoder.encodeQueueSize > 16);
-      if (broken) break;
-      decoder.decode(new EncodedVideoChunk({ type: s.key ? 'key' : 'delta', timestamp: s.time, duration: s.duration, data: s.data }));
-    }
-    if (!broken) { await decoder.flush(); await encoder.flush(); }
-  } catch (e) { fail(e); }
-  for (const c of [decoder, encoder]) if (c.state !== 'closed') c.close();
-  if (broken) throw broken;
+    encoder.configure({ codec: OUT_CODEC, width, height, framerate: total / seconds, bitrate: Math.min(8e6, Math.round(width * height * VIDEO_BITS)), avc: { format: 'avc' } });
+    await playThrough(video, frame => {
+      if (broken) throw broken;
+      const time = frame.timestamp, keyFrame = time - lastKey >= 2e6;
+      ctx.drawImage(frame, hole.x, hole.y, hole.width, hole.height);
+      const out = new VideoFrame(canvas, { timestamp: time, duration: frame.duration ?? undefined });
+      if (keyFrame) lastKey = time;
+      try { encoder.encode(out, { keyFrame }); } finally { out.close(); }
+      onProgress(++shown / total);
+    }, stopped, () => broken ? 0 : encoder.encodeQueueSize);
+    await encoder.flush();
+    if (broken) throw broken;
+  } finally { if (encoder.state !== 'closed') encoder.close(); }
   if (!frames.length || !description) throw new Error('Firefox could not make the video');
   return new Blob(writeMp4({ width, height, description: new Uint8Array(description.buffer ?? description), frames, audio }), { type: 'video/mp4' });
 }

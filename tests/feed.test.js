@@ -89,11 +89,11 @@ test('lists every quality of a video, best first, with its largest possible size
     { text: 'Save video, 270p, up to 1 MB', urls: ['https://cdn.example/vid/avc1/480x270/x.mp4?tag=29', 'https://cdn.example/vid/avc1/720x1280/x.mp4?tag=29'], filename: 'Ann-7.mp4' },
   ]));
 test('a GIF has one choice and no made-up size', () =>
-  assert.deepEqual(choices(withMedia('8', 'Ann', [{ type: 'photo' }, gif])), [{ text: 'Save GIF', urls: ['https://cdn.example/tweet_video/G.mp4'], filename: 'Ann-8.mp4' }]));
+  assert.deepEqual(choices(withMedia('8', 'Ann', [{ type: 'photo' }, gif])), [{ text: 'Save GIF as MP4', urls: ['https://cdn.example/tweet_video/G.mp4'], filename: 'Ann-8.mp4' }]));
 test('several videos in one post, and one in a quoted post, are told apart', () => {
   const quoted = withMedia('5', 'Bob', [gif]);
   assert.deepEqual(choices(withMedia('9', 'Ann', [gif, gif], { quoted_status_result: { result: quoted } })).map(c => [c.text, c.filename]),
-    [['Save GIF 1', 'Ann-9.mp4'], ['Save GIF 2', 'Ann-9-2.mp4'], ['Save GIF from @Bob', 'Bob-5.mp4']]);
+    [['Save GIF 1 as MP4', 'Ann-9.mp4'], ['Save GIF 2 as MP4', 'Ann-9-2.mp4'], ['Save GIF from @Bob as MP4', 'Bob-5.mp4']]);
 });
 test('anything that is not an https MP4 link is left out', () => {
   assert.deepEqual(choices(withMedia('1', 'A', [video()])), []);

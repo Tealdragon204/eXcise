@@ -371,7 +371,7 @@ async function changeSettings(changes) {
 
 // Makes one video at a time: each keeps the processor busy. Shows how far along it is on the toolbar button.
 let making = null, lastVideo = Promise.resolve();   // making: { filename, percent, stopped }
-function makeVideo(filename, ...args) {
+function makeVideo(filename, make) {
   const job = lastVideo.then(async () => {
     making = { filename, percent: 0, stopped: false };
     const mine = making;
@@ -379,7 +379,7 @@ function makeVideo(filename, ...args) {
       const percent = Math.floor(part * 100);
       if (percent !== mine.percent) browser.browserAction.setBadgeText({ text: `${mine.percent = percent}%` });
     };
-    try { return await combineVideo(...args, progress, () => mine.stopped); }
+    try { return await make(progress, () => mine.stopped); }
     finally { making = null; browser.browserAction.setBadgeText({ text: '' }); }
   });
   lastVideo = job.catch(() => {});
@@ -420,6 +420,7 @@ function savesFor(post) {
   return [
     ...(post.card ? post.files.filter(canCombine) : []).map((file, i) => ({ text: `Save ${file.gif ? 'GIF' : 'video'}${nth(file)} with post${file.ms ? `, up to ${combinedMegabytes(file)} MB` : ''}`, file, card: post.card, filename: `${name}-post${i ? '-' + (i + 1) : ''}.mp4` })),
     ...saveChoices(post),
+    ...post.files.filter(f => f.gif && canCombine(f)).map(file => ({ text: `Save GIF${nth(file)} as .gif`, file, gif: true, filename: `${file.handle}-${file.id}${file.nth > 1 ? '-' + file.nth : ''}.gif` })),
     ...(post.card ? [picture('Save post as picture', [post.card], name)] : []),
     ...(thread.length > 1 ? [picture(`Save thread as picture, ${thread.length} posts`, thread, `${name}-thread`)] : []),
     ...(making ? [{ text: `Stop making ${making.filename}, ${making.percent}% done`, stop: true }] : []),
@@ -450,7 +451,7 @@ const MESSAGES = {
     if (s.stop) { making.stopped = true; return; }
     let made = null, files = [];   // for each file the addresses to try
     try {
-      made = s.cards ? await drawCards(s.cards, m.dark) : s.file ? [await makeVideo(s.filename, s.card, s.file, m.dark)] : null;
+      made = s.cards ? await drawCards(s.cards, m.dark) : s.file ? [await makeVideo(s.filename, (...how) => s.gif ? makeGif(s.file, ...how) : combineVideo(s.card, s.file, m.dark, ...how))] : null;
       files = made?.map(b => [URL.createObjectURL(b)]) ?? [s.urls];
       for (const [i, urls] of files.entries()) await downloadFirst(urls, files.length > 1 ? s.filename.replace(/(?=\.\w+$)/, `-${i + 1}`) : s.filename);
     } catch (e) { if (!/cancel/i.test(e.message)) throw e; }   // stopped by the user, or they closed Firefox's "Save as" window

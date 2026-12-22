@@ -17,4 +17,4 @@
 ## Known limits
 
 - X draws a few posts below the screen, and those count as shown.
-- Checked on live X with a stop after 3 posts. Scrolling on through several portions was not: the test tab counts as hidden, and X stops drawing there.
+- Checked on live X with a stop after 3 posts. Several portions in a row were checked on a pretend X whose list works the same way (`rounds` in `tests/firefox/run.js`), because X stops drawing in the hidden test tab.
