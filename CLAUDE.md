@@ -25,6 +25,8 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 - Country order, decided by the user: app store (`source`) first, then `account_based_in`, and let it through if X marks the location not accurate.
 - Catching up unattended is the point. No single account, error, hang or outage may stop a queue for good; `tests/catchup.test.js` runs whole days against a pretend X (`tests/simulate.js`) to prove it.
 - Answers from the community list are marked `shared`. Anyone can add to that list, so they may hide a post but never mute or block; X has to confirm first. Send it only handles seen in a feed as strangers (the `feed` mark), at most 25 requests a minute; `befriend()` takes back the mark when the user follows someone. Give back only what X itself just answered about strangers from the feed, and never anything made up: other people rely on that list. Keep it switched off when testing with pretend countries.
+- An account's mute is noted as `sent` and saved before it goes out, so that one whose answer got lost still shows up in Activity and can be undone.
+- Anything that waits for a server needs a time limit, also for the body: videos are made one at a time, and the feed waits for the community list.
 - What people write as their location only decides who is looked up first, never who is blocked.
 - Test muting and blocking on live X only with the `firefox-mcp` test profile, which the user cleared for anything. On any other account, only read and scroll and leave `autoAction` off.
 
@@ -37,6 +39,8 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 - `1.1/friendships/lookup.json?screen_name=` allows 500 per 15 minutes and returns `connections`: `["none"]`, `["following"]`, `["muting"]` or `["blocking"]`, all seen live. An account that is gone gives an empty list.
 - A home batch with no posts left makes X show "Welcome to X!" and stop loading, so `filterFeed` always leaves one for the page script to hide.
 - X's MP4s are not fragmented, reorder their frames and use edit lists. Firefox encodes H.264 but not AAC, so sound is copied, never re-encoded.
+- Articles (`article`), link previews, polls, YouTube players and broadcasts (`card.legacy.binding_values`) are not in the text or media; `attachedTo()` in `background/feed.js` reads them. Broadcasts have no MP4. Ads are said to keep videos in a `unified_card`; that part was never seen live.
+- `downloads.download()` succeeds once a download starts, even if the server then answers 403. `download()` in `background/index.js` waits for the end.
 - Requests first fail with "ServiceWorker fallback redirection" and are then sent again. That is normal.
 - Post data holds direct MP4 links (`extended_entities.media[].video_info.variants`), also for GIFs, which are silent MP4s. The server varies (seen: `fred-x.global.ssl.fastly.net`), so never check for a fixed host. It also holds X's own `possibly_sensitive` flag.
 

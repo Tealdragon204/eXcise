@@ -18,7 +18,7 @@ The user shares clips with friends who don't have X. Those friends need a file t
 - Clicking it lists each quality with its largest possible size, because chat apps limit file size. With a single choice it saves at once.
 - A quoted post's video can be saved too.
 - Files go to the Downloads folder as `handle-postid.mp4`, with `-2`, `-3` added when a post has several.
-- Firefox shows the progress and any failure in its own downloads list.
+- Firefox shows the progress in its own downloads list. If the server refuses a size, the others are tried; if none works, XOpt says so.
 
 ## Approaches considered
 
@@ -31,4 +31,4 @@ The user shares clips with friends who don't have X. Those friends need a file t
 ## Not included
 
 - Joining a video with its tweet: that is the combiner, later on the user's list.
-- Live streams, and videos inside ads that use X's card format.
+- Live streams: X has no MP4 of them.

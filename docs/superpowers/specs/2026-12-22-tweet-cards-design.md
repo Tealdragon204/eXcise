@@ -19,7 +19,8 @@ Friends without X can't open a link to a post or read a chain of replies. A pict
 
 - The background keeps the few fields a card needs for every post it reads. A thread is found among those, so it holds what X has loaded: open the post first to get the whole chain. At most 20 posts up and 20 down.
 - The card is HTML, drawn by Firefox through an SVG `foreignObject` onto a canvas. Text only ever enters as text nodes.
-- Images are loaded by the background without the user's cookies. One that fails leaves a grey box; the card is still saved.
+- Images are loaded by the background without the user's cookies. One that fails twice leaves a grey box that says so; the card is still saved.
+- Articles, link previews, polls and live videos are drawn below the text. A post longer than a page is spread over several.
 
 ## Approaches considered
 
