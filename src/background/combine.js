@@ -84,10 +84,8 @@ async function combineVideo(card, file, dark, onProgress, stopped = () => false)
   const { video, audio } = await readVideo(file, stopped);
 
   const { canvas, hole } = await paint(await buildPosts([cardWithHole(card, file)]), dark, height => Math.min(OUT_WIDTH / CARD_WIDTH, OUT_HEIGHT_MAX / height));
-  const { width, height } = canvas, ctx = canvas.getContext('2d');
-  ctx.beginPath();
-  ctx.roundRect(hole.x, hole.y, hole.width, hole.height, 14 * width / CARD_WIDTH);
-  ctx.clip();
+  const { width, height } = canvas, ctx = canvas.getContext('2d'), empty = await createImageBitmap(canvas), edge = new Path2D();
+  edge.roundRect(hole.x, hole.y, hole.width, hole.height, 14 * width / CARD_WIDTH);
 
   const total = video.samples.length, frames = [];
   const seconds = Math.max(...video.samples.map(s => s.time + s.duration)) / 1e6;
@@ -107,7 +105,11 @@ async function combineVideo(card, file, dark, onProgress, stopped = () => false)
     await playThrough(video, frame => {
       if (broken) throw broken;
       const time = frame.timestamp, keyFrame = time - lastKey >= 2e6;
+      ctx.drawImage(empty, 0, 0);   // or the last picture shows through where the edge covers half a pixel
+      ctx.save();
+      ctx.clip(edge);
       ctx.drawImage(frame, hole.x, hole.y, hole.width, hole.height);
+      ctx.restore();
       const out = new VideoFrame(canvas, { timestamp: time, duration: frame.duration ?? undefined });
       if (keyFrame) lastKey = time;
       try { encoder.encode(out, { keyFrame }); } finally { out.close(); }
@@ -115,7 +117,7 @@ async function combineVideo(card, file, dark, onProgress, stopped = () => false)
     }, stopped, () => broken ? 0 : encoder.encodeQueueSize);
     await encoder.flush();
     if (broken) throw broken;
-  } finally { if (encoder.state !== 'closed') encoder.close(); }
+  } finally { empty.close(); if (encoder.state !== 'closed') encoder.close(); }
   if (!frames.length || !description) throw new Error('Firefox could not make the video');
   return new Blob(writeMp4({ width, height, description: new Uint8Array(description.buffer ?? description), frames, audio }), { type: 'video/mp4' });
 }

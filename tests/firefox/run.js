@@ -246,6 +246,19 @@ async function saves() {
       const long = await w.drawCards(own([card({ text: 'word '.repeat(3000) })]), true), size = await w.createImageBitmap(long[0]);
       return { gif: [await start(gif), gif.size > 1000], video: [await start(video), video.size > 1000], pages: long.length, width: size.width };
     }, clip);
+    const left = await f.page(async clip => {
+      const w = window.wrappedJSObject ?? window, own = x => w.JSON.parse(JSON.stringify(x)), call = g => typeof exportFunction === 'function' ? exportFunction(g, window) : g;
+      const card = more => ({ id: '1', handle: 'ann', name: 'Ann', avatar: null, time: 1, text: 'Hi', images: [], attached: null, quote: null, ...more });
+      const file = { id: '2', media: 0, ms: 1000, versions: [{ url: clip, bitrate: 0 }] }, quote = card({ id: '2', images: [{ url: '', width: 320, height: 180, video: true }] });
+      const made = await w.combineVideo(own(card({ quote })), own(file), true, call(() => {}), call(() => false));
+      const { video } = w.readMp4(new w.Uint8Array(await made.arrayBuffer())), canvas = document.createElement('canvas');
+      canvas.width = video.width; canvas.height = video.height;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      await w.playThrough(video, call(frame => ctx.drawImage(frame, 0, 0)), call(() => false), call(() => 0));
+      const { data } = ctx.getImageData(0, Math.floor(canvas.height * .6), canvas.width, 20);   // across the video, below all text
+      return Math.max(...data.filter((_, i) => i % 4 === 1));
+    }, 'data:video/mp4;base64,' + fs.readFileSync(path.join(__dirname, '../fixtures/white-black.mp4')).toString('base64'));
+    assert.ok(left < 65, `earlier pictures leave no line around a video: ${left}`);   // the quote's border is 51
     assert.match(made.gif[0], /^GIF89a/);
     assert.match(made.video[0], /ftyp/);
     assert.ok(made.gif[1] && made.video[1]);

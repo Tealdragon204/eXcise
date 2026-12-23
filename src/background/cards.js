@@ -44,7 +44,7 @@ function splitLong(card) {
 
 const CARD_CSS = `
   .cards { width: ${CARD_WIDTH}px; box-sizing: border-box; padding: 16px; font: 17px/1.4 system-ui, sans-serif; background: #fff; color: #0f1419; }
-  .cards.dark { background: #15181c; color: #e7e9ea; }
+  .cards.dark { background: #000; color: #e7e9ea; }
   .post { position: relative; padding: 0 0 18px 60px; }
   .post:last-child { padding-bottom: 0; }
   .post:not(:last-child)::before { content: ""; position: absolute; left: 23px; top: 52px; bottom: 4px; width: 2px; background: rgba(128,128,128,.4); }
