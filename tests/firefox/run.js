@@ -75,6 +75,11 @@ async function list() {
       return [l.textContent, at(l).top >= at((box.querySelector('[data-testid="User-Name"]') ?? box.querySelector('.by'))).bottom - 1, at(l).bottom <= at(box.querySelector('.text')).top + 1];
     })), [['🇮🇳 South Asia', true, true], ['🇨🇦 North America', true, true]], 'the quoted account has a label under its name');
     assert.equal(await f.page(() => document.querySelectorAll('.excise-label').length), 2);
+    if (process.env.SITE === 'new') {   // a repost: the post itself is in a box of its own, as a quote is
+      await f.page(() => { for (const post of document.querySelectorAll('li article:not(article article)')) { post.querySelectorAll('.excise-label, .excise-quoted').forEach(l => l.remove()); const inner = document.createElement('article'); inner.append(...post.childNodes); post.append(inner); } });
+      await wait(700);
+      assert.deepEqual(await f.page(() => [...document.querySelectorAll('.excise-quoted')].map(l => !!l.closest('[role="link"], [data-slot="embedded-tweet-frame"]'))), [true, true], "the quoted account's label stays in the quote of a repost");
+    }
     x.posts = people(100, 1000); x.list = 'stalls';
     const stalled = await load(f);
     assert.equal(stalled.handles.length, 100);

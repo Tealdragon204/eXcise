@@ -34,8 +34,9 @@ const atName = e => [...e.querySelectorAll('span[dir="ltr"]')].find(s => /^@\w+$
 const nameOn = article => isNew(article) ? atName(article)?.closest('a')?.parentElement ?? article.querySelector('[id$="-author"]') : article.querySelector('[data-testid="User-Name"]');
 // The name in the post this one quotes.
 function quotedName(article) {
-  const quote = article.querySelector('article');
-  return isNew(article) ? quote && atName(quote) : [...article.querySelectorAll('[role="link"] [data-testid="User-Name"]')].find(n => n !== nameOn(article)) ?? null;
+  // By its address: in a repost, the post itself may be an article inside another too.
+  const quote = isNew(article) && [...article.querySelectorAll('article')].find(q => { const id = q.parentElement.closest('[data-href*="/status/"]')?.dataset.href.match(/\/status\/(\d+)/)?.[1]; return id && id !== postId(article); });
+  return isNew(article) ? quote && atName(quote) || null : [...article.querySelectorAll('[role="link"] [data-testid="User-Name"]')].find(n => n !== nameOn(article)) ?? null;
 }
 // Its label goes under the line that also holds the picture and the time. The new site has several boxes around that line; it belongs in
 // the first one that puts things below each other, as the margins are on one further out.
