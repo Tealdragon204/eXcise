@@ -259,7 +259,7 @@ async function redraw(all = false) {
         lastProfile = location.pathname;
         await drawProfile();
       }
-    } catch (e) { console.error('[eXcise]', e); }
+    } catch (e) { console.error('[eXcise]', e); ask({ type: 'note', what: 'the page', detail: `${e} ${e.stack?.split('\n')[0].replace(/^.*\/(?=src\/)/, '') ?? ''}` }).catch(() => {}); }
   }
   busy = false;
 }

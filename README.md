@@ -25,6 +25,18 @@ People you follow are never hidden, muted or blocked.
 
 Firefox removes temporary add-ons when it closes. To keep eXcise installed, Mozilla has to sign it.
 
+## Keep it in LibreWolf without signing
+
+1. Pack it: `zip -r excise.xpi manifest.json src LICENSE`
+2. Open `about:config` and set `xpinstall.signatures.required` to `false`. LibreWolf then accepts unsigned add-ons from anyone, so only install files you trust.
+3. Open `about:addons`, click the gear, choose **Install Add-on From File** and pick `excise.xpi`.
+
+Install a newer file the same way; settings and known accounts are kept. LibreWolf logs you out of X whenever it closes, unless you turn off deleting cookies under Settings, Privacy & Security. Muting needs you to be logged in.
+
+## Report a problem
+
+In the settings, under Activity, choose **Save a report**. Send it with a link to the post and what you expected. It holds no login and no post texts, but it does name accounts from your feed, so read it before posting it in public.
+
 ## Install for good
 
 This needs Firefox 142 or newer and a free Mozilla account. "On your own" keeps eXcise out of Mozilla's public store.

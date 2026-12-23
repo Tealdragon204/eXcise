@@ -243,6 +243,10 @@ async function saves() {
     assert.equal(made.width, 1200, 'long posts stay readable');
     await f.page(async at => { const w = window.wrappedJSObject ?? window; await w.downloadFirst(w.JSON.parse(JSON.stringify([at + '/broken', at + '/whole'])), 'Ann-1.mp4'); }, `http://127.0.0.1:${server.address().port}`);
     assert.deepEqual(fs.readdirSync(files).map(n => [n, fs.statSync(path.join(files, n)).size]), [['Ann-1.mp4', 50_000]], 'nothing is left of a broken download');
+    await f.ask({ type: 'note', what: 'a problem', detail: 'x' });
+    await f.click('#save-report'); await wait(700);
+    const report = JSON.parse(fs.readFileSync(path.join(files, fs.readdirSync(files).find(n => n.startsWith('excise-report-'))), 'utf8'));
+    assert.ok(report.version && report.notes.some(n => n.what === 'a problem'), 'the report is saved');
   } finally { server.close(); await f.stop(); }
 }
 

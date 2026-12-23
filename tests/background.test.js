@@ -12,7 +12,7 @@ async function start({ combine = null, gif = null, refuses = () => null, cancels
     cookies: { getAll: async ({ name }) => [{ value: { ct0: 'CSRF', twid: 'u%3D42' }[name] }] },
     tabs: { query: async () => [{ id: 1 }], sendMessage: async (_, m) => { told.push(m); } },
     permissions: { onRemoved: event('permissionGone') },
-    runtime: { getURL: () => 'moz-extension://me/', onMessage: event('message'), openOptionsPage() {} },
+    runtime: { getURL: () => 'moz-extension://me/', onMessage: event('message'), openOptionsPage() {}, getManifest: () => ({ version: '9.9' }), getBrowserInfo: async () => ({ name: 'LibreWolf', version: '162' }) },
     browserAction: { onClicked: event('click'), setBadgeText: ({ text }) => badges.push(text) },
     downloads: { download: async o => { calls.push({ download: { ...o } }); if (cancels) throw new Error('Download canceled by the user'); return calls.length; }, cancel: async () => {}, search: async ({ id }) => { const error = refuses(calls[id - 1].download.url); return [{ id, state: error ? 'interrupted' : 'complete', error }]; }, erase: async ({ id }) => { calls[id - 1].erased = true; }, onChanged: { addListener() {}, removeListener() {} } },
     webRequest: { onBeforeRequest: { addListener: (f, filter) => { hooks[filter.urls[0].includes('friendships') ? 'follow' : 'request'] = f; } }, onBeforeSendHeaders: event('headers'), filterResponseData: () => browser.filter = { written: [], write(b) { this.written.push(b); }, close() { this.closed = true; }, disconnect() {} } },
@@ -20,7 +20,7 @@ async function start({ combine = null, gif = null, refuses = () => null, cancels
   const fetch = async (url, opts = {}) => {
     calls.push({ url, method: opts.method ?? 'GET', body: opts.body });
     const own = reply?.(url);
-    if (own) return { status: 200, headers: { get: () => null }, json: async () => own };
+    if (own) return { status: own.refused ?? 200, headers: { get: () => null }, json: async () => own };
     if (url.includes('friendships/lookup')) {
       const h = new URL(url).searchParams.get('screen_name');
       return { status: 200, headers: { get: () => null }, json: async () => [{ id_str: 'u' + h, screen_name: h, connections: follows.includes(h) ? ['following'] : ['none'] }] };
@@ -440,4 +440,26 @@ test('a GIF can be saved as a real .gif, and stopped like a video', async () => 
   assert.equal(stopped(), false);
   assert.deepEqual(b.badges, ['30%', '']);
   assert.ok(!(await b.send({ type: 'saves', id: '2' })).some(t => t.includes('.gif')));
+});
+
+test('a report tells what went wrong and why each post was shown or hidden, without logins or the whitelist', async () => {
+  const b = await start({ settings: { ...blockIndia, whitelist: ['friend'] }, stored: { 'a:bad': IN }, refuses: () => 'SERVER_FORBIDDEN', reply: url => url.includes('AboutAccountQuery') && { refused: 503 } });
+  await b.respond('HomeTimeline', home(entry('1', 'Bad', 'x'), withMedia('2', [videoOf(4000)])));
+  await tick();
+  await b.send({ type: 'save', id: '2', n: 0 }).catch(() => {});
+  await b.send({ type: 'note', what: 'the page', detail: 'TypeError: x' });
+  await b.send({ type: 'note', what: 'the page', detail: 'TypeError: x' });
+  const r = await b.send({ type: 'report' }), said = r.notes.map(n => `${n.what}: ${n.detail}`).join('\n');
+  assert.deepEqual([r.version, r.browser], ['9.9', 'LibreWolf 162']);
+  assert.match(said, /X answered 503: .*AboutAccountQuery/);
+  assert.match(said, /could not save.*: post 2, .*SERVER_FORBIDDEN/);
+  assert.equal(r.notes.find(n => n.what === 'the page').times, 2);
+  const bad = r.posts.find(p => p.id === '1');
+  assert.deepEqual([bad.handle, bad.verdict, bad.reason, bad.country, bad.source], ['Bad', 'hide', 'India', 'India', 'India App Store']);
+  assert.equal(r.settings.whitelist, 1);
+  assert.doesNotMatch(JSON.stringify(r), /CSRF|Bearer|AAAAAAAA|u%3D42|friend"/);
+});
+test('what went wrong is still in the report after a restart', async () => {
+  const b = await start({ stored: { notes: [{ time: 1, what: 'before', detail: '' }] } });
+  assert.equal((await b.send({ type: 'report' })).notes[0].what, 'before');
 });

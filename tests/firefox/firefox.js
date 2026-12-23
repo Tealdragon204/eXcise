@@ -11,6 +11,8 @@ async function startFirefox({ profile = fs.mkdtempSync(path.join(os.tmpdir(), 'e
   const all = {
     'marionette.port': port, 'browser.shell.checkDefaultBrowser': false, 'browser.aboutwelcome.enabled': false, 'browser.startup.page': 0,
     'datareporting.policy.dataSubmissionEnabled': false, 'toolkit.telemetry.enabled': false, 'app.update.enabled': false,
+    // LibreWolf logs out of every site when it closes, and asks where to save each file, which an invisible browser cannot.
+    'privacy.sanitize.sanitizeOnShutdown': false, 'browser.download.useDownloadDir': true,
     // Temporary add-ons go when Firefox closes; this keeps their data, as it would be with an installed one.
     'extensions.webextensions.keepStorageOnUninstall': true, 'extensions.webextensions.keepUuidOnUninstall': true, ...prefs,
   };

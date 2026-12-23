@@ -9,6 +9,11 @@ function el(tag, props = {}, ...children) {
   e.append(...children);
   return e;
 }
+function saveFile(filename, data) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+  el('a', { href: url, download: filename }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 const save = async changes => { settings = await ask({ type: 'set', changes }); };
 const lines = text => text.split('\n').map(l => l.trim()).filter(Boolean);
 const options = (pairs, value) => pairs.map(([v, text]) => el('option', { value: v, textContent: text, selected: v === value }));
@@ -165,10 +170,13 @@ async function refresh() {
   };
   $('save-accounts').onclick = async () => {
     const accounts = await ask({ type: 'exportAccounts' });
-    const url = URL.createObjectURL(new Blob([JSON.stringify({ accounts })], { type: 'application/json' }));
-    el('a', { href: url, download: 'excise-accounts.json' }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    saveFile('excise-accounts.json', { accounts });
     $('accounts-result').textContent = `Saved ${Object.keys(accounts).length} accounts.`;
+  };
+  $('save-report').onclick = async () => {
+    const report = await ask({ type: 'report' });
+    saveFile(`excise-report-${report.made.slice(0, 16).replace(/\W/g, '-')}.json`, report);
+    $('report-result').textContent = `Saved, eXcise ${report.version}.`;
   };
   $('load-accounts').onchange = async e => {
     try {

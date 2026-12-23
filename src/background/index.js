@@ -16,7 +16,16 @@ const key = handle => handle.toLowerCase();
 const isWhitelisted = h => store.settings.whitelist.some(w => key(w) === h);
 const HEARTBEAT = 5 * 60_000, REPAIR_AGAIN = 6 * 60 * 60_000, DAY = 24 * 60 * 60_000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const fail = what => e => console.error(`[eXcise] ${what}:`, e);
+// What went wrong lately, for the report. People post reports in public: never pass in a login, or an address with a query.
+const NOTES_MAX = 300;
+let notes = [];
+function note(what, detail = '') {
+  const last = notes.at(-1), text = String(detail).slice(0, 300);
+  if (last?.what === what && last.detail === text) { last.times = (last.times ?? 1) + 1; last.until = Date.now(); }
+  else notes = [...notes, { time: Date.now(), what, detail: text }].slice(-NOTES_MAX);
+  store.saveSoon('notes', () => notes);
+}
+const fail = what => e => { console.error(`[eXcise] ${what}:`, e); note(what, e); };
 
 // ── Talking to X ──────────────────────────────────────────────────
 
@@ -28,7 +37,8 @@ async function cookie(name) {
 
 async function callX(url, opts = {}) {
   const csrf = await cookie('ct0');
-  if (!csrf) return { status: 401 };
+  if (!csrf) { note('not logged in to X'); return { status: 401 }; }
+  const path = new URL(url).pathname;
   const ask = async () => {
     const r = await fetch(url, {
       credentials: 'include',
@@ -38,7 +48,8 @@ async function callX(url, opts = {}) {
     return [r, r.status === 200 ? await r.json().catch(() => null) : null];
   };
   // A request can hang for good, for example when the computer went to sleep, and would hold up all the others.
-  const [r, json] = await Promise.race([ask(), sleep(30_000).then(() => { throw new Error('X did not answer'); })]);
+  const [r, json] = await Promise.race([ask(), sleep(30_000).then(() => { throw new Error('X did not answer'); })]).catch(e => { note('could not reach X', `${path} ${e.message}`); throw e; });
+  if (r.status !== 200) note(`X answered ${r.status}`, path);
   const n = h => { const v = r.headers.get(h); return v === null ? null : Number(v); };
   const reset = n('x-rate-limit-reset');
   return { status: r.status, remaining: n('x-rate-limit-remaining'), reset: reset && reset * 1000, json };
@@ -80,7 +91,7 @@ const community = createCommunity({
       if (r.status !== 200) throw Object.assign(new Error('refused'), { status: r.status });
       return body ? null : r.json();
     };
-    return Promise.race([answer(), sleep(body ? 10_000 : 1500).then(() => { throw new Error('too slow'); })]);
+    return Promise.race([answer(), sleep(body ? 10_000 : 1500).then(() => { throw new Error('too slow'); })]).catch(e => { note('community list', `${e.message} ${e.status ?? ''}`); throw e; });
   },
   // Only for accounts X has not answered for, and only with a place and an app store: otherwise X is asked as usual.
   learn: answers => learnMany(answers.map(([h, a]) => [h, tidy(a)]).filter(([h, a]) => {
@@ -407,6 +418,7 @@ async function downloadFirst(urls, filename) {
   for (const [i, url] of urls.entries()) {
     const { id, error } = await download(url, filename);
     if (!error || error === 'USER_CANCELED') return;
+    note('download failed', `${error} ${url.split('?')[0]}`);
     if (i === urls.length - 1 || error.startsWith('FILE_')) throw new Error(`${error.startsWith('FILE_') ? 'Firefox could not write the file' : 'the server did not send it'} (${error})`);
     await browser.downloads.cancel(id).catch(() => {});   // removes what did arrive
     await browser.downloads.erase({ id });
@@ -455,7 +467,7 @@ const MESSAGES = {
       made = s.cards ? await drawCards(s.cards, m.dark) : s.file ? [await makeVideo(s.filename, (...how) => s.gif ? makeGif(s.file, ...how) : combineVideo(s.card, s.file, m.dark, ...how))] : null;
       files = made?.map(b => [URL.createObjectURL(b)]) ?? [s.urls];
       for (const [i, urls] of files.entries()) await downloadFirst(urls, files.length > 1 ? s.filename.replace(/(?=\.\w+$)/, `-${i + 1}`) : s.filename);
-    } catch (e) { if (!/cancel/i.test(e.message)) throw e; }   // stopped by the user, or they closed Firefox's "Save as" window
+    } catch (e) { if (!/cancel/i.test(e.message)) { note(`could not save "${s.text}"`, `post ${m.id}, ${e.message}`); throw e; } }   // stopped by the user, or they closed Firefox's "Save as" window
     finally { if (made) files.forEach(([u]) => URL.revokeObjectURL(u)); }
   },
   account: m => {
@@ -486,6 +498,22 @@ const MESSAGES = {
     await MESSAGES.whitelist({ add: [m.handle] });
   },
   resume: () => { actions.resume(); lookups.resume(); work(); },
+  note: m => note(m.what, m.detail),
+  // For the user to send when something is wrong. They read it first: it names accounts, but holds no logins or post texts.
+  async report() {
+    const { name, version } = await browser.runtime.getBrowserInfo(), { queue, log, ...rest } = actions.state();
+    return {
+      version: browser.runtime.getManifest().version, browser: `${name} ${version}`, made: new Date().toISOString(),
+      settings: { ...store.settings, whitelist: store.settings.whitelist.length },
+      accounts: store.accounts.size, shared: [...store.accounts.values()].filter(a => a.shared).length, lookups: lookups.status(),
+      actions: { ...rest, waiting: queue.length, done: log.filter(e => e.status === 'done').length, failed: log.filter(e => e.status === 'failed') },
+      making, notes: notes.map(n => ({ ...n, time: new Date(n.time).toISOString(), ...(n.until && { until: new Date(n.until).toISOString() }) })),
+      posts: [...posts.values()].slice(-200).reverse().map(p => {
+        const { verdict, reason, topic } = look(p), { country, region, source, basedIn, known, shared } = describe(p.handle, p.userId);
+        return { id: p.id, handle: p.handle, inFeed: p.inFeed, verdict, reason, topic, known, shared, country, region, source, basedIn, files: p.files.length };
+      }),
+    };
+  },
   status: () => ({ lookups: lookups.status(), accounts: store.accounts.size, actions: actions.state(), activity: store.activity }),
 };
 
@@ -496,6 +524,7 @@ browser.browserAction.onClicked.addListener(() => browser.runtime.openOptionsPag
 
 const ready = (async () => {
   await store.load();
+  notes = [...(store.saved.notes ?? []), ...notes];
   lookupId = store.saved.lookupId ?? lookupId;
   lookups.restore(store.saved.waiting);
   actions.restore(store.saved.actions);
