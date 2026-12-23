@@ -57,7 +57,8 @@ const settings = over => ({ ...DEFAULT_SETTINGS, blocked: { India: 'all' }, whit
 const post = over => ({ id: '1', handle: 'Someone', following: false, self: false, text: 'nice cat', ...over });
 const run = (p, a, s) => { const r = judge(post(p), a, settings(s), topics); return [r.verdict, r.lookup]; };
 
-test('followed, own and whitelisted accounts are always shown and never looked up', () => {
+test('followed, own and whitelisted accounts are always shown; followed ones are looked up last', () => {
+  assert.deepEqual(run({ following: true }, undefined), ['show', 4]);
   for (const p of [{ following: true }, { self: true }, { handle: 'Friend' }])
     assert.deepEqual(run({ ...p, text: 'election airdrop' }, IN), ['show', 0]);
 });

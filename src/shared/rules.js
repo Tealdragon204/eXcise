@@ -144,7 +144,8 @@ const isRagebait = (post, topic) => post.replies >= BAIT_REPLIES && post.replies
 function judge(post, about, settings, topics) {
   const nothing = { verdict: 'show', reason: null, topic: false, lookup: 0, stranger: false };
   // If X did not say whether the user follows them, assume they do.
-  if (!settings.enabled || post.following !== false || post.self) return nothing;
+  if (!settings.enabled || post.self) return nothing;
+  if (post.following !== false) return { ...nothing, lookup: about ? 0 : 4 };   // only for the label, after everyone else
   const handle = post.handle.toLowerCase();
   if (settings.whitelist.some(w => w.toLowerCase() === handle)) return nothing;
 

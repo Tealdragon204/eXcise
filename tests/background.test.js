@@ -11,7 +11,7 @@ async function start({ combine = null, gif = null, refuses = () => null, cancels
     storage: { local: { get: async () => structuredClone(storage), set: async o => { Object.assign(storage, structuredClone(o)); } } },
     cookies: { getAll: async ({ name }) => [{ value: { ct0: 'CSRF', twid: 'u%3D42' }[name] }] },
     tabs: { query: async () => [{ id: 1 }], sendMessage: async (_, m) => { told.push(m); } },
-    permissions: { onRemoved: event('permissionGone') },
+    permissions: { onRemoved: event('permissionGone'), getAll: async () => ({ origins: ['https://x.com/*'] }) },
     runtime: { getURL: () => 'moz-extension://me/', onMessage: event('message'), openOptionsPage() {}, getManifest: () => ({ version: '9.9' }), getBrowserInfo: async () => ({ name: 'LibreWolf', version: '162' }) },
     browserAction: { onClicked: event('click'), setBadgeText: ({ text }) => badges.push(text) },
     downloads: { download: async o => { calls.push({ download: { ...o } }); if (cancels) throw new Error('Download canceled by the user'); return calls.length; }, cancel: async () => {}, search: async ({ id }) => { const error = refuses(calls[id - 1].download.url); return [{ id, state: error ? 'interrupted' : 'complete', error }]; }, erase: async ({ id }) => { calls[id - 1].erased = true; }, onChanged: { addListener() {}, removeListener() {} } },
@@ -45,7 +45,7 @@ async function start({ combine = null, gif = null, refuses = () => null, cancels
     assert.ok(f.closed);
     return new TextDecoder().decode(f.written[0]);
   };
-  return { badges, send, respond, calls, storage, told, hooks, errors };
+  return { filter: () => browser.filter, badges, send, respond, calls, storage, told, hooks, errors };
 }
 const tick = (ms = 30) => new Promise(r => setTimeout(r, ms));
 const entry = (id, handle, text, following = false, uid = 'u' + handle) => ({ entryId: 'tweet-' + id, content: { itemContent: { tweet_results: { result: { __typename: 'Tweet', rest_id: id, core: { user_results: { result: { rest_id: uid, core: { screen_name: handle }, relationship_perspectives: { following } } } }, legacy: { full_text: text } } } } } });
@@ -462,4 +462,25 @@ test('a report tells what went wrong and why each post was shown or hidden, with
 test('what went wrong is still in the report after a restart', async () => {
   const b = await start({ stored: { notes: [{ time: 1, what: 'before', detail: '' }] } });
   assert.equal((await b.send({ type: 'report' })).notes[0].what, 'before');
+});
+
+test('people the user follows get a country too, after everyone else, but are never marked, muted or mentioned to the list', async () => {
+  const b = await start({ settings: { ...blockIndia, autoAction: 'mute', community: true }, abouts: { pal: IN }, reply: url => url.includes('workers.dev') && { results: {} } });
+  await b.respond('HomeLatestTimeline', home(entry('1', 'Pal', 'x', true)));
+  await tick();
+  const [p] = await b.send({ type: 'posts', ids: ['1'] });
+  assert.deepEqual([p.country, p.verdict], ['India', 'show']);
+  assert.ok(!b.storage['a:pal'].feed);
+  assert.ok(!b.calls.some(c => /workers\.dev|mutes|blocks/.test(c.url ?? '')));
+});
+test('the report tells whether X\'s data and pages reach eXcise at all', async () => {
+  const b = await start();
+  await b.hooks.message({ type: 'settings' }, { tab: { id: 1 }, url: 'https://x.com/home' });
+  await b.respond('HomeTimeline', home(entry('1', 'Bad', 'x')));
+  b.hooks.request({ requestId: '2', url: 'https://x.com/i/api/graphql/ID9/HomeTimeline?variables=1', originUrl: 'https://x.com/home' });
+  b.filter().error = 'Broken'; b.filter().onerror();
+  b.hooks.request({ requestId: '3', url: 'https://x.com/i/api/graphql/ID9/BrandNew?variables=1', originUrl: 'https://x.com/home' });
+  const r = await b.send({ type: 'report' });
+  assert.deepEqual([r.pages, r.traffic], [1, { HomeTimeline: { requests: 2, read: 1, posts: 1, errors: { Broken: 1 } }, BrandNew: { requests: 1 } }]);
+  assert.deepEqual(r.sites, ['https://x.com/*']);
 });

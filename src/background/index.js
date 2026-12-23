@@ -268,6 +268,7 @@ function learnAccount(handleName, about, marks) {
 // Returns true when the data was changed.
 async function processFeed(op, json) {
   const found = readPosts(json);
+  traffic[op].posts = (traffic[op].posts ?? 0) + found.length;
   const filtered = FILTERED_OPS.has(op);   // also while eXcise is off, so that turning it on can hide these posts
   if (filtered && selfId) await askCommunity(found.filter(p => p.following === false && !following.get(p.userId) && p.userId !== selfId).map(p => p.handle));
   found.forEach(remember);
@@ -281,7 +282,7 @@ async function processFeed(op, json) {
   for (const p of found) {
     if (inFeed.has(p.id)) continue;
     const { lookup } = look(p);
-    if (lookup) lookups.add(p.handle, 3);
+    if (lookup) lookups.add(p.handle, Math.max(3, lookup));
   }
   // Refresh old answers only when nothing more useful is waiting: lowest priority.
   for (const p of found) {
@@ -306,16 +307,22 @@ function learnFrom(url, json) {
   work();
 }
 
+// For the report: did X's data and pages reach us since Firefox started?
+const traffic = {};   // op -> { requests, read, posts, errors }
+let pages = 0;
 browser.webRequest.onBeforeRequest.addListener(req => {
   const op = req.url.match(/\/graphql\/[^/]+\/(\w+)/)?.[1];
   if (!op || req.originUrl?.startsWith(EXTENSION)) return;
+  const seen = traffic[op] ??= { requests: 0 };
+  seen.requests++;
   if (op !== 'AboutAccountQuery' && op !== 'TweetDetail' && !/Timeline|Tweets|Replies|Media|Likes|Bookmarks/.test(op)) return;
 
   const f = browser.webRequest.filterResponseData(req.requestId), chunks = [];
   f.ondata = e => chunks.push(e.data);
   // X's requests first fail as "ServiceWorker fallback redirection" and are then sent again; nothing to do.
-  f.onerror = () => {};
+  f.onerror = () => { (seen.errors ??= {})[f.error] = (seen.errors[f.error] ?? 0) + 1; };
   f.onstop = async () => {
+    seen.read = (seen.read ?? 0) + 1;
     const original = await new Blob(chunks).arrayBuffer();
     let changed = null;
     try {
@@ -507,6 +514,7 @@ const MESSAGES = {
       settings: { ...store.settings, whitelist: store.settings.whitelist.length },
       accounts: store.accounts.size, shared: [...store.accounts.values()].filter(a => a.shared).length, lookups: lookups.status(),
       actions: { ...rest, waiting: queue.length, done: log.filter(e => e.status === 'done').length, failed: log.filter(e => e.status === 'failed') },
+      pages, traffic, sites: (await browser.permissions.getAll()).origins,
       making, notes: notes.map(n => ({ ...n, time: new Date(n.time).toISOString(), ...(n.until && { until: new Date(n.until).toISOString() }) })),
       posts: [...posts.values()].slice(-200).reverse().map(p => {
         const { verdict, reason, topic } = look(p), { country, region, source, basedIn, known, shared } = describe(p.handle, p.userId);
@@ -517,7 +525,7 @@ const MESSAGES = {
   status: () => ({ lookups: lookups.status(), accounts: store.accounts.size, actions: actions.state(), activity: store.activity }),
 };
 
-browser.runtime.onMessage.addListener(async m => { await ready; return MESSAGES[m.type]?.(m); });
+browser.runtime.onMessage.addListener(async (m, from) => { if (m.type === 'settings' && from?.tab && !from.url?.startsWith(EXTENSION)) pages++; await ready; return MESSAGES[m.type]?.(m); });
 // The consent the settings page asked for can be taken back in about:addons.
 browser.permissions.onRemoved.addListener(async p => { await ready; if (p.data_collection?.includes('websiteContent')) await changeSettings({ community: false }); });
 browser.browserAction.onClicked.addListener(() => browser.runtime.openOptionsPage());
