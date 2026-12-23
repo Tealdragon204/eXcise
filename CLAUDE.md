@@ -42,7 +42,8 @@ X is moving logged-in users to a rebuilt site, country by country (since Novembe
 - Its list ignores rows without a height, so hidden rows get 1 pixel there.
 - Lookup IDs from the new site need the other variables of the request too (`lookupWith`). They work on `x.com/i/api` as well.
 - To look at it: open a public post, profile or community page logged out. A community page has the same list as the feed. Its scripts are public (`abs.twimg.com/x-web/x-web/`) and describe every answer, also those that need a login.
-- Never seen logged in by us: the home feed, menu and sidebar. Those parts of `cleanup.js` and `myProfile()` come from reading its scripts.
+- Never seen logged in by us: the home feed, menu and sidebar. Those parts of `cleanup.js` and `myProfile()` come from reading its scripts. The "What's happening" card is also on public posts and community pages, where hiding it was checked live.
+- X covers sensitive media in two ways (`blurred_image_interstitial`): a warning with a "Show" button, which the user can switch off in X's own settings, and an age check (`interstitial_action` is set). eXcise does not get around the age check.
 - A post whose data never came by is labelled from the name on the page (`unseen`).
 
 ## Facts about X (checked live 2026-12-22)
