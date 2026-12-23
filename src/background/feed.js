@@ -134,6 +134,7 @@ function toPost(itemContent) {
   const handle = handleOf(t);
   if (!t?.rest_id || !handle) return null;
   const quoted = unwrap(t.quoted_status_result?.result);
+  const { quoted: _, ...inner } = quoted ? toPost({ tweet_results: { result: quoted } }) ?? {} : {};   // X sends one level; more would not be shown
   return {
     id: t.rest_id,
     handle,
@@ -146,6 +147,7 @@ function toPost(itemContent) {
     files: [...ownFiles(t), ...ownFiles(quoted)],
     media: [...mediaIds(t), ...mediaIds(quoted)],
     card: attempt(() => toCard(t)),   // only for saving: an odd post must not stop the filter
+    ...(inner.id && { quoted: inner }),
   };
 }
 

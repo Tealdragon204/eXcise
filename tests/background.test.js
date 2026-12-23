@@ -77,6 +77,30 @@ test('a video hidden once is gone from every post, and never leads to a mute', a
   await b.send({ type: 'media', remove: '7' });
   assert.equal(shown(await b.respond('HomeTimeline', home(video('5', 'Bob')))), '5');
 });
+const quoting = (e, q) => { e.content.itemContent.tweet_results.result.quoted_status_result = { result: q.content.itemContent.tweet_results.result }; return e; };
+test('a post that quotes a blocked account goes too, unless the user follows who quotes it or who is quoted', async () => {
+  const b = await start({ settings: blockIndia, stored: { 'a:bad': IN, 'a:pal': IN } });
+  const out = await b.respond('HomeTimeline', home(quoting(entry('1', 'Ann', 'x'), entry('91', 'Bad', 'y')), quoting(entry('2', 'Fay', 'x', true), entry('92', 'Bad', 'y')), quoting(entry('3', 'Ann', 'x'), entry('93', 'Pal', 'y', true)), entry('4', 'Ann', 'x')));
+  assert.deepEqual(b.errors, []);
+  assert.equal(shown(out), '2,3,4');
+  assert.equal((await b.send({ type: 'status' })).activity[0].reason, 'India, quoting @Bad');
+  const [p] = await b.send({ type: 'posts', ids: ['2'] });
+  assert.deepEqual([p.verdict, p.quoted.handle, p.quoted.country], ['show', 'Bad', 'India']);
+});
+test('quoted accounts are looked up, then judged and muted like any other in the feed', async () => {
+  const b = await start({ settings: { ...blockIndia, autoAction: 'mute' }, abouts: { Bad: IN, bad: IN, ann: { source: 'Canada App Store' } } });
+  await b.respond('HomeTimeline', home(quoting(entry('1', 'Ann', 'x'), entry('91', 'Bad', 'y'))));
+  await tick(1300);
+  assert.ok(b.storage['a:bad']);
+  assert.equal((await b.send({ type: 'posts', ids: ['1'] }))[0].verdict, 'hide');
+  await tick(200);
+  assert.equal(b.calls.filter(c => /mutes/.test(c.url)).length, 1);
+});
+test('ragebait does not get through by being quoted', async () => {
+  const b = await start({}), bait = entry('91', 'Bad', 'men are odd');
+  Object.assign(bait.content.itemContent.tweet_results.result.legacy, { reply_count: 400, favorite_count: 100 });
+  assert.equal(shown(await b.respond('HomeTimeline', home(quoting(entry('1', 'Ann', 'look'), bait), entry('2', 'Ann', 'x')))), '2');
+});
 test('profile pages are never filtered', async () => {
   const b = await start({ settings: blockIndia, stored: { 'a:bad': IN } });
   assert.equal(shown(await b.respond('UserTweets', home(entry('1', 'Bad', 'x')))), '1');

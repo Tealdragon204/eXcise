@@ -3,6 +3,7 @@
 A Firefox extension for a calmer X feed.
 
 - Hides posts by where the account really connects from, by country, region or broad area.
+- Checks quoted and reposted accounts too, not only who shares them.
 - Hides posts on topics you choose, from everyone or only from places you blocked.
 - Keeps checking and muting on its own while Firefox is open, also with X closed, and goes on after a restart.
 - Can ask the [X-Posed](https://github.com/xaitax/x-account-location-device) community list, which knows millions of accounts. eXcise also adds what X tells it about strangers in your feed. Off by default, because the list learns which accounts turn up there. Muting and blocking still wait for X's own answer.

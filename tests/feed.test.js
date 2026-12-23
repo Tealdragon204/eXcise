@@ -31,6 +31,13 @@ test('reads which photos, videos and GIFs a post shows, also in the post it quot
   const [p] = readPosts(home(entry(tweet('1', 'Ann', 'x', { fields: { quoted_status_result: { result: quoted } } }, { extended_entities: { media: [m('7', 'video'), m('8', 'photo')] } }))));
   assert.deepEqual(p.media, [{ id: '7', kind: 'video' }, { id: '8', kind: 'photo' }, { id: '9', kind: 'GIF' }]);
 });
+test('reads who wrote the quoted post', () => {
+  const quoted = tweet('2', 'Bob', 'theirs', {}, { reply_count: 5, favorite_count: 6 });
+  const [p] = readPosts(home(entry(tweet('1', 'Ann', 'mine', { following: true, fields: { quoted_status_result: { result: quoted } } }))));
+  assert.equal(p.text, 'mine\ntheirs');
+  assert.deepEqual([p.quoted.id, p.quoted.handle, p.quoted.userId, p.quoted.following, p.quoted.text, p.quoted.replies, p.quoted.likes], ['2', 'Bob', 'u-Bob', false, 'theirs', 5, 6]);
+  assert.equal(readPosts(home(entry(quoted)))[0].quoted, undefined);
+});
 test('unwraps limited-visibility posts', () =>
   assert.equal(readPosts(home(entry({ ...{ rest_id: 'x' }, __typename: 'TweetWithVisibilityResults', tweet: tweet('3', 'Cat', 'hey') })))[0].handle, 'Cat'));
 test('uses the full text of long posts and includes quoted text', () => {

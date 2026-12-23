@@ -18,12 +18,12 @@ const FEED = NEW ? 'https://api.x.com/graphql/AAA/HomeTimeline' : '/i/api/graphq
 
 // Only what eXcise needs of X's page. load() gets the feed like X does and draws it.
 const PAGE = `<!doctype html><title>X</title><body>${NEW ? '<nav><a aria-label="Profile" href="/me"></a></nav><main><ul id="feed" style="margin:0;padding:0;list-style:none"></ul></main>' : '<a data-testid="AppTabBar_Profile_Link" href="/me"></a><div data-testid="primaryColumn"><div aria-label="Home timeline" id="feed"></div></div>'}<script>
-  const row = (handle, id, n) => {
+  const row = (handle, id, n, quote) => {
     const cell = document.createElement('${NEW ? 'li' : 'div'}'), at = '/' + handle + '/status/' + id;
     ${NEW ? `cell.dataset.index = n;
-    cell.innerHTML = '<div role="article" data-href="' + at + '"><a aria-hidden="true" href="' + at + '"></a><article role="none"><div style="display:flex;flex-direction:column"><div style="display:flex"><div id="_r_' + n + '_-author"><span><a href="/' + handle + '"><div>Name</div></a></span><span><a href="/' + handle + '"><span dir="ltr">@' + handle + '</span></a></span></div><a id="_r_' + n + '_-time" href="' + at + '">2h</a><button aria-haspopup="menu"></button></div><div class="text">Text</div></div><div role="group"><div data-engagement-action="reply"><button></button></div></div></article></div>';`
+    cell.innerHTML = '<div role="article" data-href="' + at + '"><a aria-hidden="true" href="' + at + '"></a><article role="none"><div style="display:flex;flex-direction:column"><div style="display:flex"><div id="_r_' + n + '_-author"><span><a href="/' + handle + '"><div>Name</div></a></span><span><a href="/' + handle + '"><span dir="ltr">@' + handle + '</span></a></span></div><a id="_r_' + n + '_-time" href="' + at + '">2h</a><button aria-haspopup="menu"></button></div><div class="text">Text</div>' + (quote ? '<div role="link" data-href="/' + quote + '/status/1"><article><div><div style="display:flex"><div class="by" style="display:flex"><div><span>Name</span><span dir="ltr">@' + quote + '</span></div><span data-base-ui-tooltip-trigger="">2h</span></div></div></div><div class="text">Quoted</div></article></div>' : '') + '</div><div role="group"><div data-engagement-action="reply"><button></button></div></div></article></div>';`
     : `cell.dataset.testid = 'cellInnerDiv';
-    cell.innerHTML = '<article data-testid="tweet"><div style="display:flex;flex-direction:column"><div style="display:flex"><div data-testid="User-Name">' + handle + '</div><a href="' + at + '"><time>now</time></a><button aria-haspopup="menu"></button></div><div class="text">Text</div></div><div role="group"><button data-testid="reply"></button></div></article>';`}
+    cell.innerHTML = '<article data-testid="tweet"><div style="display:flex;flex-direction:column"><div style="display:flex"><div data-testid="User-Name">' + handle + '</div><a href="' + at + '"><time>now</time></a><button aria-haspopup="menu"></button></div><div class="text">Text</div>' + (quote ? '<div role="link"><div class="by"><div data-testid="User-Name">' + quote + '</div></div><div class="text">Quoted</div></div>' : '') + '</div><div role="group"><button data-testid="reply"></button></div></article>';`}
     return cell;
   };
   window.load = async () => {
@@ -32,7 +32,8 @@ const PAGE = `<!doctype html><title>X</title><body>${NEW ? '<nav><a aria-label="
     const took = Math.round(performance.now() - start), entries = json.data.home.home_timeline_urt.instructions[0].entries;
     for (const e of entries) {
       const post = e.content.itemContent.tweet_results.result, handle = post.core.user_results.result.core.screen_name;
-      feed.append(row(handle, post.rest_id, feed.children.length));
+      const quoted = (post.quoted_status_result ?? post.quoted_tweet_results)?.result;
+      feed.append(row(handle, post.rest_id, feed.children.length, quoted?.core.user_results.result.core.screen_name));
     }
     return { took, handles: entries.map(e => e.content.itemContent.tweet_results.result.core.user_results.result.core.screen_name) };
   };
@@ -85,12 +86,13 @@ const PAGE = `<!doctype html><title>X</title><body>${NEW ? '<nav><a aria-label="
   };
 </script>`;
 
-// Accounts are u1, u2, ...; every third is from India, the others from Canada. x.posts: [{ id, handle, text, replies, likes, media }]
+// Accounts are u1, u2, ...; every third is from India, the others from Canada. x.posts: [{ id, handle, text, replies, likes, media, quotes }]
 const countryOf = handle => Number(handle.slice(1)) % 3 === 0 ? 'India' : 'Canada', idOf = handle => '9' + handle.slice(1);
 
 async function pretendX({ windowMs, perWindow }) {
   const x = { posts: [], follows: new Set(), lookups: [], refused: 0, mutes: [], list: 'ok', asked: [], given: [] }, certs = certificates();
   let used = 0, reset = 0;
+  const author = handle => ({ user_results: { result: { rest_id: idOf(handle), core: { screen_name: handle }, relationship_perspectives: { following: x.follows.has(handle) } } } });
   const server = https.createServer(certs, (q, r) => {
     let body = '';
     q.on('data', d => { body += d; }).on('end', () => {
@@ -106,7 +108,7 @@ async function pretendX({ windowMs, perWindow }) {
       }
       if (is('HomeTimeline')) return say({ data: { home: { home_timeline_urt: { instructions: [{ type: 'TimelineAddEntries', entries: (url.searchParams.has('from') ? x.posts.slice(Number(url.searchParams.get('from'))).slice(0, 20) : x.posts).map(p => ({ [NEW ? 'entry_id' : 'entryId']: `tweet-${p.id}`, content: { itemContent: { tweet_results: { result: {
         rest_id: p.id, ...(NEW ? { details: { full_text: p.text ?? 'hello' }, counts: { reply_count: p.replies ?? 0, favorite_count: p.likes ?? 0 }, media_entities2: p.media } : { legacy: { ...(p.media && { extended_entities: { media: p.media } }), full_text: p.text ?? 'hello', reply_count: p.replies ?? 0, favorite_count: p.likes ?? 0 } }),
-        core: { user_results: { result: { rest_id: idOf(p.handle), core: { screen_name: p.handle }, relationship_perspectives: { following: x.follows.has(p.handle) } } } },
+        core: author(p.handle), ...(p.quotes && { [NEW ? 'quoted_tweet_results' : 'quoted_status_result']: { result: { rest_id: '1', core: author(p.quotes), ...(NEW ? { details: { full_text: 'quoted' } } : { legacy: { full_text: 'quoted' } }) } } }),
       } } } } })) }] } } } });
       if (is('AboutAccountQuery')) {
         if (Date.now() >= reset) { used = 0; reset = Date.now() + windowMs; }

@@ -30,6 +30,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 - Anything that waits for a server needs a time limit, also for the body: videos are made one at a time, and the feed waits for the community list.
 - LibreWolf's tracking protection (strict) blocks `*.twimg.com` for add-ons without permission for it. Keep it in `manifest.json`, or videos with post fail and pictures lose their photos. Try saving in LibreWolf, not only in Firefox: Firefox's default lets it through.
 - Hidden media (`hiddenMedia` in the settings) goes by X's `id_str`, which stays the same when someone shares a video from another post ("From @someone", `source_status_id_str`), seen live. A new upload gets a new ID. It only hides, never mutes.
+- A quoted post is judged like any other (`quoted` in a post, `look()` in `background/index.js`): if it would be hidden, a stranger's post quoting it is too. Its author is looked up, and muted or blocked, like the author of a repost. Posts by people the user follows stay, with a label on the quoted account (`.excise-quoted`).
 - What people write as their location only decides who is looked up first, never who is blocked.
 - Test muting and blocking on live X only with the `firefox-mcp` test profile, which the user cleared for anything. On any other account, only read and scroll and leave `autoAction` off.
 

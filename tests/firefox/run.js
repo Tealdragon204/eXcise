@@ -57,6 +57,15 @@ async function list() {
     assert.match(await f.page(() => document.querySelector('#hidden-media').textContent), /Nothing yet/);
     await f.tab(feed);
     assert.equal((await load(f)).handles.length, 3);
+    x.posts = [{ id: '11', handle: 'u1', quotes: 'u6' }, { id: '12', handle: 'u3', quotes: 'u6' }, { id: '13', handle: 'u1', quotes: 'u2' }];   // u3 is followed
+    await f.open('https://x.com/home');
+    assert.deepEqual((await load(f)).handles, ['u3', 'u1'], 'a stranger quoting a blocked account is gone');
+    await wait(600);
+    assert.deepEqual(await f.page(() => [...document.querySelectorAll('.excise-quoted')].map(l => {
+      const box = l.closest('[role="link"]'), at = e => e.getBoundingClientRect();
+      return [l.textContent, at(l).top >= at((box.querySelector('[data-testid="User-Name"]') ?? box.querySelector('.by'))).bottom - 1, at(l).bottom <= at(box.querySelector('.text')).top + 1];
+    })), [['🇮🇳 South Asia', true, true], ['🇨🇦 North America', true, true]], 'the quoted account has a label under its name');
+    assert.equal(await f.page(() => document.querySelectorAll('.excise-label').length), 2);
     x.posts = people(100, 1000); x.list = 'stalls';
     const stalled = await load(f);
     assert.equal(stalled.handles.length, 100);

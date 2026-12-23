@@ -175,7 +175,13 @@ function consider(h, seen = false) {
 
 // ── Judging ───────────────────────────────────────────────────────
 
-const look = post => judge({ ...post, self: post.userId === selfId, following: following.get(post.userId) ?? post.following }, aboutFor(post.handle, post.userId), store.settings, topics);
+const lookAlone = post => judge({ ...post, self: post.userId === selfId, following: following.get(post.userId) ?? post.following }, aboutFor(post.handle, post.userId), store.settings, topics);
+// A stranger's post is no better than the one it quotes.
+function look(post) {
+  const j = lookAlone(post), q = post.quoted && j.stranger && j.verdict !== 'hide' && lookAlone(post.quoted);
+  return !q || q.verdict === 'show' ? j : { ...j, verdict: q.verdict, reason: `${q.reason}, quoting @${post.quoted.handle}` };
+}
+const withQuoted = post => post.quoted ? [post, post.quoted] : [post];
 
 function remember(post) {
   const old = posts.get(post.id);
@@ -183,7 +189,8 @@ function remember(post) {
   posts.set(post.id, { ...post, inFeed: old?.inFeed ?? false });
   if (posts.size > POSTS_MAX) posts.delete(posts.keys().next().value);
   following.set(post.userId, post.following);
-  if (post.following) befriend(key(post.handle));
+  if (post.quoted && post.quoted.following !== undefined) following.set(post.quoted.userId, post.quoted.following);
+  for (const p of withQuoted(post)) if (p.following) befriend(key(p.handle));
 }
 
 // The user follows them: no reason left to mute them, or to mention them to the community list.
@@ -194,14 +201,20 @@ function befriend(h) {
   actions.forget(h);
 }
 
-// For posts in a filtered feed: queue what the verdict asks for and note it in the activity list.
-function handle(post) {
-  const j = look(post), h = key(post.handle), about = aboutFor(post.handle, post.userId), { country, region } = resolveCountry(about);
+// For authors in a filtered feed, also quoted ones: look them up, mute or block them.
+function queue(post, j) {
+  const h = key(post.handle), about = aboutFor(post.handle, post.userId);
   const marks = j.stranger && { feed: true, ...(j.topic && { topic: true }) };
   // An answer that is about someone else, though it is new: the post is from before the handle changed hands.
   const saved = store.accounts.get(h);
   if (j.lookup && (saved?.shared || !(Date.now() - saved?.at < DAY))) lookups.add(h, j.lookup, marks || undefined);
   if (marks && about) { mark(h, marks); consider(h, true); }
+}
+
+// For posts in a filtered feed: queue what the verdict asks for and note it in the activity list.
+function handle(post) {
+  for (const p of withQuoted(post)) queue(p, lookAlone(p));
+  const j = look(post), { country, region } = resolveCountry(aboutFor(post.handle, post.userId));
   if (j.verdict === 'show') store.dropDimmed(post.id);
   else store.addActivity({ id: post.id, handle: post.handle, reason: j.reason, country: country ?? region, verdict: j.verdict, text: post.text.slice(0, 200), time: Date.now() });
   return j;
@@ -270,7 +283,7 @@ async function processFeed(op, json) {
   const found = readPosts(json);
   traffic[op].posts = (traffic[op].posts ?? 0) + found.length;
   const filtered = FILTERED_OPS.has(op);   // also while eXcise is off, so that turning it on can hide these posts
-  if (filtered && selfId) await askCommunity(found.filter(p => p.following === false && !following.get(p.userId) && p.userId !== selfId).map(p => p.handle));
+  if (filtered && selfId) await askCommunity(found.flatMap(withQuoted).filter(p => p.following === false && !following.get(p.userId) && p.userId !== selfId).map(p => p.handle));
   found.forEach(remember);
   const inFeed = new Set();
   const removed = filtered && filterFeed(json, op, p => {
@@ -281,8 +294,10 @@ async function processFeed(op, json) {
   const tidied = filtered && store.settings.enabled && store.settings.cleanup.hideWhoToFollow && dropWhoToFollow(json);
   for (const p of found) {
     if (inFeed.has(p.id)) continue;
-    const { lookup } = look(p);
-    if (lookup) lookups.add(p.handle, Math.max(3, lookup));
+    for (const one of withQuoted(p)) {
+      const { lookup } = lookAlone(one);
+      if (lookup) lookups.add(one.handle, Math.max(3, lookup));
+    }
   }
   // Refresh old answers only when nothing more useful is waiting: lowest priority.
   for (const p of found) {
@@ -342,7 +357,7 @@ browser.webRequest.onBeforeRequest.addListener(req => {
   const id = req.requestBody?.formData?.user_id?.[0], did = req.url.match(/friendships\/(create|destroy)\.json/)?.[1];
   if (!id || !did) return;
   following.set(id, did === 'create');
-  if (did === 'create') for (const h of new Set([...posts.values()].filter(p => p.userId === id).map(p => key(p.handle)))) befriend(h);
+  if (did === 'create') for (const h of new Set([...posts.values()].flatMap(withQuoted).filter(p => p.userId === id).map(p => key(p.handle)))) befriend(h);
   tellTabs();
 }, { urls: ['https://x.com/i/api/1.1/friendships/*', 'https://twitter.com/i/api/1.1/friendships/*', 'https://api.x.com/1.1/friendships/*'] }, ['requestBody']);
 
@@ -461,7 +476,7 @@ const MESSAGES = {
       }
       if (!p) return null;
       const j = p.inFeed ? handle(p) : look(p);   // judged again: the settings may have changed since it loaded
-      return { id: p.id, ...describe(p.handle, p.userId), media: p.media, inFeed: p.inFeed, reason: j.reason, verdict: j.verdict === 'hide' && store.settings.action === 'dim' ? 'dim' : j.verdict };
+      return { id: p.id, ...describe(p.handle, p.userId), media: p.media, quoted: p.quoted ? describe(p.quoted.handle, p.quoted.userId) : null, inFeed: p.inFeed, reason: j.reason, verdict: j.verdict === 'hide' && store.settings.action === 'dim' ? 'dim' : j.verdict };
     }).filter(Boolean);
     work();
     return found;

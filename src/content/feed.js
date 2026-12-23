@@ -32,6 +32,21 @@ const postId = article => postPath(article)?.match(/\/status\/(\d+)/)?.[1];
 const handleOn = article => postPath(article)?.match(/^\/(\w+)\/status\//)?.[1];
 const atName = e => [...e.querySelectorAll('span[dir="ltr"]')].find(s => /^@\w+$/.test(s.textContent.trim()));
 const nameOn = article => isNew(article) ? atName(article)?.closest('a')?.parentElement ?? article.querySelector('[id$="-author"]') : article.querySelector('[data-testid="User-Name"]');
+// The name in the post this one quotes.
+function quotedName(article) {
+  const quote = article.querySelector('article');
+  return isNew(article) ? quote && atName(quote) : [...article.querySelectorAll('[role="link"] [data-testid="User-Name"]')].find(n => n !== nameOn(article)) ?? null;
+}
+// Its label goes under the line that also holds the picture and the time. The new site has several boxes around that line; it belongs in
+// the first one that puts things below each other, as the margins are on one further out.
+function quotedHead(article, name) {
+  if (!isNew(article)) return name;
+  const quote = name.closest('article'), time = quote.querySelector('[data-base-ui-tooltip-trigger]');
+  const sideways = box => { const s = getComputedStyle(box); return s.display.endsWith('flex') && s.flexDirection.startsWith('row'); };
+  let e = name;
+  while (e.parentElement !== quote && (!e.contains(time) || sideways(e.parentElement))) e = e.parentElement;
+  return e;
+}
 // The line with the name, the time and the "More" button. None for the opened post, whose name already has lines below it.
 function headOn(article, name) {
   if (postId(article) === openedPost()) return null;
@@ -75,12 +90,12 @@ function labelTitle(a) {
   ].filter(Boolean).join('\n');
 }
 
-// below: the line to put it under, otherwise it goes last in `parent`.
-function drawLabel(parent, a, below) {
-  let el = (parent.closest('article') ?? parent).querySelector('.excise-label');
+// below: the line to put it under, otherwise it goes last in `parent`. old: the label to use again.
+function drawLabel(parent, a, below, old = (parent.closest('article') ?? parent).querySelector('.excise-label'), kind = 'excise-label') {
+  let el = old;
   if (!el) {
     el = document.createElement('button');
-    el.className = 'excise-label';
+    el.className = kind;
   }
   if (below ? below.nextElementSibling !== el : el.parentElement !== parent) { if (below) below.after(el); else parent.append(el); }
   el.classList.toggle('excise-line', !!below);
@@ -168,10 +183,10 @@ function drawSave(article, p) {
 // ── Drawing ───────────────────────────────────────────────────────
 
 const CSS = `
-  .excise-label { all: unset; align-self: flex-start; width: fit-content; margin-left: 4px; white-space: nowrap; cursor: pointer; font: 13px/1.5 system-ui, sans-serif; color: rgb(113,118,123); }
-  .excise-label.excise-line { margin-left: 0; }
-  .excise-label:hover, .excise-label:focus-visible { text-decoration: underline; }
-  .excise-label.excise-ok { color: rgb(0,150,100); }
+  .excise-label, .excise-quoted { all: unset; align-self: flex-start; width: fit-content; margin-left: 4px; white-space: nowrap; cursor: pointer; font: 13px/1.5 system-ui, sans-serif; color: rgb(113,118,123); }
+  .excise-line { margin-left: 0; }
+  :is(.excise-label, .excise-quoted):is(:hover, :focus-visible) { text-decoration: underline; }
+  .excise-ok { color: rgb(0,150,100); }
   .excise-save { all: unset; display: flex; align-items: center; margin-left: 12px; cursor: pointer; }
   .excise-save svg { width: 18.75px; height: 18.75px; fill: rgb(113,118,123); }
   .excise-save:hover svg, .excise-save:focus-visible svg { fill: rgb(29,155,240); }
@@ -197,23 +212,25 @@ function mark(article, verdict) {
   else if (cell.dataset.excise !== verdict) cell.dataset.excise = verdict;
 }
 
-const drawn = new WeakMap();   // article -> post id last drawn; X reuses articles for other posts
+const drawn = new WeakMap();   // article -> post id last drawn, and whether its quote was there; X reuses articles for other posts
+const drawnAs = (article, id) => id + (quotedName(article) ? ' with quote' : '');
 
 async function drawPosts(all) {
   const todo = new Map(), ids = [], handles = {};
   for (const article of allPosts()) {
     const id = postId(article);
     ids.push(id);
-    if (id && (all || drawn.get(article) !== id || !article.querySelector('.excise-label'))) { todo.set(article, id); handles[id] = handleOn(article); }
+    if (id && (all || drawn.get(article) !== drawnAs(article, id) || !article.querySelector('.excise-label'))) { todo.set(article, id); handles[id] = handleOn(article); }
   }
   if (!todo.size) return;
   const info = new Map((await ask({ type: 'posts', ids: [...new Set(todo.values())], handles })).map(p => [p.id, p]));
   for (const [article, id] of todo) {
     if (postId(article) !== id) continue;   // changed while we were asking
-    drawn.set(article, id);
+    drawn.set(article, drawnAs(article, id));
     const p = info.get(id);
     [...article.querySelectorAll('.excise-label')].slice(1).forEach(l => l.remove());
-    const name = nameOn(article);
+    const name = nameOn(article), quoted = p?.quoted && settings.enabled && quotedName(article), old = article.querySelector('.excise-quoted');
+    if (quoted) drawLabel(quoted, p.quoted, quotedHead(article, quoted), old, 'excise-quoted'); else old?.remove();
     if (!p || !settings.enabled) { mark(article, 'show'); article.querySelector('.excise-label')?.remove(); drawSave(article, null); continue; }
     mark(article, !hidesHere() || spared(id, ids) || !p.inFeed ? 'show' : p.verdict);
     const head = name && headOn(article, name);
