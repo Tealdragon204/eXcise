@@ -85,7 +85,7 @@ const PAGE = `<!doctype html><title>X</title><body>${NEW ? '<nav><a aria-label="
   };
 </script>`;
 
-// Accounts are u1, u2, ...; every third is from India, the others from Canada. x.posts: [{ id, handle, text, replies, likes }]
+// Accounts are u1, u2, ...; every third is from India, the others from Canada. x.posts: [{ id, handle, text, replies, likes, media }]
 const countryOf = handle => Number(handle.slice(1)) % 3 === 0 ? 'India' : 'Canada', idOf = handle => '9' + handle.slice(1);
 
 async function pretendX({ windowMs, perWindow }) {
@@ -105,7 +105,7 @@ async function pretendX({ windowMs, perWindow }) {
         return say({ results: Object.fromEntries(handles.map(h => [h, { l: countryOf(h), d: `${countryOf(h)} App Store`, a: true, t: Math.floor(Date.now() / 1000) - 60, id: idOf(h) }])) });
       }
       if (is('HomeTimeline')) return say({ data: { home: { home_timeline_urt: { instructions: [{ type: 'TimelineAddEntries', entries: (url.searchParams.has('from') ? x.posts.slice(Number(url.searchParams.get('from'))).slice(0, 20) : x.posts).map(p => ({ [NEW ? 'entry_id' : 'entryId']: `tweet-${p.id}`, content: { itemContent: { tweet_results: { result: {
-        rest_id: p.id, ...(NEW ? { details: { full_text: p.text ?? 'hello' }, counts: { reply_count: p.replies ?? 0, favorite_count: p.likes ?? 0 } } : { legacy: { full_text: p.text ?? 'hello', reply_count: p.replies ?? 0, favorite_count: p.likes ?? 0 } }),
+        rest_id: p.id, ...(NEW ? { details: { full_text: p.text ?? 'hello' }, counts: { reply_count: p.replies ?? 0, favorite_count: p.likes ?? 0 }, media_entities2: p.media } : { legacy: { ...(p.media && { extended_entities: { media: p.media } }), full_text: p.text ?? 'hello', reply_count: p.replies ?? 0, favorite_count: p.likes ?? 0 } }),
         core: { user_results: { result: { rest_id: idOf(p.handle), core: { screen_name: p.handle }, relationship_perspectives: { following: x.follows.has(p.handle) } } } },
       } } } } })) }] } } } });
       if (is('AboutAccountQuery')) {

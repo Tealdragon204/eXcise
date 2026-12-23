@@ -43,6 +43,20 @@ async function list() {
     const page = await f.tab(); await f.ask({ type: 'set', changes: { label: 'region' } }); await f.tab(page); await wait(500);   // draws all again
     assert.deepEqual(await f.page(() => [...document.querySelector('article').querySelectorAll('.excise-label')].map(l => l.className)), ['excise-label excise-line'], 'one left by an earlier version goes');
     assert.ok(!x.leaked, 'no cookies and no add-on address sent');
+    const media = [{ id_str: '77', type: 'video', media_url_https: 'https://x.com/77' }];
+    x.posts = [{ id: '1', handle: 'u1', media }, { id: '2', handle: 'u2', media }, { id: '4', handle: 'u4' }];
+    await f.open('https://x.com/home'); await load(f); await wait(500);
+    await f.click('.excise-label');
+    await f.page(() => [...document.querySelectorAll('.excise-menu button')].find(b => b.textContent === 'Hide this video everywhere').click());
+    await wait(500);
+    assert.equal(await f.page(() => document.querySelectorAll('[data-excise=hide]').length), 2, 'both posts with the video go at once');
+    assert.deepEqual((await load(f)).handles, ['u4'], 'and stay away');
+    const feed = await f.tab(); await f.openSettings();
+    assert.match(await f.page(() => document.querySelector('#hidden-media').textContent), /A video posted by @u1.*Show again/);
+    await f.click('#hidden-media button'); await wait(300);
+    assert.match(await f.page(() => document.querySelector('#hidden-media').textContent), /Nothing yet/);
+    await f.tab(feed);
+    assert.equal((await load(f)).handles.length, 3);
     x.posts = people(100, 1000); x.list = 'stalls';
     const stalled = await load(f);
     assert.equal(stalled.handles.length, 100);

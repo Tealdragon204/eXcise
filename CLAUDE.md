@@ -29,6 +29,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 - An account's mute is noted as `sent` and saved before it goes out, so that one whose answer got lost still shows up in Activity and can be undone.
 - Anything that waits for a server needs a time limit, also for the body: videos are made one at a time, and the feed waits for the community list.
 - LibreWolf's tracking protection (strict) blocks `*.twimg.com` for add-ons without permission for it. Keep it in `manifest.json`, or videos with post fail and pictures lose their photos. Try saving in LibreWolf, not only in Firefox: Firefox's default lets it through.
+- Hidden media (`hiddenMedia` in the settings) goes by X's `id_str`, which stays the same when someone shares a video from another post ("From @someone", `source_status_id_str`), seen live. A new upload gets a new ID. It only hides, never mutes.
 - What people write as their location only decides who is looked up first, never who is blocked.
 - Test muting and blocking on live X only with the `firefox-mcp` test profile, which the user cleared for anything. On any other account, only read and scroll and leave `autoAction` off.
 

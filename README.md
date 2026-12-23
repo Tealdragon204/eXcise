@@ -9,6 +9,7 @@ A Firefox extension for a calmer X feed.
 - Remembers every answer, and can save them to a file for friends to load, so nobody checks the same account twice.
 - Hides ragebait: posts about groups of people, or your topics, that get many replies for their likes. No word list to keep up.
 - Can hide posts X marks as sensitive.
+- Hides a video, GIF or photo you are tired of, in every post that shares it. Copies uploaded anew are not recognized.
 - Can mute or block those accounts on X, so your phone feed improves too. Off by default, with a log and Undo.
 - Can end the home feed after 10 to 100 posts. A button loads more, after a wait you choose.
 - Saves videos as MP4 files in the quality you pick, and GIFs as MP4 or real `.gif` files, to share with people who don't have X.

@@ -9,6 +9,7 @@ const DEFAULT_SETTINGS = {
   blocked:    {},       // { [country or region]: 'all' | 'topics' | 'off' }; a country beats its region
   whitelist:  [],
   hideRagebait: true,   // see isRagebait
+  hiddenMedia: [],      // { id, kind, handle, post, time }: posts with this video, GIF or photo are hidden
   hideSensitive: false, // posts X itself marks as possibly sensitive
   community:  false,    // ask the X-Posed list for countries; it learns the handles
   autoAction: 'off',    // off | mute | block
@@ -157,6 +158,8 @@ function judge(post, about, settings, topics) {
 
   const lookup = about ? 0 : topic && Object.values(settings.blocked).some(m => m !== 'off') ? 1 : claimsBlocked(post.location, settings) ? 2 : 3;
 
+  const media = settings.hiddenMedia.find(h => post.media?.some(m => m.id === h.id));
+  if (media) return say('hide', `A ${media.kind} you hid`, lookup);
   if (anywhere) return say('hide', anywhere.name, about ? 0 : 2);
   if (mode === 'all' || (mode === 'topics' && topic)) return say('hide', country ?? region, 0);
   if (settings.hideRagebait && isRagebait(post, topic)) return say('hide', 'Ragebait', lookup);

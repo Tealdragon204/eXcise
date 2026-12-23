@@ -121,6 +121,12 @@ function openMenu(anchor, a) {
     const on = ['all', 'topics'].includes(settings.blocked[name]);
     items.push([on ? `Stop hiding ${name}` : `Hide everything from ${name}`, { type: 'place', name, mode: on ? 'off' : 'all' }]);
   }
+  const all = a.media ?? [];
+  for (const { id, kind } of all) {
+    const same = all.filter(m => m.kind === kind), what = same.length > 1 ? `${kind} ${same.findIndex(m => m.id === id) + 1}` : `this ${kind}`;
+    const hidden = settings.hiddenMedia.some(h => h.id === id);
+    items.push([hidden ? `Stop hiding ${what}` : `Hide ${what} everywhere`, { type: 'media', ...(hidden ? { remove: id } : { add: { id, kind, handle: a.handle, post: a.id } }) }]);
+  }
   showMenu(anchor, items.map(([text, msg]) => [text, () => ask(msg)]));
 }
 addEventListener('click', e => { if (menu && !menu.contains(e.target)) closeMenu(); }, true);

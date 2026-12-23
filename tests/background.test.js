@@ -62,6 +62,21 @@ test('known blocked accounts never reach the page; followed and own posts do', a
   const { activity } = await b.send({ type: 'status' });
   assert.deepEqual(activity.map(a => [a.id, a.handle, a.reason]), [['1', 'Bad', 'India']]);
 });
+test('a video hidden once is gone from every post, and never leads to a mute', async () => {
+  const b = await start({ settings: { ...blockIndia, autoAction: 'mute' }, stored: { 'a:ann': { source: 'Canada App Store' }, 'a:bob': { source: 'Canada App Store' } } });
+  const video = (id, handle) => { const e = entry(id, handle, 'x'); e.content.itemContent.tweet_results.result.legacy.extended_entities = { media: [{ id_str: '7', type: 'video', media_url_https: 'https://x/7' }] }; return e; };
+  assert.equal(shown(await b.respond('HomeTimeline', home(video('1', 'Ann'), entry('2', 'Bob', 'x')))), '1,2');
+  const [p] = await b.send({ type: 'posts', ids: ['1'] });
+  assert.deepEqual(p.media.map(m => ({ ...m })), [{ id: '7', kind: 'video' }]);
+  await b.send({ type: 'media', add: { ...p.media[0], handle: 'Ann', post: '1' } });
+  assert.equal((await b.send({ type: 'posts', ids: ['1'] }))[0].verdict, 'hide', 'also on the page already open');
+  assert.equal(shown(await b.respond('HomeTimeline', home(video('3', 'Bob'), entry('4', 'Bob', 'x')))), '4');
+  assert.equal(b.storage.settings.hiddenMedia.length, 1);
+  await tick();
+  assert.ok(!b.calls.some(c => /mutes|blocks/.test(c.url)));
+  await b.send({ type: 'media', remove: '7' });
+  assert.equal(shown(await b.respond('HomeTimeline', home(video('5', 'Bob')))), '5');
+});
 test('profile pages are never filtered', async () => {
   const b = await start({ settings: blockIndia, stored: { 'a:bad': IN } });
   assert.equal(shown(await b.respond('UserTweets', home(entry('1', 'Bad', 'x')))), '1');

@@ -62,6 +62,13 @@ test('followed, own and whitelisted accounts are always shown; followed ones are
   for (const p of [{ following: true }, { self: true }, { handle: 'Friend' }])
     assert.deepEqual(run({ ...p, text: 'election airdrop' }, IN), ['show', 0]);
 });
+test('a video the user hid is hidden from every stranger, not from people they follow', () => {
+  const over = { hiddenMedia: [{ id: '7', kind: 'video' }] }, media = [{ id: '6', kind: 'photo' }, { id: '7', kind: 'video' }];
+  assert.deepEqual(run({ media }, US, over), ['hide', 0]);
+  assert.equal(judge(post({ media }), US, settings(over), topics).reason, 'A video you hid');
+  assert.deepEqual(run({ media: [media[0]] }, US, over), ['show', 0]);
+  assert.deepEqual(run({ media, following: true }, US, over), ['show', 0]);
+});
 test('blocked country hides everything', () => assert.deepEqual(run({}, IN), ['hide', 0]));
 test('other countries are shown', () => assert.deepEqual(run({ text: 'election' }, US), ['show', 0]));
 test('blocked region covers its countries', () =>

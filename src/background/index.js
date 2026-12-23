@@ -461,7 +461,7 @@ const MESSAGES = {
       }
       if (!p) return null;
       const j = p.inFeed ? handle(p) : look(p);   // judged again: the settings may have changed since it loaded
-      return { id: p.id, ...describe(p.handle, p.userId), inFeed: p.inFeed, reason: j.reason, verdict: j.verdict === 'hide' && store.settings.action === 'dim' ? 'dim' : j.verdict };
+      return { id: p.id, ...describe(p.handle, p.userId), media: p.media, inFeed: p.inFeed, reason: j.reason, verdict: j.verdict === 'hide' && store.settings.action === 'dim' ? 'dim' : j.verdict };
     }).filter(Boolean);
     work();
     return found;
@@ -491,6 +491,10 @@ const MESSAGES = {
   whitelist({ add = [], remove = [] }) {
     const gone = new Set(remove.map(key));
     return changeSettings({ whitelist: [...new Set([...store.settings.whitelist, ...add].map(key))].filter(h => !gone.has(h)) });
+  },
+  media({ add, remove }) {
+    const others = store.settings.hiddenMedia.filter(h => h.id !== (add?.id ?? remove));
+    return changeSettings({ hiddenMedia: add ? [{ ...add, time: Date.now() }, ...others] : others });
   },
   place({ name, mode }) {
     const blocked = { ...store.settings.blocked, [name]: mode };

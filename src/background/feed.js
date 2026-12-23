@@ -44,6 +44,10 @@ function previewOf(t) {
 const mediaOf = t => t?.legacy?.extended_entities?.media
   ?? attempt(() => Object.values(JSON.parse(previewOf(t).say('unified_card')).media_entities)) ?? [];
 
+// X gives a video the same ID in every post that shares it from another one ("From @someone"), not when somebody uploads it anew.
+const KINDS = { video: 'video', animated_gif: 'GIF', photo: 'photo' };
+const mediaIds = t => mediaOf(t).filter(m => m.id_str && Object.hasOwn(KINDS, m.type)).map(m => ({ id: m.id_str, kind: KINDS[m.type] }));
+
 // Videos and GIFs of one post: { media: its place among the post's images, gif, handle, id, nth, of, ms, versions: [{ url, bitrate }] }, best version first.
 function ownFiles(t) {
   const files = mediaOf(t).map((m, media) => ({
@@ -140,6 +144,7 @@ function toPost(itemContent) {
     replies: t.legacy?.reply_count ?? 0, likes: t.legacy?.favorite_count ?? 0,
     text: [ownText(t), ownText(quoted)].filter(Boolean).join('\n'),
     files: [...ownFiles(t), ...ownFiles(quoted)],
+    media: [...mediaIds(t), ...mediaIds(quoted)],
     card: attempt(() => toCard(t)),   // only for saving: an odd post must not stop the filter
   };
 }

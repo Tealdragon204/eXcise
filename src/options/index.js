@@ -75,6 +75,14 @@ function drawTopics() {
   }));
 }
 
+function drawMedia() {
+  const items = settings.hiddenMedia.map(m => el('li', {},
+    el('div', {}, `A ${m.kind} posted by `, profile(m.handle), el('small', { textContent: when(m.time) })),
+    el('a', { href: `https://x.com/i/status/${encodeURIComponent(m.post)}`, target: '_blank', rel: 'noreferrer', textContent: 'Open' }),
+    el('button', { textContent: 'Show again', onclick: async () => { settings = await ask({ type: 'media', remove: m.id }); drawMedia(); } })));
+  $('hidden-media').replaceChildren(...(items.length ? items : [el('li', { textContent: 'Nothing yet.' })]));
+}
+
 // ── X page ────────────────────────────────────────────────────────
 
 const CLEANUP = {
@@ -140,7 +148,7 @@ function drawSettings() {
   for (const id of ['enabled', 'hideRagebait', 'hideSensitive', 'community']) $(id).checked = settings[id];
   for (const id of ['action', 'label', 'autoAction', 'stopAfter', 'stopWait']) $(id).value = settings[id];
   $('whitelist').value = settings.whitelist.join('\n');
-  drawPlaces(); drawTopics(); drawCleanup();
+  drawPlaces(); drawTopics(); drawMedia(); drawCleanup();
 }
 
 // Picks up changes made on X since this tab was last used.

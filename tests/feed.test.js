@@ -14,7 +14,7 @@ const ids = j => j.data.home.home_timeline_urt.instructions[0].entries.map(e => 
 test('reads id, handle, following and text', () => {
   const [p] = readPosts(home(entry(tweet('1', 'Ann', 'hi', { following: true }))));
   const { card, ...rest } = p;
-  assert.deepEqual(rest, { id: '1', handle: 'Ann', userId: 'u-Ann', following: true, sensitive: false, location: '', replies: 0, likes: 0, text: 'hi', files: [] });
+  assert.deepEqual(rest, { id: '1', handle: 'Ann', userId: 'u-Ann', following: true, sensitive: false, location: '', replies: 0, likes: 0, text: 'hi', files: [], media: [] });
 });
 test('reads reply and like counts, of the original for a repost', () => {
   const orig = tweet('2', 'Bob', 'original', {}, { reply_count: 30, favorite_count: 40 });
@@ -25,6 +25,11 @@ test('a repost is judged by its original author', () => {
   const orig = tweet('2', 'Bob', 'original');
   const posts = readPosts(home(entry(tweet('1', 'Ann', 'RT @Bob', { following: true }, { retweeted_status_result: { result: orig } }))));
   assert.deepEqual(posts.map(p => [p.id, p.handle, p.following]), [['2', 'Bob', false]]);
+});
+test('reads which photos, videos and GIFs a post shows, also in the post it quotes', () => {
+  const m = (id_str, type) => ({ id_str, type, media_url_https: 'https://x/' + id_str }), quoted = tweet('2', 'Bob', 'y', {}, { extended_entities: { media: [m('9', 'animated_gif')] } });
+  const [p] = readPosts(home(entry(tweet('1', 'Ann', 'x', { fields: { quoted_status_result: { result: quoted } } }, { extended_entities: { media: [m('7', 'video'), m('8', 'photo')] } }))));
+  assert.deepEqual(p.media, [{ id: '7', kind: 'video' }, { id: '8', kind: 'photo' }, { id: '9', kind: 'GIF' }]);
 });
 test('unwraps limited-visibility posts', () =>
   assert.equal(readPosts(home(entry({ ...{ rest_id: 'x' }, __typename: 'TweetWithVisibilityResults', tweet: tweet('3', 'Cat', 'hey') })))[0].handle, 'Cat'));
@@ -120,7 +125,7 @@ const freshHome = (...entries) => ({ data: { home: { home_timeline_urt: { instru
 const film = { type: 'video', media_url_https: 'https://pbs.twimg.com/a.jpg', original_info: { width: 720, height: 405 }, video_info: { duration_millis: 1000, variants: [{ content_type: 'video/mp4', bitrate: 5, url: 'https://video.twimg.com/a.mp4' }] } };
 
 test('new site: reads a post like the old one', () => {
-  const [{ card, files, ...p }] = readPosts(freshHome(freshEntry(fresh('1', 'Ann', 'hi &amp; bye', { media_entities2: [film] }))));
+  const [{ card, files, media, ...p }] = readPosts(freshHome(freshEntry(fresh('1', 'Ann', 'hi &amp; bye', { media_entities2: [film] }))));
   assert.deepEqual({ ...p }, { id: '1', handle: 'Ann', userId: 'u-Ann', following: false, sensitive: true, location: 'Oslo', replies: 30, likes: 40, text: 'hi & bye' });
   assert.equal(files[0].versions[0].url, 'https://video.twimg.com/a.mp4');
   assert.deepEqual([card.name, card.verified, card.time, card.images.length], ['Ann!', true, 1797952061000, 1]);
