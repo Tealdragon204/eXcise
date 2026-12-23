@@ -28,7 +28,7 @@ test('posts are hidden on the feed, search and replies only', () => {
 
 test('hiding For You leaves the toolbar of the post box alone: X marks that as a list of tabs too', () => {
   const { cleanupCss } = load(['content/cleanup.js'], ['cleanupCss']);
-  assert.match(cleanupCss({ hideForYouTab: true }), /:first-child:has\(\[role="tab"\]\) \{ display: none/);
+  assert.match(cleanupCss({ hideForYouTab: true }), /:first-child:has\(\[role="tab"\]\)[,\s]/);
 });
 
 test('in a conversation, what the opened post answers stays', () => {

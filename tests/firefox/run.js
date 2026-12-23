@@ -1,6 +1,7 @@
 'use strict';
 // eXcise in a real Firefox against a pretend X. Takes a minute and needs Firefox and openssl, so it is not part of `node --test`:
 //   node tests/firefox/run.js [name of one test]
+// SITE=new runs it against X's rebuilt site.
 const assert = require('node:assert'), fs = require('node:fs'), path = require('node:path'), { startFirefox, tempDir, wait } = require('./firefox'), { pretendX, countryOf } = require('./pretend-x');
 const people = (n, from) => Array.from({ length: n }, (_, i) => ({ id: String(1000 + from + i), handle: `u${from + i}` }));
 const load = f => f.page(() => (window.wrappedJSObject ?? window).load());

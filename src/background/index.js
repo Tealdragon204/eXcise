@@ -9,7 +9,7 @@ const EXTENSION = browser.runtime.getURL('');
 const posts = new Map();       // id -> post, newest last; `inFeed` once it passed through a filtered feed
 const following = new Map();   // user id -> whether the user follows them, as last seen
 let topics = [];
-let lookupId = 'TzOG2twZEfhr9KmClvVVqA';   // X changes this now and then; see learnFrom()
+let lookupId = 'TzOG2twZEfhr9KmClvVVqA', lookupWith = {};   // X changes the ID now and then, and the variables that go with it; see learnFrom()
 let selfId = null;
 
 const key = handle => handle.toLowerCase();
@@ -67,7 +67,7 @@ const lookups = createLookups({
   now: Date.now, sleep,
   async fetchAbout(screenName) {
     const q = new URLSearchParams({
-      variables: JSON.stringify({ screenName }),
+      variables: JSON.stringify({ ...lookupWith, screenName }),
       features: JSON.stringify({ hidden_profile_subscriptions_enabled: true }),
     });
     const r = await callX(`https://x.com/i/api/graphql/${lookupId}/AboutAccountQuery?${q}`);
@@ -296,13 +296,13 @@ async function processFeed(op, json) {
 function learnFrom(url, json) {
   const about = readAbout(json);
   if (!about) return;
-  const id = url.match(/graphql\/([^/]+)\//)[1];
+  const id = url.match(/graphql\/([^/]+)\//)[1], { screenName: name, ...others } = JSON.parse(new URL(url).searchParams.get('variables'));
   if (id !== lookupId || lookups.status().broken) {
     lookupId = id;
-    browser.storage.local.set({ lookupId });
+    lookupWith = others;
+    browser.storage.local.set({ lookupId, lookupWith });
     lookups.resume();
   }
-  const name = JSON.parse(new URL(url).searchParams.get('variables')).screenName;
   learnAccount(name, about, lookups.drop(name));
   work();
 }
@@ -312,10 +312,10 @@ const traffic = {};   // op -> { requests, read, posts, errors }
 let pages = 0;
 browser.webRequest.onBeforeRequest.addListener(req => {
   const op = req.url.match(/\/graphql\/[^/]+\/(\w+)/)?.[1];
-  if (!op || req.originUrl?.startsWith(EXTENSION)) return;
+  if (!op || req.method === 'OPTIONS' || req.originUrl?.startsWith(EXTENSION)) return;   // OPTIONS: the browser asks api.x.com first whether it may
   const seen = traffic[op] ??= { requests: 0 };
   seen.requests++;
-  if (op !== 'AboutAccountQuery' && op !== 'TweetDetail' && !/Timeline|Tweets|Replies|Media|Likes|Bookmarks/.test(op)) return;
+  if (op !== 'AboutAccountQuery' && op !== 'TweetDetail' && !/Timeline|Tweets|Replies|Media|Likes|Bookmarks|SearchBy|PostSearch/.test(op)) return;
 
   const f = browser.webRequest.filterResponseData(req.requestId), chunks = [];
   f.ondata = e => chunks.push(e.data);
@@ -335,7 +335,7 @@ browser.webRequest.onBeforeRequest.addListener(req => {
     f.write(changed ?? original);   // whatever went wrong, the page still gets X's data
     f.close();
   };
-}, { urls: ['https://x.com/i/api/graphql/*', 'https://twitter.com/i/api/graphql/*'], types: ['xmlhttprequest'] }, ['blocking']);
+}, { urls: ['https://x.com/i/api/graphql/*', 'https://twitter.com/i/api/graphql/*', 'https://api.x.com/graphql/*'], types: ['xmlhttprequest'] }, ['blocking']);
 
 // The user pressing Follow or Unfollow counts at once, not only when X next sends one of that account's posts.
 browser.webRequest.onBeforeRequest.addListener(req => {
@@ -344,7 +344,7 @@ browser.webRequest.onBeforeRequest.addListener(req => {
   following.set(id, did === 'create');
   if (did === 'create') for (const h of new Set([...posts.values()].filter(p => p.userId === id).map(p => key(p.handle)))) befriend(h);
   tellTabs();
-}, { urls: ['https://x.com/i/api/1.1/friendships/*', 'https://twitter.com/i/api/1.1/friendships/*'] }, ['requestBody']);
+}, { urls: ['https://x.com/i/api/1.1/friendships/*', 'https://twitter.com/i/api/1.1/friendships/*', 'https://api.x.com/1.1/friendships/*'] }, ['requestBody']);
 
 // Requests from an extension carry its own address as Origin, which X refuses for mutes and blocks.
 browser.webRequest.onBeforeSendHeaders.addListener(req => {
@@ -453,10 +453,16 @@ const MESSAGES = {
   settings: () => store.settings,
   set: m => changeSettings(m.changes),
   posts(m) {
-    const found = m.ids.map(id => posts.get(id)).filter(Boolean).map(p => {
+    const found = m.ids.map(id => {
+      const p = posts.get(id), handleName = m.handles?.[id];
+      if (!p && /^\w{1,15}$/.test(handleName)) {   // on the page, but X's data for it never came by here: label it by the name it shows
+        if (!store.accounts.has(key(handleName))) lookups.add(handleName, 3);
+        return { id, ...describe(handleName), inFeed: false, reason: null, verdict: 'show', unseen: true };
+      }
+      if (!p) return null;
       const j = p.inFeed ? handle(p) : look(p);   // judged again: the settings may have changed since it loaded
       return { id: p.id, ...describe(p.handle, p.userId), inFeed: p.inFeed, reason: j.reason, verdict: j.verdict === 'hide' && store.settings.action === 'dim' ? 'dim' : j.verdict };
-    });
+    }).filter(Boolean);
     work();
     return found;
   },
@@ -534,6 +540,7 @@ const ready = (async () => {
   await store.load();
   notes = [...(store.saved.notes ?? []), ...notes];
   lookupId = store.saved.lookupId ?? lookupId;
+  lookupWith = store.saved.lookupWith ?? lookupWith;
   lookups.restore(store.saved.waiting);
   actions.restore(store.saved.actions);
   topics = compileTopics(store.settings.topics);

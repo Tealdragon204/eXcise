@@ -5,31 +5,41 @@ const { execFileSync } = require('node:child_process'), { tempDir } = require('.
 
 function certificates() {
   const dir = tempDir('certs'), at = n => path.join(dir, n), ssl = (...a) => execFileSync('openssl', a, { cwd: dir, stdio: 'ignore' });
-  fs.writeFileSync(at('ext'), 'subjectAltName=DNS:x.com,DNS:x-posed-cache.xaitax.workers.dev\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth');
+  fs.writeFileSync(at('ext'), 'subjectAltName=DNS:x.com,DNS:api.x.com,DNS:x-posed-cache.xaitax.workers.dev\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth');
   ssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '2', '-subj', '/CN=eXcise test', '-addext', 'basicConstraints=critical,CA:TRUE');
   ssl('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'key.pem', '-out', 'request', '-subj', '/CN=x.com');
   ssl('x509', '-req', '-in', 'request', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-days', '2', '-extfile', 'ext', '-out', 'cert.pem');
   return { ca: fs.readFileSync(at('ca.pem'), 'utf8'), key: fs.readFileSync(at('key.pem')), cert: fs.readFileSync(at('cert.pem')) };
 }
 
+// SITE=new acts like X's rebuilt site (late 2026): other addresses, names and markup, copied from its public pages.
+const NEW = process.env.SITE === 'new';
+const FEED = NEW ? 'https://api.x.com/graphql/AAA/HomeTimeline' : '/i/api/graphql/AAA/HomeTimeline';
+
 // Only what eXcise needs of X's page. load() gets the feed like X does and draws it.
-const PAGE = `<!doctype html><title>X</title><body><a data-testid="AppTabBar_Profile_Link" href="/me"></a><div data-testid="primaryColumn"><div aria-label="Home timeline" id="feed"></div></div><script>
+const PAGE = `<!doctype html><title>X</title><body>${NEW ? '<nav><a aria-label="Profile" href="/me"></a></nav><main><ul id="feed" style="margin:0;padding:0;list-style:none"></ul></main>' : '<a data-testid="AppTabBar_Profile_Link" href="/me"></a><div data-testid="primaryColumn"><div aria-label="Home timeline" id="feed"></div></div>'}<script>
+  const row = (handle, id, n) => {
+    const cell = document.createElement('${NEW ? 'li' : 'div'}'), at = '/' + handle + '/status/' + id;
+    ${NEW ? `cell.dataset.index = n;
+    cell.innerHTML = '<div role="article" data-href="' + at + '"><a aria-hidden="true" href="' + at + '"></a><article role="none"><div id="_r_' + n + '_-author"><span><a href="/' + handle + '"><div>Name</div></a></span><span><a href="/' + handle + '"><span dir="ltr">@' + handle + '</span></a></span></div><a id="_r_' + n + '_-time" href="' + at + '">2h</a><div role="group"><div data-engagement-action="reply"><button></button></div></div></article></div>';`
+    : `cell.dataset.testid = 'cellInnerDiv';
+    cell.innerHTML = '<article data-testid="tweet"><div data-testid="User-Name">' + handle + '</div><a href="' + at + '"><time>now</time></a><div role="group"><button data-testid="reply"></button></div></article>';`}
+    return cell;
+  };
   window.load = async () => {
     const start = performance.now();
-    const json = await new Promise((done, failed) => { const q = new XMLHttpRequest(); q.open('GET', '/i/api/graphql/AAA/HomeTimeline'); q.onload = () => done(JSON.parse(q.responseText)); q.onerror = failed; q.send(); });
+    const json = await new Promise((done, failed) => { const q = new XMLHttpRequest(); q.open('GET', '${FEED}'); q.onload = () => done(JSON.parse(q.responseText)); q.onerror = failed; q.send(); });
     const took = Math.round(performance.now() - start), entries = json.data.home.home_timeline_urt.instructions[0].entries;
     for (const e of entries) {
-      const post = e.content.itemContent.tweet_results.result, handle = post.core.user_results.result.core.screen_name, cell = document.createElement('div');
-      cell.dataset.testid = 'cellInnerDiv';
-      cell.innerHTML = '<article data-testid="tweet"><div data-testid="User-Name">' + handle + '</div><a href="/' + handle + '/status/' + post.rest_id + '"><time>now</time></a><div role="group"><button data-testid="reply"></button></div></article>';
-      feed.append(cell);
+      const post = e.content.itemContent.tweet_results.result, handle = post.core.user_results.result.core.screen_name;
+      feed.append(row(handle, post.rest_id, feed.children.length));
     }
     return { took, handles: entries.map(e => e.content.itemContent.tweet_results.result.core.user_results.result.core.screen_name) };
   };
   // Like X's own list: only posts near the screen exist, each at a fixed place, and more are fetched near the end.
   // uneven: X takes a post for 250 pixels until it has drawn it, then moves everything below and scrolls along.
   window.endless = async uneven => {
-    const all = [], high = [], drawn = new Map(), list = document.createElement('div');
+    const all = [], high = [], drawn = new Map(), list = document.createElement('${NEW ? 'ul' : 'div'}');
     const guess = uneven ? 250 : 300, real = i => uneven ? 300 + i * 137 % 400 : 300;
     let fetching = false;
     window.fetches = 0;
@@ -38,7 +48,7 @@ const PAGE = `<!doctype html><title>X</title><body><a data-testid="AppTabBar_Pro
     const more = async () => {
       if (fetching) return;
       fetching = true; window.fetches++;
-      const json = await new Promise(done => { const q = new XMLHttpRequest(); q.open('GET', '/i/api/graphql/AAA/HomeTimeline?from=' + all.length); q.onload = () => done(JSON.parse(q.responseText)); q.send(); });
+      const json = await new Promise(done => { const q = new XMLHttpRequest(); q.open('GET', '${FEED}?from=' + all.length); q.onload = () => done(JSON.parse(q.responseText)); q.send(); });
       all.push(...json.data.home.home_timeline_urt.instructions[0].entries.map(e => e.content.itemContent.tweet_results.result));
       fetching = false; draw();
     };
@@ -52,9 +62,8 @@ const PAGE = `<!doctype html><title>X</title><body><a data-testid="AppTabBar_Pro
         for (const [i, cell] of drawn) if (i < from || i >= to) { cell.remove(); drawn.delete(i); }
         for (let i = from; i < to; i++) {
           if (!drawn.has(i)) {
-            const post = all[i], handle = post.core.user_results.result.core.screen_name, cell = document.createElement('div');
-            cell.dataset.testid = 'cellInnerDiv'; cell.dataset.n = i;
-            cell.innerHTML = '<article data-testid="tweet"><div data-testid="User-Name">' + handle + '</div><a href="/' + handle + '/status/' + post.rest_id + '"><time>now</time></a><div role="group"><button data-testid="reply"></button></div></article>';
+            const post = all[i], handle = post.core.user_results.result.core.screen_name, cell = row(handle, post.rest_id, i);
+            cell.dataset.n = i;
             const next = [...drawn.keys()].filter(j => j > i);
             list.insertBefore(cell, next.length ? drawn.get(Math.min(...next)) : null);
             drawn.set(i, cell);
@@ -86,8 +95,8 @@ async function pretendX({ windowMs, perWindow }) {
     let body = '';
     q.on('data', d => { body += d; }).on('end', () => {
       const url = new URL(q.url, `https://${q.headers.host}`), is = s => url.pathname.includes(s);
-      const say = (json, status = 200, headers = {}) => { r.writeHead(status, { 'content-type': 'application/json', ...headers }); r.end(JSON.stringify(json)); };
-      if (url.host !== 'x.com') {
+      const say = (json, status = 200, headers = {}) => { r.writeHead(status, { 'content-type': 'application/json', ...(q.headers.origin && url.host === 'api.x.com' && { 'access-control-allow-origin': q.headers.origin }), ...headers }); r.end(JSON.stringify(json)); };
+      if (!/^(api\.)?x\.com$/.test(url.host)) {
         if (q.headers.cookie || /moz-extension/.test(JSON.stringify(q.headers))) x.leaked = true;
         if (is('contribute')) { x.given.push(...Object.keys(JSON.parse(body).entries)); return say({}); }
         const handles = url.searchParams.get('users').split(',');
@@ -95,8 +104,8 @@ async function pretendX({ windowMs, perWindow }) {
         if (x.list === 'stalls') { r.writeHead(200, { 'content-type': 'application/json' }); return r.write('{"results":{'); }
         return say({ results: Object.fromEntries(handles.map(h => [h, { l: countryOf(h), d: `${countryOf(h)} App Store`, a: true, t: Math.floor(Date.now() / 1000) - 60, id: idOf(h) }])) });
       }
-      if (is('HomeTimeline')) return say({ data: { home: { home_timeline_urt: { instructions: [{ type: 'TimelineAddEntries', entries: (url.searchParams.has('from') ? x.posts.slice(Number(url.searchParams.get('from'))).slice(0, 20) : x.posts).map(p => ({ entryId: `tweet-${p.id}`, content: { itemContent: { tweet_results: { result: {
-        rest_id: p.id, legacy: { full_text: p.text ?? 'hello', reply_count: p.replies ?? 0, favorite_count: p.likes ?? 0 },
+      if (is('HomeTimeline')) return say({ data: { home: { home_timeline_urt: { instructions: [{ type: 'TimelineAddEntries', entries: (url.searchParams.has('from') ? x.posts.slice(Number(url.searchParams.get('from'))).slice(0, 20) : x.posts).map(p => ({ [NEW ? 'entry_id' : 'entryId']: `tweet-${p.id}`, content: { itemContent: { tweet_results: { result: {
+        rest_id: p.id, ...(NEW ? { details: { full_text: p.text ?? 'hello' }, counts: { reply_count: p.replies ?? 0, favorite_count: p.likes ?? 0 } } : { legacy: { full_text: p.text ?? 'hello', reply_count: p.replies ?? 0, favorite_count: p.likes ?? 0 } }),
         core: { user_results: { result: { rest_id: idOf(p.handle), core: { screen_name: p.handle }, relationship_perspectives: { following: x.follows.has(p.handle) } } } },
       } } } } })) }] } } } });
       if (is('AboutAccountQuery')) {
@@ -121,7 +130,7 @@ async function pretendX({ windowMs, perWindow }) {
   const open = new Set(), proxy = http.createServer((q, r) => { r.writeHead(502); r.end(); });
   proxy.on('connect', (q, socket) => {
     socket.on('error', () => {}).on('close', () => open.delete(socket));
-    if (offline || !/^(x\.com|x-posed-cache\.xaitax\.workers\.dev):443$/.test(q.url)) return socket.destroy();
+    if (offline || !/^((api\.)?x\.com|x-posed-cache\.xaitax\.workers\.dev):443$/.test(q.url)) return socket.destroy();
     open.add(socket);
     const inner = net.connect(server.address().port, '127.0.0.1', () => { socket.write('HTTP/1.1 200 OK\r\n\r\n'); inner.pipe(socket); socket.pipe(inner); });
     inner.on('error', () => socket.destroy());

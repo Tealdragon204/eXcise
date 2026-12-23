@@ -31,6 +31,18 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 - What people write as their location only decides who is looked up first, never who is blocked.
 - Test muting and blocking on live X only with the `firefox-mcp` test profile, which the user cleared for anything. On any other account, only read and scroll and leave `autoAction` off.
 
+## Two versions of X
+
+X is moving logged-in users to a rebuilt site, country by country (since November 2026). Logged-out visitors already get it; the `firefox-mcp` test account still had the old one on 2026-12-22, the user has the new one. Support both.
+
+- Data: `api.x.com/graphql/<id>/<name>` instead of `x.com/i/api/graphql/...`, with an OPTIONS request before each. Some names differ (`HomeLatestTimelineQuery`, `SearchByRawQuery`). `classic()` in `background/feed.js` turns a new post into the old form; everything else only knows the old form.
+- Page: no `data-testid`. `content/feed.js` finds things under "Finding things on the page". Rows are `li[data-index]` in a `ul`, posts are `article`, a quoted post is an `article` inside another, buttons have `data-engagement-action`, tabs `data-pinned-timeline`.
+- Its list ignores rows without a height, so hidden rows get 1 pixel there.
+- Lookup IDs from the new site need the other variables of the request too (`lookupWith`). They work on `x.com/i/api` as well.
+- To look at it: open a public post, profile or community page logged out. A community page has the same list as the feed. Its scripts are public (`abs.twimg.com/x-web/x-web/`) and describe every answer, also those that need a login.
+- Never seen logged in by us: the home feed, menu and sidebar. Those parts of `cleanup.js` and `myProfile()` come from reading its scripts.
+- A post whose data never came by is labelled from the name on the page (`unseen`).
+
 ## Facts about X (checked live 2026-12-22)
 
 - Country lookups (`AboutAccountQuery`): 50 per 15 minutes, given in `x-rate-limit-*` headers. The country is not in timeline or profile data.
@@ -49,7 +61,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 ## Working on it
 
 - No build step and no packages. Plain scripts sharing one global scope, in the order `manifest.json` lists them.
-- Tests: `node --test`. Write the failing test first. Before publishing, also run `node tests/firefox/run.js`: the real extension in an invisible Firefox against a pretend X, with X closed, the connection cut and Firefox restarted. `FIREFOX=/usr/lib64/librewolf/librewolf` runs them in LibreWolf, which the user runs eXcise in.
+- Tests: `node --test`. Write the failing test first. Before publishing, also run `node tests/firefox/run.js`: the real extension in an invisible Firefox against a pretend X, with X closed, the connection cut and Firefox restarted. `FIREFOX=/usr/lib64/librewolf/librewolf` runs them in LibreWolf, which the user runs eXcise in. `SITE=new` runs them against X's rebuilt site; run both.
 - Mozilla's checker: `npx web-ext lint --self-hosted --ignore-files tests docs`. Data sent to anyone but X must be declared in `data_collection_permissions` and consented to first.
 - Try it: `about:debugging` → This Firefox → Load Temporary Add-on → `manifest.json`.
 - Timers run slowly in background tabs, so page code must not depend on them.

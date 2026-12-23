@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "eXcise",
-  "version": "2.4.1",
+  "version": "2.5.0",
   "description": "A calmer X feed: filter by country, topic and ragebait, and save videos and threads",
   "icons": { "96": "src/icon.svg" },
   "browser_specific_settings": {
@@ -11,7 +11,7 @@
       "data_collection_permissions": { "required": ["none"], "optional": ["websiteContent"] }
     }
   },
-  "permissions": ["storage", "unlimitedStorage", "cookies", "downloads", "webRequest", "webRequestBlocking", "https://x.com/*", "https://twitter.com/*", "https://x-posed-cache.xaitax.workers.dev/*"],
+  "permissions": ["storage", "unlimitedStorage", "cookies", "downloads", "webRequest", "webRequestBlocking", "https://x.com/*", "https://api.x.com/*", "https://twitter.com/*", "https://x-posed-cache.xaitax.workers.dev/*"],
   "background": {
     "scripts": [
       "src/shared/countries.js",

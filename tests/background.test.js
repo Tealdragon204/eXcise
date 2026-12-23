@@ -484,3 +484,41 @@ test('the report tells whether X\'s data and pages reach eXcise at all', async (
   assert.deepEqual([r.pages, r.traffic], [1, { HomeTimeline: { requests: 2, read: 1, posts: 1, errors: { Broken: 1 } }, BrandNew: { requests: 1 } }]);
   assert.deepEqual(r.sites, ['https://x.com/*']);
 });
+
+// X's rebuilt site talks to api.x.com, under partly other names.
+test('new site: its feeds are filtered too, and the check that comes before each request is left alone', async () => {
+  const b = await start({ settings: blockIndia, stored: { 'a:bad': IN } });
+  for (const op of ['HomeTimeline', 'HomeLatestTimelineQuery', 'SearchByRawQuery', 'TweetDetail'])
+    assert.equal(shown(await b.respond(op, home(entry('1', 'Good', 'x'), { ...entry('2', 'Bad', 'x'), ...(op === 'TweetDetail' && { content: { items: [{ item: entry('2', 'Bad', 'x').content }] } }) }))), '1', op);
+  const last = b.filter();
+  b.hooks.request({ requestId: '2', method: 'OPTIONS', url: 'https://api.x.com/graphql/ID9/HomeTimeline', originUrl: 'https://x.com/home' });
+  assert.equal(b.filter(), last);
+  const { permissions, content_scripts } = require('../manifest.json');
+  assert.ok(permissions.includes('https://api.x.com/*'));
+  assert.ok(content_scripts[0].matches.every(m => !m.includes('api.')));
+});
+test('new site: a learned lookup ID keeps the other variables it needs', async () => {
+  const b = await start({ settings: blockIndia, abouts: { new: IN } });
+  const url = `https://api.x.com/graphql/FRESH/AboutAccountQuery?variables=${encodeURIComponent(JSON.stringify({ screenName: 'Opened', __relay_x: true }))}`;
+  b.hooks.request({ requestId: '1', method: 'GET', url, originUrl: 'https://x.com/Opened/about' });
+  b.filter().ondata({ data: new TextEncoder().encode(JSON.stringify({ data: { user_result_by_screen_name: { result: { about_profile: IN, rest_id: '7' } } } })).buffer });
+  await b.filter().onstop();
+  assert.equal(b.storage['a:opened'].source, 'India App Store');
+  await b.respond('HomeTimeline', home(entry('1', 'New', 'x')));
+  await tick();
+  const asked = b.calls.map(c => c.url).filter(u => u?.includes('AboutAccountQuery')).at(-1);
+  assert.match(asked, /graphql\/FRESH\//);
+  assert.deepEqual(JSON.parse(new URL(asked).searchParams.get('variables')), { __relay_x: true, screenName: 'new' });
+  const again = await start({ settings: blockIndia, stored: structuredClone(b.storage), abouts: { other: IN } });
+  await again.respond('HomeTimeline', home(entry('2', 'Other', 'x')));
+  await tick();
+  assert.match(decodeURIComponent(again.calls.map(c => c.url).filter(u => u?.includes('AboutAccountQuery')).at(-1)), /FRESH.*__relay_x/);
+});
+test('a post whose data never came by still gets a label from the name on it', async () => {
+  const b = await start({ settings: blockIndia, stored: { 'a:bad': IN }, abouts: { new: IN } });
+  const [bad, fresh, odd] = await b.send({ type: 'posts', ids: ['1', '2', '3'], handles: { 1: 'Bad', 2: 'New', 3: 'no/name' } });
+  assert.deepEqual([bad.id, bad.known, bad.country, bad.verdict, bad.unseen], ['1', true, 'India', 'show', true]);
+  assert.deepEqual([fresh.known, odd], [false, undefined]);
+  await tick();
+  assert.equal(b.storage['a:new'].source, 'India App Store');
+});

@@ -2,10 +2,28 @@
 
 // Reads posts out of X's timeline data and removes the ones we don't want. Works on parsed JSON only.
 
-const FILTERED_OPS = new Set(['HomeTimeline', 'HomeLatestTimeline', 'SearchTimeline', 'TweetDetail']);
+const FILTERED_OPS = new Set(['HomeTimeline', 'HomeLatestTimeline', 'SearchTimeline', 'TweetDetail', 'HomeLatestTimelineQuery', 'SearchByRawQuery']);   // the last two: X's rebuilt site
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
 
-const unwrap = r => r?.tweet ?? r;   // TweetWithVisibilityResults keeps the post one level down
+const unwrap = r => classic(r?.tweet ?? r);   // TweetWithVisibilityResults keeps the post one level down
+
+// X's rebuilt site (late 2026) sends the same posts with other names. Everything here uses the old ones.
+function classic(t) {
+  if (!t?.details) return t;
+  const { details: d, counts, legacy, media_entities2: media } = t, user = t.core?.user_results?.result;
+  return {
+    ...t,
+    core: { user_results: { result: user && { ...user, is_blue_verified: user.verification?.is_blue_verified } } },
+    quoted_status_result: t.quoted_tweet_results,
+    legacy: {
+      ...legacy, full_text: d.full_text, display_text_range: d.display_text_range, created_at: d.created_at_ms && new Date(d.created_at_ms).toISOString(),
+      reply_count: counts?.reply_count, favorite_count: counts?.favorite_count,
+      in_reply_to_status_id_str: t.reply_to_results?.rest_id, in_reply_to_screen_name: t.reply_to_user_results?.result?.core?.screen_name,
+      entities: { urls: t.url_entities }, ...(media?.length && { extended_entities: { media } }),
+      retweeted_status_result: legacy?.retweeted_status_results,
+    },
+  };
+}
 
 const decode = text => text.replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ENTITIES[e]);
 const longText = t => t?.note_tweet?.note_tweet_results?.result;
@@ -53,7 +71,7 @@ function saveChoices(post) {
 const PREVIEW_IMAGES = ['photo_image_full_size_large', 'summary_photo_image_large', 'player_image_large', 'broadcast_thumbnail_large', 'image_large', 'thumbnail_image_large'];
 // What X shows below the text, other than photos and videos: { title, text, site, image, video }, or null.
 function attachedTo(t) {
-  const article = t.article?.article_results?.result, cover = article?.cover_media?.media_info;
+  const article = t.article?.article_results?.result, cover = (article?.cover_media ?? article?.cover_media_results?.result)?.media_info;
   if (article?.title) return {
     title: article.title, text: article.preview_text ?? '', site: 'Article on X', video: false,
     image: cover?.original_img_url ? { url: cover.original_img_url + '?name=medium', width: cover.original_img_width, height: cover.original_img_height } : null,
@@ -144,7 +162,7 @@ function readPosts(json) {
       take(e.content?.itemContent);
       e.content?.items?.forEach(i => take(i.item?.itemContent));
     }
-    ins.moduleItems?.forEach(i => take(i.item?.itemContent));
+    (ins.moduleItems ?? ins.module_items)?.forEach(i => take(i.item?.itemContent));
   }
   return posts;
 }
@@ -153,7 +171,7 @@ function readPosts(json) {
 function dropWhoToFollow(json) {
   let dropped = false;
   for (const ins of findInstructions(json)) {
-    const left = ins.entries?.filter(e => !e.entryId?.startsWith('who-to-follow'));
+    const left = ins.entries?.filter(e => !(e.entryId ?? e.entry_id)?.startsWith('who-to-follow'));
     if (left && left.length < ins.entries.length) { ins.entries = left; dropped = true; }
   }
   return dropped;
@@ -173,7 +191,7 @@ function filterFeed(json, op, keep) {
   const hasPost = items => items.some(i => i.item?.itemContent?.tweet_results);
 
   for (const ins of findInstructions(json)) {
-    if (ins.moduleItems) ins.moduleItems = ins.moduleItems.filter(i => wanted(i.item?.itemContent));
+    for (const k of ['moduleItems', 'module_items']) if (ins[k]) ins[k] = ins[k].filter(i => wanted(i.item?.itemContent));
     if (!ins.entries) continue;
     const before = ins.entries;
     let spare = null;

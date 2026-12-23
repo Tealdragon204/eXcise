@@ -109,3 +109,41 @@ test('finds videos that X keeps in a card instead of the post, as in ads', () =>
   t.card.legacy.binding_values[0].value.string_value = 'not json';
   assert.equal(toPost({ tweet_results: { result: t } }).files.length, 0);
 });
+
+// X's rebuilt site renames most of a post's fields. Shapes copied from it on 2026-12-22.
+const fresh = (id, handle, text, more = {}) => ({ __typename: 'Tweet', rest_id: id,
+  core: { user_results: { result: { __typename: 'User', rest_id: 'u-' + handle, core: { screen_name: handle, name: handle + '!' }, relationship_perspectives: { following: false }, verification: { is_blue_verified: true }, location: { location: 'Oslo' } } } },
+  counts: { favorite_count: 40, reply_count: 30 }, details: { full_text: text, created_at_ms: 1797952061000, display_text_range: [0, [...text].length] },
+  legacy: { possibly_sensitive: true, entities: { urls: [], media: [] } }, ...more });
+const freshEntry = t => ({ entry_id: 'tweet-' + t.rest_id, content: { __typename: 'TimelineTimelineItem', itemContent: item(t) } });
+const freshHome = (...entries) => ({ data: { home: { home_timeline_urt: { instructions: [{ __typename: 'TimelineAddEntries', entries }] } } } });
+const film = { type: 'video', media_url_https: 'https://pbs.twimg.com/a.jpg', original_info: { width: 720, height: 405 }, video_info: { duration_millis: 1000, variants: [{ content_type: 'video/mp4', bitrate: 5, url: 'https://video.twimg.com/a.mp4' }] } };
+
+test('new site: reads a post like the old one', () => {
+  const [{ card, files, ...p }] = readPosts(freshHome(freshEntry(fresh('1', 'Ann', 'hi &amp; bye', { media_entities2: [film] }))));
+  assert.deepEqual({ ...p }, { id: '1', handle: 'Ann', userId: 'u-Ann', following: false, sensitive: true, location: 'Oslo', replies: 30, likes: 40, text: 'hi & bye' });
+  assert.equal(files[0].versions[0].url, 'https://video.twimg.com/a.mp4');
+  assert.deepEqual([card.name, card.verified, card.time, card.images.length], ['Ann!', true, 1797952061000, 1]);
+});
+test('new site: reposts, quotes, long posts, links, replies and articles', () => {
+  const quoted = fresh('5', 'Eve', 'quoted words');
+  const full = fresh('2', 'Bob', 'see https://t.co/x https://t.co/pic', { quoted_tweet_results: { result: quoted }, reply_to_results: { rest_id: '9' }, reply_to_user_results: { result: { core: { screen_name: 'Zed' } } },
+    url_entities: [{ url: 'https://t.co/x', display_url: 'site.org', expanded_url: 'https://site.org' }] });
+  full.details.display_text_range = [0, 18];
+  const [p] = readPosts(freshHome(freshEntry(fresh('1', 'Ann', 'RT', { legacy: { retweeted_status_results: { result: full } } }))));
+  assert.deepEqual([p.id, p.handle, p.card.text, p.card.quote.text, p.card.replyTo, p.card.replyingTo], ['2', 'Bob', 'see site.org', 'quoted words', '9', 'Zed']);
+  assert.match(p.text, /quoted words/);
+  const long = fresh('3', 'Dee', 'short', { note_tweet: { note_tweet_results: { result: { text: 'the whole text' } } } });
+  assert.equal(readPosts(freshHome(freshEntry(long)))[0].text, 'the whole text');
+  const article = fresh('4', 'Art', 'x', { article: { article_results: { result: { title: 'T', cover_media_results: { result: { media_info: { original_img_url: 'https://pbs.twimg.com/c.jpg', original_img_width: 5, original_img_height: 4 } } } } } } });
+  assert.match(readPosts(freshHome(freshEntry(article)))[0].card.attached.image.url, /c\.jpg/);
+});
+test('new site: removes posts, also from added modules, and "Who to follow"', () => {
+  const { dropWhoToFollow } = require('./load')(['background/feed.js'], ['dropWhoToFollow']);
+  const j = freshHome(freshEntry(fresh('1', 'A', 'x')), freshEntry(fresh('2', 'B', 'y')), { entry_id: 'who-to-follow-1', content: { items: [] } });
+  j.data.home.home_timeline_urt.instructions.push({ __typename: 'TimelineAddToModule', module_items: [{ entry_id: 'm-1', item: { itemContent: item(fresh('3', 'A', 'z')) } }] });
+  assert.equal(readPosts(j).length, 3);
+  assert.equal(filterFeed(j, 'HomeTimeline', p => p.handle !== 'A'), 2);
+  assert.equal(dropWhoToFollow(j), true);
+  assert.deepEqual([...j.data.home.home_timeline_urt.instructions[0].entries.map(e => e.entry_id)], ['tweet-2']);
+});

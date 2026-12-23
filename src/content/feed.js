@@ -15,7 +15,34 @@ const hidesHere = () => /^\/(home|search|hashtag\/[^/]+|\w+\/status\/\d+)(\/|$)/
 const openedPost = () => here().match(/\/status\/(\d+)/)?.[1];
 // In a conversation: the opened post and those above it, which it answers. ids: the posts on the page, from the top.
 const spared = (id, ids) => !!openedPost() && ids.indexOf(id) <= ids.indexOf(openedPost());
-const postId = article => article.querySelector('a[href*="/status/"] time')?.closest('a').getAttribute('href').match(/\/status\/(\d+)/)?.[1];
+
+// ── Finding things on the page ────────────────────────────────────
+
+// X is moving people from its old site to a rebuilt one, country by country. The old one marks things with data-testid,
+// the new one hardly marks anything; what is used here was seen on its public pages on 2026-12-22.
+const isNew = article => !article.dataset.testid;
+const allPosts = () => [...document.querySelectorAll('article[data-testid="tweet"], article:not([data-testid])')].filter(a => !a.parentElement.closest('article'));   // a quoted post is an article inside another
+// The address of the post, "/handle/status/id". The opened post on the new site has no mark of its own.
+function postPath(article) {
+  if (!isNew(article)) return article.querySelector('a[href*="/status/"] time')?.closest('a').getAttribute('href');
+  return article.parentElement.closest('[data-href*="/status/"]')?.dataset.href ?? article.querySelector('a[id$="-time"][href*="/status/"]')?.getAttribute('href')
+    ?? (article.getAttribute('role') !== 'none' && openedPost() ? article.querySelector(`a[href*="/status/${openedPost()}"]`)?.getAttribute('href') : undefined);
+}
+const postId = article => postPath(article)?.match(/\/status\/(\d+)/)?.[1];
+const handleOn = article => postPath(article)?.match(/^\/(\w+)\/status\//)?.[1];
+const atName = e => [...e.querySelectorAll('span[dir="ltr"]')].find(s => /^@\w+$/.test(s.textContent.trim()));
+const nameOn = article => isNew(article) ? atName(article)?.closest('a')?.parentElement ?? article.querySelector('[id$="-author"]') : article.querySelector('[data-testid="User-Name"]');
+const barOn = article => article.querySelector('[data-testid="reply"], [data-engagement-action="reply"]')?.closest('[role="group"]');
+// The row a post has in X's list; hiding it leaves no line behind.
+function rowOf(article) {
+  const row = article.closest('[data-testid="cellInnerDiv"], li');
+  return row && [...row.querySelectorAll('article')].filter(a => !a.parentElement.closest('article')).length === 1 ? row : isNew(article) ? article.parentElement : article;
+}
+function profileName() {
+  const old = document.querySelector('[data-testid="primaryColumn"] [data-testid="UserName"]'), top = !old && isProfile() && document.querySelector('main h1')?.parentElement.parentElement;
+  return old ?? (top ? atName(top)?.parentElement : null) ?? null;
+}
+const myProfile = () => document.querySelector('a[data-testid="AppTabBar_Profile_Link"], a[aria-label="Profile"]')?.getAttribute('href');
 
 // ── Labels ────────────────────────────────────────────────────────
 
@@ -96,9 +123,9 @@ addEventListener('scroll', closeMenu, { passive: true });
 const SAVE_ICON = 'M11 3h2v9.6l3.3-3.3 1.4 1.4L12 16.4l-5.7-5.7 1.4-1.4 3.3 3.3V3zM4 15h2v4h12v-4h2v6H4v-6z';
 
 function drawSave(article, p) {
-  const bar = article.querySelector('[data-testid="reply"]')?.closest('[role="group"]');
+  const bar = barOn(article);
   let b = article.querySelector('.excise-save');
-  if (!p || !bar) return b?.remove();
+  if (!p || p.unseen || !bar) return b?.remove();
   if (!b) {
     b = document.createElement('button');
     b.className = 'excise-save';
@@ -140,13 +167,16 @@ const CSS = `
   .excise-end button { all: unset; margin-top: 16px; padding: 10px 20px; border: 1px solid rgb(113,118,123); border-radius: 999px; cursor: pointer; font-weight: 700; }
   .excise-end button:focus-visible { outline: 2px solid rgb(29,155,240); }
   .excise-end button:disabled { cursor: default; opacity: .6; }
-  [data-excise="hide"] { display: none !important; }
+  [data-excise="hide"]:not(li[data-index]) { display: none !important; }
+  /* X's new list takes rows without a height for not measured yet, and would leave a gap. */
+  li[data-index][data-excise="hide"] { height: 1px !important; overflow: hidden !important; }
+  li[data-index][data-excise="hide"] > * { display: none !important; }
   [data-excise="dim"] { opacity: .2 !important; }
   [data-excise="dim"]:hover { opacity: .6 !important; }
 `;
 
 function mark(article, verdict) {
-  const cell = article.closest('[data-testid="cellInnerDiv"]') ?? article;
+  const cell = rowOf(article);
   if (verdict === 'show') cell.removeAttribute('data-excise');
   else if (cell.dataset.excise !== verdict) cell.dataset.excise = verdict;
 }
@@ -154,19 +184,19 @@ function mark(article, verdict) {
 const drawn = new WeakMap();   // article -> post id last drawn; X reuses articles for other posts
 
 async function drawPosts(all) {
-  const todo = new Map(), ids = [];
-  for (const article of document.querySelectorAll('article[data-testid="tweet"]')) {
+  const todo = new Map(), ids = [], handles = {};
+  for (const article of allPosts()) {
     const id = postId(article);
     ids.push(id);
-    if (id && (all || drawn.get(article) !== id || !article.querySelector('.excise-label'))) todo.set(article, id);
+    if (id && (all || drawn.get(article) !== id || !article.querySelector('.excise-label'))) { todo.set(article, id); handles[id] = handleOn(article); }
   }
   if (!todo.size) return;
-  const info = new Map((await ask({ type: 'posts', ids: [...new Set(todo.values())] })).map(p => [p.id, p]));
+  const info = new Map((await ask({ type: 'posts', ids: [...new Set(todo.values())], handles })).map(p => [p.id, p]));
   for (const [article, id] of todo) {
     if (postId(article) !== id) continue;   // changed while we were asking
     drawn.set(article, id);
     const p = info.get(id);
-    const name = article.querySelector('[data-testid="User-Name"]');
+    const name = nameOn(article);
     if (!p || !settings.enabled) { mark(article, 'show'); article.querySelector('.excise-label')?.remove(); drawSave(article, null); continue; }
     mark(article, !hidesHere() || spared(id, ids) || !p.inFeed ? 'show' : p.verdict);
     if (name) drawLabel(name, p);
@@ -182,15 +212,16 @@ const endMoved = new MutationObserver(() => redraw());   // the first post after
 const reached = new WeakMap();   // X's list -> how far down it was shown: { ids, last: the lowest post, deep: its place, atTop }
 async function drawEnd() {
   if (document.hidden) return;   // a tab in the background must not use up posts; it catches up when it is looked at
-  const cells = here() === '/home' && settings.enabled && settings.stopAfter ? [...document.querySelectorAll('[aria-label="Home timeline"] [data-testid="cellInnerDiv"]')] : [];
+  const first = here() === '/home' && settings.enabled && settings.stopAfter && allPosts().find(a => a.matches('[aria-label="Home timeline"] *, main li *'));
+  const cells = first ? [...first.closest('[data-testid="cellInnerDiv"], li').parentElement.children].filter(c => c.matches('[data-testid="cellInnerDiv"], li')) : [];
   let end = document.querySelector('.excise-end');
   const cut = document.querySelector('[data-excise-cut]');
   const release = () => { endMoved.disconnect(); end?.remove(); cut?.removeAttribute('data-excise-cut'); };
   if (!cells.length) return release();
-  const list = cells[0].parentElement, start = list.getBoundingClientRect().top, me = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]')?.getAttribute('href');
+  const list = cells[0].parentElement, start = list.getBoundingClientRect().top, me = myProfile();
   const posts = [];   // neither hidden ones nor the user's own, which X adds by itself
   for (const cell of cells) {
-    const article = cell.dataset.excise !== 'hide' && cell.querySelector('article[data-testid="tweet"]'), id = article && postId(article);
+    const article = cell.dataset.excise !== 'hide' && cell.querySelector('article[data-testid="tweet"], article:not([data-testid])'), id = article && postId(article);
     if (id && !(me && article.querySelector(`a[href^="${me}/status/${id}"]`))) posts.push({ id, cell, at: cell.getBoundingClientRect().top - start });
   }
   const r = reached.get(list) ?? { ids: new Set(), last: null, deep: -1, atTop: false };
@@ -233,7 +264,7 @@ async function drawEnd() {
 }
 
 async function drawProfile() {
-  const name = document.querySelector('[data-testid="primaryColumn"] [data-testid="UserName"]');
+  const name = profileName();
   const handle = isProfile() && location.pathname.split('/')[1];
   if (!name || !handle || !settings.enabled) return name?.querySelector('.excise-label')?.remove();
   drawLabel(name, await ask({ type: 'account', handle }));
@@ -254,7 +285,7 @@ async function redraw(all = false) {
       cleanUp(settings);
       await drawPosts(everything);
       await drawEnd();
-      const name = document.querySelector('[data-testid="UserName"]');
+      const name = profileName();
       if (everything || lastProfile !== location.pathname || (name && !name.querySelector('.excise-label'))) {
         lastProfile = location.pathname;
         await drawProfile();
