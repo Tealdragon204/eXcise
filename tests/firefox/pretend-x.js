@@ -1,10 +1,10 @@
 'use strict';
 // A pretend x.com and community list on this computer, behind a proxy that Firefox sends everything through. Nothing reaches the internet.
-const https = require('node:https'), http = require('node:http'), net = require('node:net'), fs = require('node:fs'), path = require('node:path'), os = require('node:os');
-const { execFileSync } = require('node:child_process');
+const https = require('node:https'), http = require('node:http'), net = require('node:net'), fs = require('node:fs'), path = require('node:path');
+const { execFileSync } = require('node:child_process'), { tempDir } = require('./firefox');
 
 function certificates() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'excise-certs-')), at = n => path.join(dir, n), ssl = (...a) => execFileSync('openssl', a, { cwd: dir, stdio: 'ignore' });
+  const dir = tempDir('certs'), at = n => path.join(dir, n), ssl = (...a) => execFileSync('openssl', a, { cwd: dir, stdio: 'ignore' });
   fs.writeFileSync(at('ext'), 'subjectAltName=DNS:x.com,DNS:x-posed-cache.xaitax.workers.dev\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth');
   ssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '2', '-subj', '/CN=eXcise test', '-addext', 'basicConstraints=critical,CA:TRUE');
   ssl('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'key.pem', '-out', 'request', '-subj', '/CN=x.com');

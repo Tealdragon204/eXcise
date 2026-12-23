@@ -5,8 +5,17 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const FIREFOX = process.env.FIREFOX ?? ['/usr/lib64/firefox/firefox', '/usr/lib/firefox/firefox', '/Applications/Firefox.app/Contents/MacOS/firefox'].find(fs.existsSync) ?? 'firefox';
 const ID = require('../../manifest.json').browser_specific_settings.gecko.id;
 
+// A folder that is gone when the tests end: each profile takes some 40 MB.
+const temporary = [];
+process.on('exit', () => temporary.forEach(dir => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 })));
+function tempDir(name) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `excise-${name}-`));
+  temporary.push(dir);
+  return dir;
+}
+
 // profile: a folder from an earlier start, to continue with it. ca: a certificate to trust, PEM.
-async function startFirefox({ profile = fs.mkdtempSync(path.join(os.tmpdir(), 'excise-firefox-')), prefs = {}, ca } = {}) {
+async function startFirefox({ profile = tempDir('firefox'), prefs = {}, ca } = {}) {
   const port = 20_000 + Math.floor(Math.random() * 9000);
   const all = {
     'marionette.port': port, 'browser.shell.checkDefaultBrowser': false, 'browser.aboutwelcome.enabled': false, 'browser.startup.page': 0,
@@ -103,4 +112,4 @@ async function startFirefox({ profile = fs.mkdtempSync(path.join(os.tmpdir(), 'e
   await send('Addon:Install', { path: path.join(__dirname, '../..'), temporary: true });
   return f;
 }
-module.exports = { startFirefox, wait };
+module.exports = { startFirefox, tempDir, wait };

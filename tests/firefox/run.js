@@ -1,7 +1,7 @@
 'use strict';
 // eXcise in a real Firefox against a pretend X. Takes a minute and needs Firefox and openssl, so it is not part of `node --test`:
 //   node tests/firefox/run.js [name of one test]
-const assert = require('node:assert'), fs = require('node:fs'), path = require('node:path'), { startFirefox, wait } = require('./firefox'), { pretendX, countryOf } = require('./pretend-x');
+const assert = require('node:assert'), fs = require('node:fs'), path = require('node:path'), { startFirefox, tempDir, wait } = require('./firefox'), { pretendX, countryOf } = require('./pretend-x');
 const people = (n, from) => Array.from({ length: n }, (_, i) => ({ id: String(1000 + from + i), handle: `u${from + i}` }));
 const load = f => f.page(() => (window.wrappedJSObject ?? window).load());
 
@@ -215,7 +215,7 @@ async function edges() {
 
 // What only a browser can do: read and write video, and draw posts.
 async function saves() {
-  const files = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'excise-saved-')), f = await startFirefox({ prefs: { 'browser.download.folderList': 2, 'browser.download.dir': files } });
+  const files = tempDir('saved'), f = await startFirefox({ prefs: { 'browser.download.folderList': 2, 'browser.download.dir': files } });
   const server = require('node:http').createServer((q, r) => {
     r.writeHead(200, { 'content-type': 'video/mp4', 'content-length': 50_000 });
     if (q.url === '/whole') return r.end(Buffer.alloc(50_000));
