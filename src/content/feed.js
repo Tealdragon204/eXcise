@@ -32,6 +32,13 @@ const postId = article => postPath(article)?.match(/\/status\/(\d+)/)?.[1];
 const handleOn = article => postPath(article)?.match(/^\/(\w+)\/status\//)?.[1];
 const atName = e => [...e.querySelectorAll('span[dir="ltr"]')].find(s => /^@\w+$/.test(s.textContent.trim()));
 const nameOn = article => isNew(article) ? atName(article)?.closest('a')?.parentElement ?? article.querySelector('[id$="-author"]') : article.querySelector('[data-testid="User-Name"]');
+// The line with the name, the time and the "More" button. None for the opened post, whose name already has lines below it.
+function headOn(article, name) {
+  if (postId(article) === openedPost()) return null;
+  let e = name;
+  while (e && e !== article && !e.querySelector('[aria-haspopup="menu"]')) e = e.parentElement;
+  return e && e !== article && !e.contains(barOn(article)) ? e : null;
+}
 const barOn = article => article.querySelector('[data-testid="reply"], [data-engagement-action="reply"]')?.closest('[role="group"]');
 // The row a post has in X's list; hiding it leaves no line behind.
 function rowOf(article) {
@@ -68,13 +75,15 @@ function labelTitle(a) {
   ].filter(Boolean).join('\n');
 }
 
-function drawLabel(parent, a) {
-  let el = parent.querySelector(':scope > .excise-label');
+// below: the line to put it under, otherwise it goes last in `parent`.
+function drawLabel(parent, a, below) {
+  let el = (parent.closest('article') ?? parent).querySelector('.excise-label');
   if (!el) {
     el = document.createElement('button');
     el.className = 'excise-label';
-    parent.append(el);
   }
+  if (below ? below.nextElementSibling !== el : el.parentElement !== parent) { if (below) below.after(el); else parent.append(el); }
+  el.classList.toggle('excise-line', !!below);
   const text = labelText(a);
   if (el.textContent !== text) el.textContent = text;
   el.title = labelTitle(a);
@@ -154,6 +163,7 @@ function drawSave(article, p) {
 
 const CSS = `
   .excise-label { all: unset; align-self: flex-start; width: fit-content; margin-left: 4px; white-space: nowrap; cursor: pointer; font: 13px/1.5 system-ui, sans-serif; color: rgb(113,118,123); }
+  .excise-label.excise-line { margin-left: 0; }
   .excise-label:hover, .excise-label:focus-visible { text-decoration: underline; }
   .excise-label.excise-ok { color: rgb(0,150,100); }
   .excise-save { all: unset; display: flex; align-items: center; margin-left: 12px; cursor: pointer; }
@@ -196,10 +206,12 @@ async function drawPosts(all) {
     if (postId(article) !== id) continue;   // changed while we were asking
     drawn.set(article, id);
     const p = info.get(id);
+    [...article.querySelectorAll('.excise-label')].slice(1).forEach(l => l.remove());
     const name = nameOn(article);
     if (!p || !settings.enabled) { mark(article, 'show'); article.querySelector('.excise-label')?.remove(); drawSave(article, null); continue; }
     mark(article, !hidesHere() || spared(id, ids) || !p.inFeed ? 'show' : p.verdict);
-    if (name) drawLabel(name, p);
+    const head = name && headOn(article, name);
+    if (name) drawLabel(name, p, head);
     drawSave(article, p);
   }
 }

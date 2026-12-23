@@ -21,9 +21,9 @@ const PAGE = `<!doctype html><title>X</title><body>${NEW ? '<nav><a aria-label="
   const row = (handle, id, n) => {
     const cell = document.createElement('${NEW ? 'li' : 'div'}'), at = '/' + handle + '/status/' + id;
     ${NEW ? `cell.dataset.index = n;
-    cell.innerHTML = '<div role="article" data-href="' + at + '"><a aria-hidden="true" href="' + at + '"></a><article role="none"><div id="_r_' + n + '_-author"><span><a href="/' + handle + '"><div>Name</div></a></span><span><a href="/' + handle + '"><span dir="ltr">@' + handle + '</span></a></span></div><a id="_r_' + n + '_-time" href="' + at + '">2h</a><div role="group"><div data-engagement-action="reply"><button></button></div></div></article></div>';`
+    cell.innerHTML = '<div role="article" data-href="' + at + '"><a aria-hidden="true" href="' + at + '"></a><article role="none"><div style="display:flex;flex-direction:column"><div style="display:flex"><div id="_r_' + n + '_-author"><span><a href="/' + handle + '"><div>Name</div></a></span><span><a href="/' + handle + '"><span dir="ltr">@' + handle + '</span></a></span></div><a id="_r_' + n + '_-time" href="' + at + '">2h</a><button aria-haspopup="menu"></button></div><div class="text">Text</div></div><div role="group"><div data-engagement-action="reply"><button></button></div></div></article></div>';`
     : `cell.dataset.testid = 'cellInnerDiv';
-    cell.innerHTML = '<article data-testid="tweet"><div data-testid="User-Name">' + handle + '</div><a href="' + at + '"><time>now</time></a><div role="group"><button data-testid="reply"></button></div></article>';`}
+    cell.innerHTML = '<article data-testid="tweet"><div style="display:flex;flex-direction:column"><div style="display:flex"><div data-testid="User-Name">' + handle + '</div><a href="' + at + '"><time>now</time></a><button aria-haspopup="menu"></button></div><div class="text">Text</div></div><div role="group"><button data-testid="reply"></button></div></article>';`}
     return cell;
   };
   window.load = async () => {

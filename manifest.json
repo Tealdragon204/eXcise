@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "eXcise",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "description": "A calmer X feed: filter by country, topic and ragebait, and save videos and threads",
   "icons": { "96": "src/icon.svg" },
   "browser_specific_settings": {

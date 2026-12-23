@@ -33,6 +33,15 @@ async function list() {
     assert.deepEqual(first.handles.filter(h => countryOf(h) === 'India'), ['u3'], 'only the followed one is left');
     assert.equal(first.handles.length, 68);
     assert.ok(!x.asked.includes('u3'));
+    await wait(600);
+    assert.deepEqual(await f.page(() => {
+      const a = document.querySelector('article'), at = e => e.getBoundingClientRect(), label = at(a.querySelector('.excise-label')), name = at(a.querySelector('[data-testid="User-Name"], [id$="-author"]'));
+      return [label.top >= name.bottom - 1, label.bottom <= at(a.querySelector('.text')).top + 1, Math.round(label.left - name.left)];
+    }), [true, true, 0], 'the label has a line of its own, between name and text');
+    assert.equal(await f.page(() => document.querySelectorAll('.excise-label').length), 68, 'one label each');
+    await f.page(() => { const a = document.querySelector('article'), old = document.createElement('button'); old.className = 'excise-label'; a.querySelector('[data-testid="User-Name"], [id$="-author"]').append(old); });
+    const page = await f.tab(); await f.ask({ type: 'set', changes: { label: 'region' } }); await f.tab(page); await wait(500);   // draws all again
+    assert.deepEqual(await f.page(() => [...document.querySelector('article').querySelectorAll('.excise-label')].map(l => l.className)), ['excise-label excise-line'], 'one left by an earlier version goes');
     assert.ok(!x.leaked, 'no cookies and no add-on address sent');
     x.posts = people(100, 1000); x.list = 'stalls';
     const stalled = await load(f);
