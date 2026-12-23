@@ -495,6 +495,7 @@ test('new site: its feeds are filtered too, and the check that comes before each
   assert.equal(b.filter(), last);
   const { permissions, content_scripts } = require('../manifest.json');
   assert.ok(permissions.includes('https://api.x.com/*'));
+  assert.ok(permissions.includes('https://*.twimg.com/*'), 'or LibreWolf blocks X\'s videos and photos as trackers');
   assert.ok(content_scripts[0].matches.every(m => !m.includes('api.')));
 });
 test('new site: a learned lookup ID keeps the other variables it needs', async () => {
