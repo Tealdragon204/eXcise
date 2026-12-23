@@ -1,13 +1,14 @@
 {
   "manifest_version": 2,
   "name": "eXcise",
-  "version": "2.6.1",
+  "version": "2.6.2",
   "description": "A calmer X feed: filter by country, topic and ragebait, and save videos and threads",
   "icons": { "96": "src/icon.svg" },
   "browser_specific_settings": {
     "gecko": {
       "id": "excise@tealdragon204",
       "strict_min_version": "142.0",
+      "update_url": "https://raw.githubusercontent.com/Tealdragon204/eXcise/main/updates.json",
       "data_collection_permissions": { "required": ["none"], "optional": ["websiteContent"] }
     }
   },
