@@ -11,7 +11,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 3. Unknown authors go to `background/lookups.js`. When an answer arrives, posts already on screen are judged again.
    If the user turned it on, `background/community.js` asks the X-Posed list first, before the page gets the posts.
 4. `content/feed.js` only draws: country labels, the click menu, dimming, and hiding posts already on screen.
-5. `background/actions.js` mutes or blocks, if the user turned that on. Whom: accounts marked `feed` in storage (`mark()` and `consider()` in `background/index.js`), so it needs neither the post nor an open X tab, and goes on after a restart. Firefox itself must be running.
+5. `background/actions.js` mutes or blocks, for places set to `mute` or `block` (`STRICT` in `shared/rules.js`; both also hide). Whom: accounts marked `feed` in storage (`mark()` and `consider()` in `background/index.js`), so it needs neither the post nor an open X tab, and goes on after a restart. Firefox itself must be running.
 6. End of the feed, off by default: `background/portions.js` counts the posts shown on the home feed, so a reload or second tab brings nothing new; `drawEnd()` in `content/feed.js` cuts X's list at that post. Cut the list, never hide the posts after it: X would take them for an empty page and load without end. Never change X's own inline styles either. X keeps only cells near the screen, so posts the user scrolled past may be uncounted; `reached` remembers how far down each list was shown, so that these never end the feed above the reader (`edges` in `tests/firefox/run.js`).
 7. Save button: `savesFor()` in `background/index.js` lists what can be saved. Video files come from `saveChoices()` in `background/feed.js`; pictures of posts and threads are drawn by `background/cards.js`; `background/combine.js` puts a video inside its post's card, `background/gif.js` makes real GIF files, with `background/mp4.js` reading and writing the files.
 
@@ -32,7 +32,7 @@ Design: `docs/superpowers/specs/2026-12-22-feed-filter-design.md`. Video saver: 
 - Hidden media (`hiddenMedia` in the settings) goes by X's `id_str`, which stays the same when someone shares a video from another post ("From @someone", `source_status_id_str`), seen live. A new upload gets a new ID. It only hides, never mutes.
 - A quoted post is judged like any other (`quoted` in a post, `look()` in `background/index.js`): if it would be hidden, a stranger's post quoting it is too. Its author is looked up, and muted or blocked, like the author of a repost. Posts by people the user follows stay, with a label on the quoted account (`.excise-quoted`).
 - What people write as their location only decides who is looked up first, never who is blocked.
-- Test muting and blocking on live X only with the `firefox-mcp` test profile, which the user cleared for anything. On any other account, only read and scroll and leave `autoAction` off.
+- Test muting and blocking on live X only with the `firefox-mcp` test profile, which the user cleared for anything. On any other account, only read and scroll and leave no place on `mute` or `block`.
 
 ## Two versions of X
 

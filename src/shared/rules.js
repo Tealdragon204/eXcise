@@ -6,13 +6,12 @@ const DEFAULT_SETTINGS = {
   enabled:    true,
   action:     'hide',   // hide | dim
   label:      'both',   // both | country | region
-  blocked:    {},       // { [country or region]: 'all' | 'topics' | 'off' }; a country beats its region
+  blocked:    {},       // { [country or region]: 'off' or one of STRICT }; a country beats its region
   whitelist:  [],
   hideRagebait: true,   // see isRagebait
   hiddenMedia: [],      // { id, kind, handle, post, time }: posts with this video, GIF or photo are hidden
   hideSensitive: false, // posts X itself marks as possibly sensitive
   community:  false,    // ask the X-Posed list for countries; it learns the handles
-  autoAction: 'off',    // off | mute | block
   topics: [
     { name: 'Politics', scope: 'blocked', words: [
       'trump', 'biden', 'kamala', 'vance', 'maga', 'republican', 'republicans', 'gop', 'democrat', 'democrats',
@@ -69,6 +68,9 @@ function resolveCountry(about) {
   return { country: null, region: null, via: null, sure: false };
 }
 
+// What a place can be set to besides 'off', mildest first: hide posts on a topic, hide all posts, and also mute or block who wrote them.
+const STRICT = ['topics', 'all', 'mute', 'block'];
+// One of these, or something else for a place that is shown.
 function blockMode({ country, region, sure }, { blocked }) {
   if (!sure) return undefined;
   if (country) return own(blocked, country) ?? blocked[region];
@@ -76,9 +78,7 @@ function blockMode({ country, region, sure }, { blocked }) {
   // The account is somewhere around there, so hide it only if everywhere around there is hidden.
   const regions = AREAS[region] ?? [region];
   const exceptions = Object.keys(COUNTRY_DATA).filter(c => blocked[c] && regions.includes(COUNTRY_DATA[c].region));
-  const modes = [...regions, ...exceptions].map(p => blocked[p]);
-  if (modes.every(m => m === 'all')) return 'all';
-  return modes.every(m => m === 'all' || m === 'topics') ? 'topics' : undefined;
+  return STRICT[Math.min(...[...regions, ...exceptions].map(p => STRICT.indexOf(blocked[p])))];
 }
 
 // Some patterns take minutes on an ordinary sentence and would freeze all of X. Returns null for those, and for typos.
@@ -161,7 +161,7 @@ function judge(post, about, settings, topics) {
   const media = settings.hiddenMedia.find(h => post.media?.some(m => m.id === h.id));
   if (media) return say('hide', `A ${media.kind} you hid`, lookup);
   if (anywhere) return say('hide', anywhere.name, about ? 0 : 2);
-  if (mode === 'all' || (mode === 'topics' && topic)) return say('hide', country ?? region, 0);
+  if (mode === 'topics' ? topic : STRICT.includes(mode)) return say('hide', country ?? region, 0);
   if (settings.hideRagebait && isRagebait(post, topic)) return say('hide', 'Ragebait', lookup);
   if (post.sensitive && settings.hideSensitive) return say('hide', 'Sensitive', lookup);
   return lookup === 1 ? say('dim', matches[0].name, 1) : say('show', null, lookup);

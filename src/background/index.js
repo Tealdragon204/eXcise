@@ -78,7 +78,7 @@ const lookups = createLookups({
   save: learnAccount,
   onChange: () => store.saveSoon('waiting', () => lookups.pending()),
   on: () => store.settings.enabled,
-  wanted: (handle, marks) => !isWhitelisted(handle) && (!marks?.confirm || !!actionFor({ handle, topic: store.accounts.get(handle)?.topic })),
+  wanted: (handle, marks) => !isWhitelisted(handle) && (!marks?.confirm || !!actionFor(handle)),
   inUse: async () => (await xTabs()).length > 0,
 });
 
@@ -116,11 +116,9 @@ const ACTION_PATHS = {
 };
 
 // 'mute', 'block' or null, from the settings as they are now.
-function actionFor({ handle, topic }) {
-  const { settings, accounts } = store;
-  if (!settings.enabled || settings.autoAction === 'off') return null;
-  const mode = blockMode(resolveCountry(accounts.get(handle)), settings);
-  return (mode === 'all' || (mode === 'topics' && topic)) && !isWhitelisted(handle) ? settings.autoAction : null;
+function actionFor(handle) {
+  const mode = blockMode(resolveCountry(store.accounts.get(handle)), store.settings);
+  return store.settings.enabled && ['mute', 'block'].includes(mode) && !isWhitelisted(handle) ? mode : null;
 }
 
 const actions = createActions({
@@ -128,8 +126,7 @@ const actions = createActions({
   send: (handle, action) => callX(`https://x.com/i/api/1.1/${ACTION_PATHS[action]}.json`, {
     method: 'POST', body: new URLSearchParams({ screen_name: handle }),
   }),
-  // Only on X's own word. The account knows best whether it matched a topic: the user may have changed those since.
-  decide({ handle }) { const a = store.accounts.get(handle); return a?.shared ? null : actionFor({ handle, topic: a?.topic }); },
+  decide: ({ handle }) => store.accounts.get(handle)?.shared ? null : actionFor(handle),   // only on X's own word
   // Only X knows for sure whom the user follows: they may have followed someone a second ago, or on their phone.
   async check(handle) {
     const r = await callX(`https://x.com/i/api/1.1/friendships/lookup.json?${new URLSearchParams({ screen_name: handle })}`);
@@ -140,7 +137,7 @@ const actions = createActions({
     if (is.includes('following')) { following.set(user.id_str, true); tellTabs(); }
     // Already muted or blocked by the user themselves: not ours to log, or to undo later.
     if (!aboutFor(handle, user.id_str)) return { status: 200, skip: true };
-    return { status: 200, already: is.includes('blocking') ? 'block' : is.includes('muting') ? 'mute' : undefined, skip: ['following', 'following_requested', 'blocking'].some(c => is.includes(c)) || (is.includes('muting') && store.settings.autoAction === 'mute') };
+    return { status: 200, already: is.includes('blocking') ? 'block' : is.includes('muting') ? 'mute' : undefined, skip: ['following', 'following_requested', 'blocking'].some(c => is.includes(c)) || (is.includes('muting') && actionFor(handle) === 'mute') };
   },
   onChange: () => store.saveSoon('actions', () => actions.state()),
   persist: () => browser.storage.local.set({ actions: actions.state() }),
@@ -154,8 +151,7 @@ const portions = createPortions({
 
 // ── Whom to mute or block ─────────────────────────────────────────
 
-// Saved with what is known about an account: `feed`, it showed up in the feed as a stranger and has not been dealt with;
-// `topic`, with a post on one of the topics. So muting needs neither the post nor X to be open, and survives a restart.
+// Saved with what is known about an account: `feed`, it showed up in the feed as a stranger and has not been dealt with. So muting needs neither the post nor X to be open, and survives a restart.
 function mark(h, marks) {
   const a = store.accounts.get(h);
   if (a && Object.entries(marks).some(([k, v]) => !!a[k] !== v)) store.saveAccount(h, { ...a, ...marks }, a.at).catch(fail('saving an account'));
@@ -164,7 +160,7 @@ function mark(h, marks) {
 // seen: because a post of theirs came by, not as part of going through everyone.
 function consider(h, seen = false) {
   const a = store.accounts.get(h);
-  if (!a?.feed || !actionFor({ handle: h, topic: a.topic })) return;
+  if (!a?.feed || !actionFor(h)) return;
   if (a.shared) {   // the community list says so: have X confirm it
     if (seen || lookups.hasRoomFor(h)) lookups.add(h, 2, { confirm: true });
     return;
@@ -204,7 +200,7 @@ function befriend(h) {
 // For authors in a filtered feed, also quoted ones: look them up, mute or block them.
 function queue(post, j) {
   const h = key(post.handle), about = aboutFor(post.handle, post.userId);
-  const marks = j.stranger && { feed: true, ...(j.topic && { topic: true }) };
+  const marks = j.stranger && { feed: true };
   // An answer that is about someone else, though it is new: the post is from before the handle changed hands.
   const saved = store.accounts.get(h);
   if (j.lookup && (saved?.shared || !(Date.now() - saved?.at < DAY))) lookups.add(h, j.lookup, marks || undefined);
@@ -261,8 +257,8 @@ function learnMany(answers) {
 }
 
 function withMarks(h, about, marks) {
-  const old = store.accounts.get(h), { feed = false, topic = false } = !old || (old.id && !old.shared && old.id !== about.id) ? {} : old;   // a new owner starts afresh
-  return { ...about, feed: marks?.feed ?? feed, topic: marks?.topic ?? topic };
+  const old = store.accounts.get(h), { feed = false } = !old || (old.id && !old.shared && old.id !== about.id) ? {} : old;   // a new owner starts afresh
+  return { ...about, feed: marks?.feed ?? feed };
 }
 
 // Called with X's own answers only.
@@ -381,20 +377,9 @@ function describe(handleName, userId) {
   };
 }
 
-// The user took words out of a topic, maybe because they caught the wrong people. Posts still remembered are judged again.
-function forgetTopics() {
-  const marked = [...store.accounts].filter(([, a]) => a.topic).map(([h, a]) => [h, { ...a, topic: false }]);
-  if (marked.length) store.saveAccounts(marked).catch(fail('saving accounts'));
-  lookups.forgetTopics();
-  for (const p of posts.values()) if (p.inFeed) handle(p);
-}
-
 async function changeSettings(changes) {
-  const words = () => store.settings.topics.flatMap(t => t.words), before = words();
   await store.saveSettings(changes);
   topics = compileTopics(store.settings.topics);
-  const now = new Set(words());
-  if (before.some(w => !now.has(w))) forgetTopics();
   tellTabs();
   askAboutWaiting();
   for (const h of store.accounts.keys()) consider(h);   // people already known may be from a place blocked just now
@@ -505,6 +490,7 @@ const MESSAGES = {
   // Single edits, so a settings tab opened earlier cannot overwrite newer changes.
   whitelist({ add = [], remove = [] }) {
     const gone = new Set(remove.map(key));
+    for (const h of add) actions.undo(h);   // takes back a mute or block by eXcise
     return changeSettings({ whitelist: [...new Set([...store.settings.whitelist, ...add].map(key))].filter(h => !gone.has(h)) });
   },
   media({ add, remove }) {
@@ -525,10 +511,7 @@ const MESSAGES = {
     learnMany(news);
     return news.length;
   },
-  undo: async m => {
-    actions.undo(m.handle);
-    await MESSAGES.whitelist({ add: [m.handle] });
-  },
+  undo: m => MESSAGES.whitelist({ add: [m.handle] }),
   resume: () => { actions.resume(); lookups.resume(); work(); },
   note: m => note(m.what, m.detail),
   // For the user to send when something is wrong. They read it first: it names accounts, but holds no logins or post texts.

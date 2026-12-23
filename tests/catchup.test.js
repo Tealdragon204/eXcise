@@ -5,7 +5,7 @@ const { pretendX, startFirefox, MINUTE, HOUR } = require('./simulate');
 
 const accounts = h => Number(h.slice(1)) % 3 === 0 ? 'India' : 'Canada';   // u0, u3, u6… are from India
 const people = (n, extra = {}, from = 0) => Array.from({ length: n }, (_, i) => ({ id: String(from + i + 1), handle: 'u' + (from + i), ...extra }));
-const settings = { blocked: { India: 'all' }, autoAction: 'mute' };
+const settings = { blocked: { India: 'mute' } };
 const muted = x => x.acted.map(a => a.h).sort();
 const indians = (n, from = 0) => people(n, {}, from).map(p => p.handle).filter(h => accounts(h) === 'India').sort();
 
@@ -31,14 +31,14 @@ test('blocking a place later also mutes accounts already known from the feed', a
   const x = pretendX({ accounts }), F = await startFirefox(x, { settings: { ...settings, blocked: {} } });
   await F.feed(people(40)); await F.pass(HOUR);
   assert.deepEqual(muted(x), []);
-  await F.send({ type: 'place', name: 'India', mode: 'all' });
+  await F.send({ type: 'place', name: 'India', mode: 'mute' });
   await F.pass(HOUR);
   assert.deepEqual(muted(x), indians(40));
 });
 test('so does switching mute on later, and nobody is muted twice', async () => {
-  const x = pretendX({ accounts }), F = await startFirefox(x, { settings: { ...settings, autoAction: 'off' } });
+  const x = pretendX({ accounts }), F = await startFirefox(x, { settings: { ...settings, blocked: { India: 'all' } } });
   await F.feed(people(40)); await F.pass(HOUR);
-  for (const autoAction of ['mute', 'off', 'mute']) { await F.send({ type: 'set', changes: { autoAction } }); await F.pass(HOUR); }
+  for (const mode of ['mute', 'all', 'mute']) { await F.send({ type: 'place', name: 'India', mode }); await F.pass(HOUR); }
   assert.deepEqual(muted(x), indians(40));
 });
 test('posts long out of memory do not matter', async () => {
@@ -47,13 +47,6 @@ test('posts long out of memory do not matter', async () => {
   await F.feed(Array.from({ length: 6000 }, (_, i) => ({ id: 'z' + i, handle: 'u1' })));   // pushes the first posts out
   await F.pass(HOUR);
   assert.deepEqual(muted(x), indians(30));
-});
-test('"topics only" mutes after a restart only those who posted on a topic', async () => {
-  const x = pretendX({ accounts }); let F = await startFirefox(x, { settings: { ...settings, blocked: { India: 'topics' } } });
-  await F.feed([...people(30), ...people(30, { text: 'the election' }, 30)]);
-  await F.pass(1000); F.quit(); F = await startFirefox(x, F.storage);
-  await F.pass(2 * HOUR);
-  assert.deepEqual(muted(x), indians(30, 30));
 });
 test('people the user follows, and authors only seen on a profile or an opened post, are never queued', async () => {
   const x = pretendX({ accounts }); let F = await startFirefox(x, { settings });

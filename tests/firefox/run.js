@@ -19,6 +19,15 @@ async function consent() {
     await f.openSettings();
     assert.equal(await checked(), true, 'is remembered');
     assert.deepEqual(await f.page(() => [document.documentElement.scrollWidth <= innerWidth, document.querySelector('#status').innerText.includes('Accounts known')]), [true, true]);
+    const names = () => f.page(() => document.querySelector('#whitelist').textContent), add = async text => { await f.page(t => { document.querySelector('#whitelist-name').value = t; }, text); await f.click('#whitelist-add button'); await wait(300); };
+    await add('@Ann, https://x.com/Bob_1/status/5 not-a-name');
+    assert.equal(await names(), '@annRemove@bob_1Remove');
+    assert.match(await f.page(() => document.querySelector('#whitelist-result').textContent), /Not an X name: not-a-name/);
+    await f.click('#whitelist button'); await wait(300);
+    assert.equal(await names(), '@bob_1Remove');
+    await f.page(() => { const s = document.querySelector('#regions select[aria-label="South Asia"]'); s.value = 'mute'; s.dispatchEvent(new Event('change')); }); await wait(300);
+    const saved = await f.ask({ type: 'settings' });
+    assert.deepEqual([saved.blocked, saved.whitelist], [{ 'South Asia': 'mute' }, ['bob_1']]);
   } finally { await f.stop(); }
 }
 
@@ -81,7 +90,7 @@ async function unattended() {
   const x = await pretendX({ windowMs: 10_000, perWindow: 20 });
   let f = await startFirefox(x.firefox);
   try {
-    await f.ask({ type: 'set', changes: { blocked: { India: 'all' }, autoAction: 'mute' } });
+    await f.ask({ type: 'set', changes: { blocked: { India: 'mute' } } });
     x.follows.add('u9');
     x.posts = [...people(18, 1), { id: '7777', handle: 'u7000', text: 'White people, are you offended?', replies: 500, likes: 100 }];
     await f.open('https://x.com/home');

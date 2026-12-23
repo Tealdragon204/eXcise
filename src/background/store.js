@@ -13,7 +13,10 @@ const store = {
   async load() {
     const all = await browser.storage.local.get(null);
     for (const [k, v] of Object.entries(all)) if (k.startsWith('a:')) this.accounts.set(k.slice(2), v);
-    this.settings = { ...this.settings, ...all.settings };
+    const { autoAction, ...settings } = all.settings ?? {};
+    // Until 2.6.2 there was one choice for all places that were hidden.
+    if (['mute', 'block'].includes(autoAction)) settings.blocked = Object.fromEntries(Object.entries(settings.blocked ?? {}).map(([place, mode]) => [place, mode === 'all' ? autoAction : mode]));
+    this.settings = { ...this.settings, ...settings };
     this.activity = all.activity ?? [];
     this.saved = all;
   },

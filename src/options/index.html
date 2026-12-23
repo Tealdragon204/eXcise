@@ -10,7 +10,7 @@
   <header>
     <h1>eXcise</h1>
     <nav aria-label="Sections">
-      <a href="#places">Places</a><a href="#topics">Topics</a><a href="#accounts">Accounts</a><a href="#page">X page</a><a href="#activity">Activity</a>
+      <a href="#places">Places</a><a href="#whitelisted">Whitelist</a><a href="#topics">Topics</a><a href="#accounts">Known countries</a><a href="#page">X page</a><a href="#activity">Activity</a>
     </nav>
     <label class="switch"><input type="checkbox" id="enabled"> On</label>
   </header>
@@ -23,6 +23,7 @@
     <section id="places">
       <h2>Places</h2>
       <p>An account counts as being from the app store country it connects through. If X shows none, its stated location is used, unless X marks that as unsure.</p>
+      <p>Muting and blocking also hide the posts. They happen on your X account, so they work on your phone too, one account every 8 seconds while Firefox is open. People you follow or whitelist are left alone. Everyone it touches is listed under Activity, with Undo.</p>
       <div class="row">
         <label>Hidden posts are <select id="action"><option value="hide">removed</option><option value="dim">dimmed</option></select></label>
         <label>Labels show <select id="label"><option value="both">country and region</option><option value="country">country</option><option value="region">region</option></select></label>
@@ -32,6 +33,17 @@
       <h3>Broad areas</h3>
       <p>For some accounts X names only a broad area, not a country.</p>
       <div id="areas"></div>
+    </section>
+
+    <section id="whitelisted">
+      <h2>Whitelist</h2>
+      <p>These accounts are always shown, and never muted or blocked, wherever they are from. So is everyone you follow. On X, you can also click the country under a name and choose “Always show”.</p>
+      <form id="whitelist-add" class="row">
+        <label>Account <input id="whitelist-name" placeholder="@name" spellcheck="false" autocomplete="off"></label>
+        <button>Add</button>
+        <span id="whitelist-result" role="status"></span>
+      </form>
+      <ul id="whitelist"></ul>
     </section>
 
     <section id="topics">
@@ -48,12 +60,7 @@
     </section>
 
     <section id="accounts">
-      <h2>Accounts</h2>
-      <label>Accounts from blocked places are also <select id="autoAction"><option value="off">left alone on X</option><option value="mute">muted on X</option><option value="block">blocked on X</option></select></label>
-      <p>Muting and blocking happen on your X account, so they work on your phone too. It runs while Firefox is open, one account every 8 seconds. Everyone it touches is listed under Activity, with Undo.</p>
-      <label class="stack">Always show these accounts, one per line. People you follow are always shown.
-        <textarea id="whitelist" rows="5" spellcheck="false"></textarea></label>
-      <h3>Known countries</h3>
+      <h2>Known countries</h2>
       <label class="check"><input type="checkbox" id="community"> Use the X-Posed community list</label>
       <p>It knows millions of accounts and answers at once, so posts from blocked places are hidden before you see them. In return, eXcise adds the countries X tells it about strangers in your feed. So the list learns which accounts turn up there, but not whom you follow. Anyone can add to it, so eXcise still has X confirm the country before it mutes or blocks. <a href="https://github.com/xaitax/x-account-location-device" target="_blank" rel="noreferrer">About X-Posed</a></p>
       <p>X allows only 200 country checks an hour. Save what eXcise has learned as a backup, or swap files with friends so nobody checks the same account twice. The file lists the accounts eXcise has come across, but not your settings or whom you muted. Load files only from people you trust.</p>
@@ -81,7 +88,7 @@
       <h3>Hidden posts</h3>
       <ul id="hidden-posts"></ul>
       <h3>Something wrong?</h3>
-      <p>Save a report and send it along with a link to the post and what you expected. It holds recent errors, your settings, and the last 200 posts that loaded, with their authors and why each was shown or hidden. It does not hold your login, the texts of posts or your list of accounts to always show. Read it before you post it in public.</p>
+      <p>Save a report and send it along with a link to the post and what you expected. It holds recent errors, your settings, and the last 200 posts that loaded, with their authors and why each was shown or hidden. It does not hold your login, the texts of posts or your whitelist. Read it before you post it in public.</p>
       <div class="row"><button id="save-report">Save a report</button> <span id="report-result" role="status"></span></div>
     </section>
   </main>

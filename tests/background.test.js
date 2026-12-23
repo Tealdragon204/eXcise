@@ -63,7 +63,7 @@ test('known blocked accounts never reach the page; followed and own posts do', a
   assert.deepEqual(activity.map(a => [a.id, a.handle, a.reason]), [['1', 'Bad', 'India']]);
 });
 test('a video hidden once is gone from every post, and never leads to a mute', async () => {
-  const b = await start({ settings: { ...blockIndia, autoAction: 'mute' }, stored: { 'a:ann': { source: 'Canada App Store' }, 'a:bob': { source: 'Canada App Store' } } });
+  const b = await start({ settings: { blocked: { India: 'mute' } }, stored: { 'a:ann': { source: 'Canada App Store' }, 'a:bob': { source: 'Canada App Store' } } });
   const video = (id, handle) => { const e = entry(id, handle, 'x'); e.content.itemContent.tweet_results.result.legacy.extended_entities = { media: [{ id_str: '7', type: 'video', media_url_https: 'https://x/7' }] }; return e; };
   assert.equal(shown(await b.respond('HomeTimeline', home(video('1', 'Ann'), entry('2', 'Bob', 'x')))), '1,2');
   const [p] = await b.send({ type: 'posts', ids: ['1'] });
@@ -88,7 +88,7 @@ test('a post that quotes a blocked account goes too, unless the user follows who
   assert.deepEqual([p.verdict, p.quoted.handle, p.quoted.country], ['show', 'Bad', 'India']);
 });
 test('quoted accounts are looked up, then judged and muted like any other in the feed', async () => {
-  const b = await start({ settings: { ...blockIndia, autoAction: 'mute' }, abouts: { Bad: IN, bad: IN, ann: { source: 'Canada App Store' } } });
+  const b = await start({ settings: { blocked: { India: 'mute' } }, abouts: { Bad: IN, bad: IN, ann: { source: 'Canada App Store' } } });
   await b.respond('HomeTimeline', home(quoting(entry('1', 'Ann', 'x'), entry('91', 'Bad', 'y'))));
   await tick(1300);
   assert.ok(b.storage['a:bad']);
@@ -111,7 +111,7 @@ test('"dim" keeps posts in the feed and marks them', async () => {
   assert.equal((await b.send({ type: 'posts', ids: ['1'] }))[0].verdict, 'dim');
 });
 test('an unknown account on a topic is dimmed, looked up, then hidden, saved and muted', async () => {
-  const b = await start({ settings: { ...blockIndia, autoAction: 'mute' }, abouts: { bad: IN } });
+  const b = await start({ settings: { blocked: { India: 'mute' } }, abouts: { bad: IN } });
   const answer = b.respond('HomeTimeline', home(entry('1', 'Bad', 'the election')));
   assert.equal(shown(await answer), '1');
   await tick();
@@ -123,14 +123,14 @@ test('an unknown account on a topic is dimmed, looked up, then hidden, saved and
   assert.match(post[0].url, /mutes\/users\/create\.json$/);
   assert.equal(post[0].body.get('screen_name'), 'bad');
 });
-test('nothing is muted or blocked while auto-action is off', async () => {
+test('a place that is only hidden gets nobody muted or blocked', async () => {
   const b = await start({ settings: blockIndia, stored: { 'a:bad': IN } });
   await b.respond('HomeTimeline', home(entry('1', 'Bad', 'election')));
   await tick();
   assert.equal(b.calls.filter(c => c.method === 'POST').length, 0);
 });
 test('visiting a blocked account\'s profile does not mute it', async () => {
-  const b = await start({ settings: { ...blockIndia, autoAction: 'block' }, stored: { 'a:bad': IN } });
+  const b = await start({ settings: { blocked: { India: 'block' } }, stored: { 'a:bad': IN } });
   await b.respond('UserTweets', home(entry('1', 'Bad', 'x')));
   await tick();
   assert.equal(b.calls.filter(c => c.method === 'POST').length, 0);
@@ -148,14 +148,28 @@ test('data it cannot read is passed through untouched', async () => {
   assert.equal(b.errors.length, 2);
 });
 test('undo unmutes and whitelists', async () => {
-  const b = await start({ settings: { ...blockIndia, autoAction: 'mute' }, stored: { 'a:bad': IN, actions: { queue: [], log: [{ handle: 'bad', action: 'mute', country: 'India', status: 'done', time: 1 }] } } });
+  const b = await start({ settings: { blocked: { India: 'mute' } }, stored: { 'a:bad': IN, actions: { queue: [], log: [{ handle: 'bad', action: 'mute', country: 'India', status: 'done', time: 1 }] } } });
   await b.send({ type: 'undo', handle: 'bad' });
   await tick();
   assert.match(b.calls.find(c => c.method === 'POST').url, /mutes\/users\/destroy\.json$/);
   assert.deepEqual([...(await b.send({ type: 'settings' })).whitelist], ['bad']);
 });
+test('the old setting for all places moves to each place that hid everything', async () => {
+  const b = await start({ settings: { blocked: { India: 'all', Kenya: 'topics', Canada: 'off' }, autoAction: 'block' } });
+  const after = await b.send({ type: 'settings' });
+  assert.deepEqual({ ...after.blocked }, { India: 'block', Kenya: 'topics', Canada: 'off' });
+  assert.equal(after.autoAction, undefined);
+  const off = await (await start({ settings: { ...blockIndia, autoAction: 'off' } })).send({ type: 'settings' });
+  assert.deepEqual({ ...off.blocked }, { India: 'all' });
+});
+test('whitelisting an account eXcise muted takes the mute back', async () => {
+  const b = await start({ settings: { blocked: { India: 'mute' } }, stored: { 'a:bad': IN, actions: { queue: [], log: [{ handle: 'bad', action: 'mute', country: 'India', status: 'done', time: 1 }] } } });
+  await b.send({ type: 'whitelist', add: ['Bad'] });
+  await tick(60);
+  assert.deepEqual(posted(b), ['mutes/users/destroy bad']);
+});
 test('login tokens are never stored', async () => {
-  const b = await start({ settings: { ...blockIndia, autoAction: 'mute' }, abouts: { bad: IN } });
+  const b = await start({ settings: { blocked: { India: 'mute' } }, abouts: { bad: IN } });
   await b.respond('HomeTimeline', home(entry('1', 'Bad', 'election')));
   await tick(700);
   assert.ok(!JSON.stringify(b.storage).includes('CSRF'));
@@ -171,7 +185,7 @@ test('accounts on screen are looked up before ones further down the feed', async
 
 const posted = b => b.calls.filter(c => c.method === 'POST').map(c => c.url.match(/1\.1\/(.+)\.json/)[1] + ' ' + c.body.get('screen_name'));
 const queued = (...hs) => ({ queue: hs.map(handle => ({ handle, country: 'India', tries: 0 })), log: [] });
-const blocking = { ...blockIndia, autoAction: 'block' };
+const blocking = { blocked: { India: 'block' } };
 
 test('someone followed after their post loaded is not blocked, and their post stays', async () => {
   const b = await start({ settings: blocking, abouts: { pal: IN }, follows: ['pal'] });
@@ -202,14 +216,16 @@ test('nobody is blocked when X does not say whether the user follows them', asyn
   assert.deepEqual(posted(b), []);
 });
 test('switching from block to mute applies to accounts already queued', async () => {
-  const b = await start({ settings: { ...blocking, autoAction: 'mute' }, stored: { 'a:bad': IN, actions: queued('bad') } });
+  const b = await start({ settings: { blocked: { India: 'mute' } }, stored: { 'a:bad': IN, actions: queued('bad') } });
   await tick(60);
   assert.deepEqual(posted(b), ['mutes/users/create bad']);
 });
-test('switching a place to topics only spares queued accounts that matched no topic', async () => {
-  const b = await start({ settings: { ...blocking, blocked: { India: 'topics' } }, stored: { 'a:calm': IN, 'a:loud': { ...IN, topic: true }, actions: queued('calm', 'loud') } });
-  await tick(60);
-  assert.deepEqual(posted(b), ['blocks/create loud']);
+test('switching a place to hiding only spares accounts already queued', async () => {
+  for (const mode of ['all', 'topics', 'off']) {
+    const b = await start({ settings: { blocked: { India: mode } }, stored: { 'a:bad': IN, actions: queued('bad') } });
+    await tick(60);
+    assert.deepEqual(posted(b), []);
+  }
 });
 test('an error answer from X is not saved as "no country"', async () => {
   const b = await start({ settings: blockIndia, reply: url => url.includes('AboutAccountQuery') && { errors: [{ message: 'Timeout' }], data: {} } });
@@ -439,13 +455,6 @@ test('someone followed while X is being asked about them is not muted', async ()
   assert.ok(b.calls.some(c => c.url?.includes('friendships/lookup')));
   assert.deepEqual(posted(b), []);
 });
-test('taking a word out of a topic spares the accounts it had caught', async () => {
-  const topics = words => [{ name: 'T', scope: 'blocked', words }], at = Date.now();
-  const stored = { 'a:one': { ...IN, at, feed: true, topic: true }, waiting: [{ handle: 'two', priority: 3, seen: 1, marks: { feed: true, topic: true } }] };
-  const run = async words => { const b = await start({ settings: { ...blocking, autoAction: 'off', blocked: { India: 'topics' }, topics: topics(['the', 'war']) }, stored, abouts: { two: IN } }); await b.send({ type: 'set', changes: { topics: topics(words) } }); await b.send({ type: 'set', changes: { autoAction: 'mute' } }); await tick(80); return posted(b); };
-  assert.deepEqual(await run(['war']), []);
-  assert.equal((await run(['the', 'war', 'more'])).length, 1);
-});
 test('the save menu does what it said, though more was loaded or another video started since', async () => {
   const jobs = [], combine = (card, file, dark, progress, stopped) => new Promise(done => jobs.push({ stopped, done: () => done(new Blob([])) }));
   const b = await start({ webCodecs: true, combine });
@@ -504,7 +513,7 @@ test('what went wrong is still in the report after a restart', async () => {
 });
 
 test('people the user follows get a country too, after everyone else, but are never marked, muted or mentioned to the list', async () => {
-  const b = await start({ settings: { ...blockIndia, autoAction: 'mute', community: true }, abouts: { pal: IN }, reply: url => url.includes('workers.dev') && { results: {} } });
+  const b = await start({ settings: { blocked: { India: 'mute' }, community: true }, abouts: { pal: IN }, reply: url => url.includes('workers.dev') && { results: {} } });
   await b.respond('HomeLatestTimeline', home(entry('1', 'Pal', 'x', true)));
   await tick();
   const [p] = await b.send({ type: 'posts', ids: ['1'] });

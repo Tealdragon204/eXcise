@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert');
-const { usablePattern, resolveCountry, compileTopics, judge, DEFAULT_SETTINGS } = require('./load')(
-  ['shared/countries.js', 'shared/rules.js'], ['usablePattern', 'resolveCountry', 'compileTopics', 'judge', 'DEFAULT_SETTINGS']);
+const { usablePattern, resolveCountry, blockMode, compileTopics, judge, DEFAULT_SETTINGS } = require('./load')(
+  ['shared/countries.js', 'shared/rules.js'], ['usablePattern', 'resolveCountry', 'blockMode', 'compileTopics', 'judge', 'DEFAULT_SETTINGS']);
 
 const about = (source, account_based_in, location_accurate = true) => ({ source, account_based_in, location_accurate });
 const where = a => { const { country, region, via, sure } = resolveCountry(a); return [country, region, via, sure]; };
@@ -70,6 +70,15 @@ test('a video the user hid is hidden from every stranger, not from people they f
   assert.deepEqual(run({ media, following: true }, US, over), ['show', 0]);
 });
 test('blocked country hides everything', () => assert.deepEqual(run({}, IN), ['hide', 0]));
+test('muting or blocking a place also hides it; a broad area gets the mildest of its regions', () => {
+  for (const mode of ['mute', 'block']) assert.deepEqual(run({}, IN, { blocked: { India: mode } }), ['hide', 0]);
+  const area = blocked => blockMode({ country: null, region: 'Europe', sure: true }, { blocked });
+  assert.equal(area({ 'Western Europe': 'block', 'Eastern Europe': 'mute' }), 'mute');
+  assert.equal(area({ 'Western Europe': 'block', 'Eastern Europe': 'all' }), 'all');
+  assert.equal(area({ 'Western Europe': 'block', 'Eastern Europe': 'topics' }), 'topics');
+  assert.equal(area({ 'Western Europe': 'block' }), undefined);
+  assert.equal(area({ 'Western Europe': 'block', 'Eastern Europe': 'block', France: 'off' }), undefined);
+});
 test('other countries are shown', () => assert.deepEqual(run({ text: 'election' }, US), ['show', 0]));
 test('blocked region covers its countries', () =>
   assert.deepEqual(run({}, IN, { blocked: { 'South Asia': 'all' } }), ['hide', 0]));

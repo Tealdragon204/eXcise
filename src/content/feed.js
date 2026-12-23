@@ -133,7 +133,7 @@ function showMenu(anchor, items) {
 function openMenu(anchor, a) {
   const items = [[a.whitelisted ? `Remove @${a.handle} from whitelist` : `Always show @${a.handle}`, { type: 'whitelist', [a.whitelisted ? 'remove' : 'add']: [a.handle] }]];
   for (const name of [a.country, a.region].filter(Boolean)) {
-    const on = ['all', 'topics'].includes(settings.blocked[name]);
+    const on = (settings.blocked[name] ?? 'off') !== 'off';
     items.push([on ? `Stop hiding ${name}` : `Hide everything from ${name}`, { type: 'place', name, mode: on ? 'off' : 'all' }]);
   }
   const all = a.media ?? [];

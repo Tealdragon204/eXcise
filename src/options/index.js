@@ -20,12 +20,12 @@ const options = (pairs, value) => pairs.map(([v, text]) => el('option', { value:
 
 // ── Places ────────────────────────────────────────────────────────
 
-const MODES = [['off', 'Show'], ['topics', 'Hide my topics'], ['all', 'Hide everything']];
+const MODES = [['off', 'Show'], ['topics', 'Hide my topics'], ['all', 'Hide everything'], ['mute', 'Hide and mute'], ['block', 'Hide and block']];
 
 function placeSelect(name, inherits) {   // inherits: what an unset choice means, or false
   const value = settings.blocked[name] ?? (inherits ? '' : 'off');
   const s = el('select', { ariaLabel: name }, ...options(inherits ? [['', inherits], ...MODES] : MODES, value));
-  const paint = () => s.classList.toggle('set', ['topics', 'all'].includes(s.value));
+  const paint = () => s.classList.toggle('set', !['', 'off'].includes(s.value));
   paint();
   s.onclick = e => e.stopPropagation();
   s.onchange = async () => {
@@ -51,6 +51,24 @@ function drawPlaces() {
   }));
   $('areas').replaceChildren(...Object.entries(AREAS).filter(([a]) => a.toLowerCase().includes(find)).map(([a, regions]) =>
     el('label', { className: 'place', title: regions.join(', ') }, el('span', { textContent: a }), placeSelect(a, 'If all its regions are hidden'))));
+}
+
+// ── Whitelist ─────────────────────────────────────────────────────
+
+function drawWhitelist() {
+  const items = settings.whitelist.toSorted().map(h => el('li', {}, el('div', {}, profile(h)),
+    el('button', { textContent: 'Remove', ariaLabel: `Remove @${h}`, onclick: async () => { settings = await ask({ type: 'whitelist', remove: [h] }); drawWhitelist(); } })));
+  $('whitelist').replaceChildren(...(items.length ? items : [el('li', { textContent: 'Nobody yet.' })]));
+}
+async function addToWhitelist(e) {
+  e.preventDefault();
+  // One or several: "name", "@name" or the address of a profile.
+  const typed = $('whitelist-name').value.split(/[\s,]+/).filter(Boolean), names = typed.map(t => t.match(/^(?:https?:\/\/)?(?:(?:www\.|mobile\.)?(?:x|twitter)\.com\/)?@?(\w{1,15})(?:[/?].*)?$/i)?.[1]);
+  const wrong = typed.filter((_, i) => !names[i]), add = names.filter(Boolean);
+  if (add.length) settings = await ask({ type: 'whitelist', add });
+  $('whitelist-name').value = wrong.join(' ');
+  $('whitelist-result').textContent = wrong.length ? `Not an X name: ${wrong.join(', ')}` : add.length ? `Added ${add.map(h => '@' + h).join(', ')}.` : '';
+  drawWhitelist();
 }
 
 // ── Topics ────────────────────────────────────────────────────────
@@ -146,9 +164,8 @@ async function drawStatus() {
 
 function drawSettings() {
   for (const id of ['enabled', 'hideRagebait', 'hideSensitive', 'community']) $(id).checked = settings[id];
-  for (const id of ['action', 'label', 'autoAction', 'stopAfter', 'stopWait']) $(id).value = settings[id];
-  $('whitelist').value = settings.whitelist.join('\n');
-  drawPlaces(); drawTopics(); drawMedia(); drawCleanup();
+  for (const id of ['action', 'label', 'stopAfter', 'stopWait']) $(id).value = settings[id];
+  drawPlaces(); drawWhitelist(); drawTopics(); drawMedia(); drawCleanup();
 }
 
 // Picks up changes made on X since this tab was last used.
@@ -169,13 +186,9 @@ async function refresh() {
     if (!on) { e.target.checked = false; browser.permissions.remove(CONSENT); }
     await save({ community: on });
   };
-  for (const id of ['action', 'label', 'autoAction']) $(id).onchange = e => save({ [id]: e.target.value });
+  for (const id of ['action', 'label']) $(id).onchange = e => save({ [id]: e.target.value });
   for (const id of ['stopAfter', 'stopWait']) $(id).onchange = e => save({ [id]: Number(e.target.value) });
-  $('whitelist').onchange = async e => {
-    const typed = lines(e.target.value).map(h => h.replace(/^@/, '').toLowerCase());
-    settings = await ask({ type: 'whitelist', add: typed.filter(h => !settings.whitelist.includes(h)), remove: settings.whitelist.filter(h => !typed.includes(h)) });
-    $('whitelist').value = settings.whitelist.join('\n');
-  };
+  $('whitelist-add').onsubmit = addToWhitelist;
   $('save-accounts').onclick = async () => {
     const accounts = await ask({ type: 'exportAccounts' });
     saveFile('excise-accounts.json', { accounts });
