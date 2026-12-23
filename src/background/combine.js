@@ -12,7 +12,7 @@ if (typeof VideoEncoder === 'function' && typeof VideoDecoder === 'function')
 const canCombine = file => hasEncoder && file.ms <= COMBINE_MAX;
 // For a square card. Most are flatter, and encoders use less than they may.
 const combinedMegabytes = file => Math.ceil((OUT_WIDTH * OUT_WIDTH * VIDEO_BITS + SOUND_BITRATE) * file.ms / 8e9);
-const shorten = text => { const parts = textParts(text, 9); return parts.length > 1 ? parts[0].trimEnd() + '…' : text; };   // or the video would be tiny
+const shorten = text => { const parts = textParts(text, 40); return parts.length > 1 ? parts[0].trimEnd() + '…' : text; };   // some 2,300 letters; with more, the video would be tiny
 
 // The best version that is not much larger than the hole it goes in. Versions come best first.
 function versionFor(file) {

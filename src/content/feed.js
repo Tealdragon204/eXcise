@@ -148,6 +148,45 @@ addEventListener('click', e => { if (menu && !menu.contains(e.target)) closeMenu
 addEventListener('keydown', e => { if (e.key === 'Escape' && menu) { closeMenu(); menuFor.focus(); } }, true);
 addEventListener('scroll', closeMenu, { passive: true });
 
+// ── Right-clicking a photo ────────────────────────────────────────
+
+// X makes its photos deaf to clicks, lays a link over them and shows a menu of its own, so that Firefox's "Copy Image" and "Save Image" are missing.
+// For one right-click, eXcise undoes that. Videos keep X's menu, which has the address of the video.
+let steppedAside = [], photo = null;
+function photoAt(x, y) {
+  const on = e => { const r = e.getBoundingClientRect(); return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
+  for (const e of document.elementsFromPoint(x, y)) {
+    const found = [e, ...e.querySelectorAll('img[src*="pbs.twimg.com/media/"], video')].filter(m => m.matches('img[src*="pbs.twimg.com/media/"], video') && on(m));
+    if (found.length) return found.some(m => m.matches('video')) ? null : found[0];
+  }
+  return null;
+}
+function putBack() {
+  for (const undo of steppedAside) undo();
+  steppedAside = []; photo = null;
+}
+addEventListener('mousedown', e => {
+  putBack();
+  if (e.button !== 2 || !settings?.enabled || !(photo = photoAt(e.clientX, e.clientY))) return;
+  const set = (el, value) => {
+    const old = [el.style.getPropertyValue('pointer-events'), el.style.getPropertyPriority('pointer-events')];
+    steppedAside.push(() => el.style.setProperty('pointer-events', ...old));
+    el.style.setProperty('pointer-events', value, 'important');
+  };
+  const reached = () => document.elementFromPoint(e.clientX, e.clientY) === photo;
+  for (let deaf; (deaf = photo.closest('[inert]')); deaf.inert = false) { const el = deaf; steppedAside.push(() => { el.inert = true; }); }
+  set(photo, 'auto');
+  for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+    if (reached()) return;
+    if (el !== photo) set(el, 'none');
+  }
+  if (!reached()) putBack();
+}, true);
+addEventListener('contextmenu', e => {
+  if (photo && e.target === photo) e.stopImmediatePropagation();   // X does not hear of it
+  setTimeout(putBack);
+}, true);
+
 // ── Save button ───────────────────────────────────────────────────
 
 const SAVE_ICON = 'M11 3h2v9.6l3.3-3.3 1.4 1.4L12 16.4l-5.7-5.7 1.4-1.4 3.3 3.3V3zM4 15h2v4h12v-4h2v6H4v-6z';

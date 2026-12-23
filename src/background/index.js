@@ -447,6 +447,20 @@ function savesFor(post) {
   ];
 }
 
+// Feeds hold only the start of a long quoted post, some 280 letters, and nothing that says so. X's answer for the post itself has all of it.
+const POST_ID = 'U8lc5aomF5krJzZ9vJ9wxg';
+async function whole(card) {
+  const q = card.quote;
+  if (!q || q.whole || q.text.length < 100) return card;   // 100: Chinese is cut at 140, or a word earlier
+  const ask = new URLSearchParams({
+    variables: JSON.stringify({ tweetId: q.id, withCommunity: false, includePromotedContent: false, withVoice: false }),
+    features: JSON.stringify({ longform_notetweets_consumption_enabled: true }),
+  });
+  const r = await callX(`https://x.com/i/api/graphql/${POST_ID}/TweetResultByRestId?${ask}`).catch(() => null);   // noted there; better cut short than not saved
+  const full = attempt(() => toCard(unwrap(r?.json?.data?.tweetResult?.result), true));
+  return full?.id === q.id ? { ...card, quote: { ...q, text: full.text } } : card;
+}
+
 const MESSAGES = {
   portion: m => portions.look(m.ids, m.passed),
   more: () => { portions.more(); },
@@ -477,7 +491,7 @@ const MESSAGES = {
     if (s.stop) { making.stopped = true; return; }
     let made = null, files = [];   // for each file the addresses to try
     try {
-      made = s.cards ? await drawCards(s.cards, m.dark) : s.file ? [await makeVideo(s.filename, (...how) => s.gif ? makeGif(s.file, ...how) : combineVideo(s.card, s.file, m.dark, ...how))] : null;
+      made = s.cards ? await drawCards(await Promise.all(s.cards.map(whole)), m.dark) : s.file ? [await makeVideo(s.filename, async (...how) => s.gif ? makeGif(s.file, ...how) : combineVideo(await whole(s.card), s.file, m.dark, ...how))] : null;
       files = made?.map(b => [URL.createObjectURL(b)]) ?? [s.urls];
       for (const [i, urls] of files.entries()) await downloadFirst(urls, files.length > 1 ? s.filename.replace(/(?=\.\w+$)/, `-${i + 1}`) : s.filename);
     } catch (e) { if (!/cancel/i.test(e.message)) { note(`could not save "${s.text}"`, `post ${m.id}, ${e.message}`); throw e; } }   // stopped by the user, or they closed Firefox's "Save as" window

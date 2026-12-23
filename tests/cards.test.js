@@ -12,7 +12,7 @@ const raw = (text, legacy = {}, extra = {}) => ({
 
 test('takes what a card shows', () => assert.deepEqual(plain(toCard(raw('hi'))), {
   id: '10', handle: 'Ann', name: 'Ann & co', verified: true, avatar: 'https://pbs.twimg.com/profile_images/1/a_200x200.jpg',
-  time: Date.UTC(2026, 11, 18, 17, 17, 12), text: 'hi', images: [], replyTo: null, replyingTo: null, attached: null, quote: null,
+  time: Date.UTC(2026, 11, 18, 17, 17, 12), text: 'hi', whole: false, images: [], replyTo: null, replyingTo: null, attached: null, quote: null,
 }));
 test('links read as on X; media links, reply names and HTML codes are cleaned up', () => {
   const t = raw('@Bob 👍 R&amp;B https://t.co/aa https://t.co/pic', {

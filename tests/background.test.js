@@ -4,7 +4,7 @@ const load = require('./load');
 const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/mp4.js', 'background/combine.js', 'background/gif.js', 'background/lookups.js', 'background/community.js', 'background/actions.js', 'background/portions.js', 'background/store.js', 'background/index.js'];
 
 // A fake Firefox. X answers lookups from `abouts`; everything sent to X is recorded in `calls`.
-async function start({ combine = null, gif = null, refuses = () => null, cancels = false, webCodecs = false, settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
+async function start({ draw = () => {}, combine = null, gif = null, refuses = () => null, cancels = false, webCodecs = false, settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
   const storage = { ...stored, ...(settings && { settings }) }, calls = [], hooks = {}, told = [], errors = [], badges = [];
   const event = name => ({ addListener: f => { hooks[name] = f; } });
   const browser = {
@@ -29,8 +29,8 @@ async function start({ combine = null, gif = null, refuses = () => null, cancels
     return { status: 200, headers: { get: h => ({ 'x-rate-limit-remaining': '40', 'x-rate-limit-reset': String(Date.now() / 1000 + 900) })[h] ?? null },
       json: async () => ({ data: { user_result_by_screen_name: { result: { about_profile: abouts[handle] } } } }) };
   };
-  load(FILES, ['x: drawCards = async cards => cards.map(() => new Blob([]))', 'y: combineVideo = globalThis.fakeCombine ?? (async (card, file, dark, onProgress) => { onProgress(.5); return new Blob([]); })', 'z: makeGif = globalThis.fakeGif'],   // no page to draw on here
-    { ...(combine && { fakeCombine: combine }), fakeGif: gif, console: { error: (...a) => errors.push(a) }, browser, fetch, URL, URLSearchParams, TextDecoder, TextEncoder, Blob, clearTimeout, AbortSignal: { timeout: () => undefined },
+  load(FILES, ['x: drawCards = async cards => { globalThis.fakeDraw(cards); return cards.map(() => new Blob([])); }', 'y: combineVideo = globalThis.fakeCombine ?? (async (card, file, dark, onProgress) => { onProgress(.5); return new Blob([]); })', 'z: makeGif = globalThis.fakeGif'],   // no page to draw on here
+    { fakeDraw: draw, ...(combine && { fakeCombine: combine }), fakeGif: gif, console: { error: (...a) => errors.push(a) }, browser, fetch, URL, URLSearchParams, TextDecoder, TextEncoder, Blob, clearTimeout, AbortSignal: { timeout: () => undefined },
     setTimeout: (...a) => setTimeout(...a).unref(),   // the queues nap for seconds; do not make Node wait for that
     structuredClone,
     ...(webCodecs && { VideoEncoder: class { static isConfigSupported = async () => ({ supported: webCodecs !== 'no H.264' }); }, VideoDecoder: class {} }) });
@@ -469,6 +469,23 @@ test('the save menu does what it said, though more was loaded or another video s
   assert.equal(jobs[1].stopped(), false);
   assert.equal(b.calls.filter(c => c.download).length, 1);
   jobs[1].done(); await second;
+});
+test('a long quoted post, which X cuts short in feeds, is saved whole', async () => {
+  const cut = 'He said this. '.repeat(18).trim(), whole = cut + ' And then the rest.';
+  const quoting = text => home({ entryId: 'tweet-1', content: { itemContent: { tweet_results: { result: { ...post('1', 'Ann', 'Look'), quoted_status_result: { result: post('2', 'Sara', text) } } } } } });
+  const post = (id, handle, text) => ({ __typename: 'Tweet', rest_id: id, core: { user_results: { result: { rest_id: 'u' + handle, core: { screen_name: handle } } } }, legacy: { full_text: text, display_text_range: [0, 999] } });
+  const save = async (text, answer) => {
+    let drawn;
+    const b = await start({ reply: url => url.includes('TweetResultByRestId') && answer, draw: cards => { drawn = cards; } });
+    await b.respond('HomeTimeline', quoting(text));
+    await b.send({ type: 'save', id: '1', n: 0 });
+    return [drawn[0].quote.text, b.calls.filter(c => c.url?.includes('TweetResultByRestId')).length];
+  };
+  const full = { data: { tweetResult: { result: { ...post('2', 'Sara', cut), note_tweet: { note_tweet_results: { result: { text: whole } } } } } } };
+  assert.deepEqual(await save(cut, full), [whole, 1]);
+  assert.deepEqual(await save('Short.', full), ['Short.', 0]);
+  assert.deepEqual(await save(cut, { refused: 429 }), [cut, 1]);   // better cut short than not saved
+  assert.deepEqual(await save(cut, { data: {} }), [cut, 1]);
 });
 test('a list answer without an app store does not keep X from being asked', async () => {
   const b = await start({ settings: { ...blockIndia, community: true }, reply: url => url.includes('x-posed') && { results: { new: { l: 'United States', d: '', a: true, t: Date.now() / 1000 - 9, id: 'uNew' } } } });

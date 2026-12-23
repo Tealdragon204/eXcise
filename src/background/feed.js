@@ -117,7 +117,7 @@ function toCard(t, isQuoted = false) {
     verified: !!user.is_blue_verified,
     avatar: user.avatar?.image_url?.replace('_normal.', '_200x200.') ?? null,
     time: Date.parse(t.legacy?.created_at) || null,
-    text: shownText(t, quoted, attached),
+    text: shownText(t, quoted, attached), whole: !!longText(t),
     images: mediaOf(t).filter(m => m.media_url_https).map(m => ({
       url: m.media_url_https + '?name=medium', width: m.original_info?.width ?? 16, height: m.original_info?.height ?? 9, video: m.type !== 'photo',
     })),

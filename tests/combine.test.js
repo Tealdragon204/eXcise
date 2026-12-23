@@ -20,7 +20,9 @@ test('refused videos say so', async () => assert.rejects(get(async () => ({ ok: 
 test('text next to a video stays short, in lines too, or the video would be tiny', () => {
   const { shorten } = get();
   assert.equal(shorten('short'), 'short');
-  assert.ok(shorten('word '.repeat(500)).length < 900);
-  assert.ok(shorten('x\n'.repeat(200)).split('\n').length <= 13);
+  const long = 'A paragraph of a long post, about as wide as this one here.\n\n'.repeat(15);   // some 900 letters
+  assert.equal(shorten(long), long);
+  assert.ok(shorten('word '.repeat(5000)).length < 2600);
+  assert.ok(shorten('x\n'.repeat(200)).split('\n').length <= 44);
   assert.match(shorten('x\n'.repeat(200)), /…$/);
 });

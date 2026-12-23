@@ -256,6 +256,37 @@ async function edges() {
 }
 
 // What only a browser can do: read and write video, and draw posts.
+// X lays things over its photos and shows a menu of its own. Firefox's has "Copy Image".
+async function photos() {
+  const x = await pretendX({}), f = await startFirefox(x.firefox);
+  try {
+    const other = await f.tab().then(async first => f.tab(first));
+    await f.open('https://x.com/home');
+    await f.page(() => {
+      const src = c => `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='100'><rect width='200' height='100' fill='${c}'/><!--pbs.twimg.com/media/--></svg>`;
+      const box = (id, inside) => `<div id="${id}" style="position:relative; z-index:0; width:200px; height:100px; margin:8px">${inside}</div>`, over = 'position:absolute; inset:0';
+      document.body.innerHTML = box('new', `<div inert><img src="${src('red')}" style="pointer-events:none"></div><a href="/ann/status/1/photo/1" style="${over}"></a>`)
+        + box('old', `<a href="/ann/status/1/photo/1"><div style="${over}"><div style="${over}; background:blue"></div><img src="${src('blue')}" style="${over}; z-index:-1; opacity:0"></div></a>`)
+        + box('video', `<video style="${over}; width:200px; height:100px"></video><img src="${src('green')}" style="pointer-events:none"><div style="${over}"></div>`)
+        + '<p id="text">Some text</p>';
+      (window.wrappedJSObject ?? window).eval(`theirs = 0; clicks = 0; document.addEventListener('contextmenu', e => { e.preventDefault(); theirs++; }); document.addEventListener('click', e => { e.preventDefault(); clicks += e.target.matches('a'); });`);
+    });
+    const theirs = () => f.page(() => (window.wrappedJSObject ?? window).theirs), layers = () => f.page(() => [...document.querySelectorAll('*')].map(e => getComputedStyle(e).pointerEvents + e.style.getPropertyPriority('pointer-events') + e.inert).join()), before = await layers();
+    for (const id of ['new', 'old']) {
+      const menu = await f.rightClick('#' + id);
+      assert.deepEqual([menu?.image, /media/.test(menu?.url)], [true, true], id);
+    }
+    assert.equal(await theirs(), 0);
+    assert.equal(await layers(), before, 'everything is put back');
+    await f.click('#new a');
+    assert.equal(await f.page(() => (window.wrappedJSObject ?? window).clicks), 1, 'a click still opens the photo');
+    for (const id of ['video', 'text']) assert.equal(await f.rightClick('#' + id), null, id);
+    assert.equal(await theirs(), 2, "X's own menus elsewhere stay");
+    const tab = await f.tab(other); await f.ask({ type: 'set', changes: { enabled: false } }); await f.tab(tab); await wait(400);
+    assert.equal(await f.rightClick('#new'), null, 'eXcise is off');
+  } finally { await f.stop(); }
+}
+
 async function saves() {
   const files = tempDir('saved'), f = await startFirefox({ prefs: { 'browser.download.folderList': 2, 'browser.download.dir': files } });
   const server = require('node:http').createServer((q, r) => {
@@ -307,7 +338,7 @@ async function saves() {
 
 (async () => {
   let failed = false;
-  await Promise.all(Object.entries({ consent, saves, list, end, rounds, edges, unattended }).map(async ([name, test]) => {
+  await Promise.all(Object.entries({ consent, saves, photos, list, end, rounds, edges, unattended }).map(async ([name, test]) => {
     if (process.argv[2] && process.argv[2] !== name) return;
     const start = Date.now();
     try { await test(); console.log(`ok      ${name} (${Math.round((Date.now() - start) / 1000)} s)`); }

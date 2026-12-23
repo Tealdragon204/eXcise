@@ -49,6 +49,8 @@ X is moving logged-in users to a rebuilt site, country by country (since Novembe
 
 ## Facts about X (checked live 2026-12-22)
 
+- Feeds hold only the first 280 letters or so of a long *quoted* post and don't say so; a post of its own comes whole, in `note_tweet`. `whole()` in `background/index.js` asks for the quoted post when saving (`TweetResultByRestId`, 500 per 15 minutes, needs a login).
+- On the new site photos are `inert` under a link, and X shows its own right-click menu. `content/feed.js` lifts that for one right-click (`rightClick` in the test harness reports what Firefox's menu is about).
 - Country lookups (`AboutAccountQuery`): 50 per 15 minutes, given in `x-rate-limit-*` headers. The country is not in timeline or profile data.
 - `source` looks like "Turkey App Store", "Pakistan Android App" or "Web". X may name only an area: "Africa", "Europe", "West Asia".
 - The About answer's `result.rest_id` equals the user id in posts. It is saved with the answer, because handles change hands.

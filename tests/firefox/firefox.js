@@ -73,6 +73,18 @@ async function startFirefox({ profile = tempDir('firefox'), prefs = {}, ca } = {
       const { value } = await send('WebDriver:FindElement', { using: 'css selector', value: selector });
       await send('WebDriver:ElementClick', { id: Object.values(value)[0] });
     },
+    // Right-clicks the middle of it like a person, and tells what Firefox's own menu is about, or null if that stayed closed.
+    async rightClick(selector) {
+      await send('Marionette:SetContext', { value: 'content' });
+      const { value } = await send('WebDriver:FindElement', { using: 'css selector', value: selector });
+      await send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', actions: [{ type: 'pointerMove', origin: value, x: 0, y: 0 }, { type: 'pointerDown', button: 2 }, { type: 'pointerUp', button: 2 }] }] });
+      await wait(500);
+      return f.browser(() => {
+        const w = Services.wm.getMostRecentWindow('navigator:browser'), menu = w.document.getElementById('contentAreaContextMenu'), about = w.gContextMenu && { image: w.gContextMenu.onImage, link: w.gContextMenu.onLink, url: w.gContextMenu.mediaURL };
+        menu.hidePopup();
+        return about ?? null;
+      });
+    },
     // Goes to another tab, or a new one, and returns the one it left.
     async tab(handle) {
       await send('Marionette:SetContext', { value: 'content' });
