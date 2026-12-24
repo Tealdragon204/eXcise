@@ -279,7 +279,8 @@ async function saves() {
       const none = call(() => {}), no = call(() => false);
       const gif = await w.makeGif(own(file), none, no), video = await w.combineVideo(own(card({ images: [{ url: '', width: 640, height: 360, video: true }] })), own(file), true, none, no);
       const long = await w.drawCards(own([card({ text: 'word '.repeat(3000) })]), true), size = await w.createImageBitmap(long[0]);
-      return { gif: [await start(gif), gif.size > 1000], video: [await start(video), video.size > 1000], pages: long.length, width: size.width };
+      const tall = await w.createImageBitmap((await w.drawCards(own([card({ images: [{ url: '', width: 500, height: 1000 }] })]), true))[0]);
+      return { tall: tall.height / tall.width, gif: [await start(gif), gif.size > 1000], video: [await start(video), video.size > 1000], pages: long.length, width: size.width };
     }, clip);
     const left = await f.page(async clip => {
       const w = window.wrappedJSObject ?? window, own = x => w.JSON.parse(JSON.stringify(x)), call = g => typeof exportFunction === 'function' ? exportFunction(g, window) : g;
@@ -294,6 +295,7 @@ async function saves() {
       return Math.max(...data.filter((_, i) => i % 4 === 1));
     }, 'data:video/mp4;base64,' + fs.readFileSync(path.join(__dirname, '../fixtures/white-black.mp4')).toString('base64'));
     assert.ok(left < 65, `earlier pictures leave no line around a video: ${left}`);   // the quote's border is 51
+    assert.ok(made.tall > 1.7, `a tall photo is whole and as wide as the text: ${made.tall}`);
     assert.match(made.gif[0], /^GIF89a/);
     assert.match(made.video[0], /ftyp/);
     assert.ok(made.gif[1] && made.video[1]);

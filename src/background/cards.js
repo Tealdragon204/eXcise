@@ -89,6 +89,7 @@ const CARD_CSS = `
   .phone .post { padding: 0; }
   .phone .post > .head { display: flex; align-items: center; gap: 8px; min-height: 36px; }
   .phone .post > .head .avatar { position: static; flex: none; width: 36px; height: 36px; }
+  .phone .head { line-height: 1.25; }
   .phone .quote .head { display: flex; align-items: center; gap: 6px; }
   .phone .quote .avatar { flex: none; margin: 0; }
   .phone .quote { padding: 10px; border-radius: 12px; font-size: 15px; }
@@ -136,7 +137,8 @@ async function imageBox(i, hole = null) {
   return box;
 }
 
-const headOf = card => [span('name', card.name), span('dim', `${card.verified ? ' ✓' : ''} @${card.handle}${card.time ? ' · ' + new Date(card.time).toLocaleDateString([], { dateStyle: 'medium' }) : ''}`)];
+const whoAndWhen = card => `@${card.handle}${card.time ? ' · ' + new Date(card.time).toLocaleDateString([], { dateStyle: 'medium' }) : ''}`;
+const headOf = card => [span('name', card.name), span('dim', `${card.verified ? ' ✓' : ''} ${whoAndWhen(card)}`)];
 const say = (className, text) => { if (!text) return []; const e = div(className, clean(text)); e.dir = 'auto'; return [e]; };
 const attachedBox = (a, still) => div('attached', ...(still ? [still] : []), div('about', ...say('dim', a.site), ...say('name', a.title), ...say('text', a.text)));
 
@@ -153,7 +155,7 @@ async function cardBody(card, isQuote, answers) {
   parts.push(...say('text', card.text));
   if (images.length) {
     const ratios = card.images.map(ratioOf);
-    images.forEach((box, i) => { box.style.flexGrow = String(ratios[i]); });
+    images.forEach((box, i) => { box.style.flexGrow = String(100 * ratios[i]); });   // together less than 1 would leave a part of the row empty
     parts.push(div('images', ...photoRows(ratios).map(row => div('row', ...row.map(i => images[i])))));
   }
   if (a) parts.push(attachedBox(a, still));
