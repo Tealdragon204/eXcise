@@ -316,7 +316,7 @@ async function wrong() {
       await f.click('#not-right');
       const third = await until('a third report', () => reports().find(n => /3002/.test(n)));
       await f.keys('This is not politics'); await said(third, 'This is not politics');
-      assert.deepEqual([read(third).post.verdict, read(third).post.reason, read(third).picture], ['hide', 'Italy', null]);
+      assert.deepEqual([read(third).post.verdict, read(third).post.reason, read(third).picture], ['hide', 'Politics, from Italy', null]);
       assert.match(read(third).fromX.item.tweet_results.result[NEW ? 'details' : 'legacy'].full_text, /election/);
     });
   } finally { await f.stop(); }
