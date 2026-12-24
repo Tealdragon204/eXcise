@@ -62,6 +62,8 @@ async function server() {
   }
   const main = await f.tab(); let settings = await f.tab(main);
   await f.browser(guard, how.act);
+  // What it saves lies next to its pictures, so that nobody has to look into the profile.
+  await f.browser(dir => { Services.prefs.setIntPref('browser.download.folderList', 2); Services.prefs.setStringPref('browser.download.dir', dir); }, folder('saved'));
   if (x) { await f.tab(settings); await f.ask({ type: 'set', changes: SETTINGS }); await f.ask(known()); await f.tab(main); }
   await f.size(1280);
   const newest = () => Math.max(fs.statSync(path.join(ROOT, 'manifest.json')).mtimeMs, ...fs.readdirSync(path.join(ROOT, 'src'), { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => fs.statSync(path.join(e.parentPath, e.name)).mtimeMs));

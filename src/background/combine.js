@@ -146,9 +146,10 @@ const SILENCE = { 1: [0x00, 0xc8, 0x00, 0x80, 0x23, 0x80], 2: [0x21, 0x00, 0x49,
 function quietFirst(audio, seconds) {
   if (!audio || !seconds) return { audio, seconds };
   const f = audio.format, esds = f.findIndex((b, i) => b === 0x65 && f[i + 1] === 0x73 && f[i + 2] === 0x64 && f[i + 3] === 0x73);
-  let at = f.indexOf(5, f.indexOf(4, esds + 8) + 14);   // the decoder's own settings, after the description of the stream
-  while (f[++at] & 0x80);   // its length
-  const kind = f[at + 1] >> 3, silence = esds > 0 && kind === 2 && SILENCE[f[at + 2] >> 3 & 15];
+  // Boxes in boxes, each a kind and a length of one to four bytes: 3 the stream, in it 4 how it is coded, in it 5 the decoder's own settings.
+  let at = esds + 8;
+  const into = (kind, skip) => { const is = f[at] === kind; while (f[++at] & 0x80); at += 1 + skip; return is; };
+  const known = esds > 0 && into(3, 3) && into(4, 13) && into(5, 0), silence = known && f[at] >> 3 === 2 && SILENCE[f[at + 1] >> 3 & 15];
   if (!silence || audio.samples[0].ticks !== 1024) return { audio: { ...audio, start: audio.start + seconds }, seconds };
   const n = Math.round(seconds * audio.scale / 1024), quiet = { data: Uint8Array.from(silence), key: true, ticks: 1024 };
   return { audio: { ...audio, samples: [...Array(n).fill(quiet), ...audio.samples] }, seconds: n * 1024 / audio.scale };
