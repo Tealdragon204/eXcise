@@ -44,18 +44,49 @@ async function settings() {
       await f.openSettings();
       for (const [id, values] of Object.entries({ action: ['dim', 'hide'], label: ['country', 'region', 'both'], stopAfter: ['10', '100', '0'], stopWait: ['5', '300', '30'] })) for (const v of values) { await choose(id, v); assert.equal(String((await saved())[id]), v, `${id} ${v}`); }
       for (const id of ['hideRagebait', 'hideSensitive', 'enabled']) { const was = (await saved())[id]; await tick(id); assert.equal((await saved())[id], !was, id); await tick(id); assert.equal((await saved())[id], was, `${id} back`); }
-      // Every tick box under "X page".
-      const boxes = await f.page(() => [...document.querySelectorAll('#cleanup input')].map((b, i) => { b.id = `box${i}`; return b.checked; }));
-      for (const [i, was] of boxes.entries()) { await tick(`box${i}`); assert.equal(Object.values((await saved()).cleanup)[i] ?? false, !was, `box ${i}`); }
-      // Places: a region, a country, back to nothing.
-      await f.click('#find'); await f.keys('turk'); used.add('find'); await wait(200);
-      assert.deepEqual(await f.page(() => [...document.querySelectorAll('#regions .place span')].map(s => s.textContent)), ['🇹🇷 Turkey', '🇹🇲 Turkmenistan']);
-      for (const mode of ['topics', 'all', 'mute', 'block', '']) { await f.page(v => { const s = document.querySelector('#regions select[aria-label="Turkey"]'); s.value = v; s.dispatchEvent(new Event('change')); }, mode); await wait(150); assert.equal((await saved()).blocked.Turkey, mode || undefined, `Turkey ${mode}`); }
+      // "X page": each habit switches what it names, each switch under More one thing.
+      const boxes = where => f.page(where => [...document.querySelectorAll(`${where} input`)].map(b => b.checked), where), HABITS = [['hideWhatsHappening', 'hideWhoToFollow', 'hidePremiumUpsell'], ['hideForYouTab', 'hideExploreButton'], ['hideEngagementCounts', 'hideNotificationBadge'], ['hideComposeArea', 'disableLikes', 'disableRetweets', 'disableComments', 'disableBookmarks']];
+      for (const [i, keys] of HABITS.entries()) {
+        const was = (await boxes('#cleanup'))[i];
+        await f.click(`#cleanup label:nth-child(${i + 1}) input`); await wait(150);
+        for (const k of keys) assert.equal(!!(await saved()).cleanup[k], !was, k);
+        assert.equal((await boxes('#cleanup'))[i], !was);
+      }
+      await f.page(() => document.querySelectorAll('#more > details').forEach(d => { d.open = true; }));
+      for (const k of HABITS.flat()) { const was = !!(await saved()).cleanup[k]; await f.click(`[data-key=${k}]`); await wait(150); assert.equal(!!(await saved()).cleanup[k], !was, `${k} by itself`); }
+      // Places: found by typing, hidden with one click, changed, and back to nothing.
+      const type = async text => { await f.click('#find'); await f.keys('Ctrl+a', 'Backspace', ...(text ? [text] : [])); await wait(250); }, control = (name, where = '#found') => `${where} [data-place="${name}"] :is(button, select)`;
+      const pick = async (name, mode, where) => { await f.page((s, v) => { const e = document.querySelector(s); e.value = v; e.dispatchEvent(new Event('change')); }, control(name, where), mode); await wait(200); };
+      await type('turk'); used.add('find');
+      assert.deepEqual(await f.page(() => [...document.querySelectorAll('#found .place > span')].map(s => s.textContent)), ['🇹🇲 Turkmenistan', '🇹🇷 Turkey']);
+      await f.click(control('Turkey')); await wait(200);
+      assert.equal((await saved()).blocked.Turkey, 'all', 'one click');
+      assert.equal(await f.page(() => document.activeElement.ariaLabel), 'Turkey', 'the keyboard stays there');
+      for (const mode of ['topics', 'mute', 'block', 'all', 'off']) { await pick('Turkey', mode); assert.equal((await saved()).blocked.Turkey, mode === 'off' ? undefined : mode, `Turkey ${mode}`); }
+      // From the list, without knowing a name: a region, a country in it that stays, the accounts without a country.
+      await type(''); await f.click('#all-places > summary'); await wait(200);
+      await f.click(control('South Asia', '#regions')); await wait(200);
+      await f.click('#regions summary[data-place="South Asia"] span'); await wait(200);
+      await pick('India', 'off', '#regions'); await pick('South Asia, country not given', 'topics', '#regions');
+      assert.deepEqual((await saved()).blocked, { 'South Asia': 'all', India: 'off', 'South Asia, country not given': 'topics' });
+      await pick('India', '', '#regions'); await pick('South Asia, country not given', '', '#chosen'); await pick('South Asia', 'off', '#chosen');
+      assert.deepEqual((await saved()).blocked, {});
+      // A single word, from the page and from the search.
+      await f.click('#word'); await f.keys('giveaway', 'Enter'); await wait(250); used.add('word');
+      await type('crypto coin');
+      assert.deepEqual(await f.page(() => [...document.querySelectorAll('#offer button')].map(b => b.textContent)), ['Hide posts with “crypto coin”']);
+      await f.click('#offer button'); await wait(250);
+      assert.deepEqual((await saved()).topics[0], { name: 'My words', scope: 'everyone', words: ['giveaway', 'crypto coin'] });
+      await type('@some_one'); await f.click('#offer button'); await wait(250);
+      assert.ok((await saved()).whitelist.includes('some_one'));
+      await f.keys('Escape'); await wait(150);
+      assert.deepEqual(await f.page(() => [document.querySelector('#find').value, document.querySelectorAll('.miss').length]), ['', 0], 'Escape ends the search');
+      await f.page(() => document.querySelectorAll('#more > details').forEach(d => { d.open = true; }));
       // Topics: a new one, its name, for whom, its words, a pattern that is no good, and away with it.
       const before = (await saved()).topics.length;
       await tick('add-topic');
       await f.page(() => { const t = [...document.querySelectorAll('.topic')].at(-1); t.querySelector('input').id = 't-name'; t.querySelector('select').id = 't-who'; t.querySelector('textarea').id = 't-words'; t.querySelector('button').id = 't-delete'; });
-      await f.page(() => document.querySelector('#t-name').select()); await f.keys('Ctrl+a', 'Sports'); await f.keys('Tab'); await wait(200); used.add('t-name');
+      await f.page(() => document.querySelector('#t-name').focus()); await f.keys('Ctrl+a', 'Sports'); await f.keys('Tab'); await wait(200); used.add('t-name');
       await choose('t-who', 'everyone');
       await f.click('#t-words'); await f.keys('football', 'Enter', '/(a+)+/', 'Enter', '/libs?/', 'Tab'); await wait(300); used.add('t-words');
       assert.deepEqual((await saved()).topics.at(-1), { name: 'Sports', scope: 'everyone', words: ['football', '/(a+)+/', '/libs?/'] });
@@ -77,7 +108,7 @@ async function settings() {
       // Opened anew: all as left.
       const left = await saved();
       await f.openSettings();
-      assert.deepEqual(await f.page(() => [document.querySelector('#stopWait').value, document.querySelectorAll('.topic').length, [...document.querySelectorAll('#cleanup input')].map(b => b.checked)]), ['30', before + 1, boxes.map(b => !b)]);
+      assert.deepEqual(await f.page(() => [document.querySelector('#stopWait').value, document.querySelectorAll('.topic').length, [...document.querySelectorAll('#cleanup-each input')].filter(b => b.checked).length]), ['30', before + 1, Object.values(left.cleanup).filter(Boolean).length]);
       assert.deepEqual(await saved(), left);
       assert.deepEqual(await f.page(() => [...document.querySelectorAll('nav a')].filter(a => !document.querySelector(a.getAttribute('href'))).length), 0, 'every link at the top leads somewhere');
     });
@@ -352,8 +383,9 @@ async function updated() {
 
 // The settings page fits: nothing sideways, the header leaves the page alone, everything is large enough for a finger, and a search says what it found.
 async function fits() {
-  const { f, home } = await both();
+  const { x, f, home, set } = await both();
   try {
+    await set(SETTINGS); x.posts = [...POSTS, ...HIDDEN];
     await home(); await f.openSettings();
     for (const width of [390, 1280]) {
       await f.size(width); await wait(200);
@@ -366,12 +398,115 @@ async function fits() {
       assert.ok(header <= 96, `the header takes ${header} pixels at ${width}`);
       assert.deepEqual([sideways > 0, small, cut], [false, [], []], `at ${width}`);
     }
-    for (const [words, found] of [['turk', ['Places', null]], ['afr', ['Places', 'Broad areas']], ['atlantis', ['Places', 'No place with that name.']]]) {
-      await f.page(w => { const i = document.querySelector('#find'); i.value = w; i.dispatchEvent(new Event('input')); }, words);
-      const text = await f.page(() => document.querySelector('#places').innerText);
-      assert.equal(/Broad areas/.test(text), found[1] === 'Broad areas', words); assert.equal(/No place with that name/.test(text), words === 'atlantis', words);
+    // Everything is found by the word a stranger would try, and nothing else is in the way.
+    const find = words => f.page(w => { const i = document.querySelector('#find'); i.value = w; i.dispatchEvent(new Event('input')); return new Promise(r => setTimeout(() => r([...document.querySelectorAll('main .place, main .check, main .wide, main form, main li, main button, main summary, #search-result')].filter(e => e.checkVisibility()).map(e => e.innerText.replace(/\s+/g, ' ').trim())), 60)); }, words);
+    for (const [words, wanted] of Object.entries({ africa: /^Africa, country not given X says only “Africa”/, usa: /United States/, 'hide turkey': /Turkey/, curacao: /Curaçao/, 'west asia': /Middle East, country not given/, likes: /No counts/, 'for you': /Hide the “For you” tab/, nsfw: /sensitive/, bait: /Ragebait/, trump: /Politics/, 'x-posed': /X-Posed/,
+      whitelist: /Account/, stop: /home feed ends/, faint: /Hidden posts are/, backup: /Save to a file/, broken: /Save a report/, topic_one: /@topic_one/, undo: /Undo|How eXcise decides/ })) {
+      const seen = await find(words);
+      assert.ok(seen.some(t => wanted.test(t)), `"${words}" finds ${seen.join(' | ')}`); assert.ok(seen.length <= 25, `"${words}" leaves ${seen.length} things`);
     }
+    assert.match((await find('atlantis')).join(), /No setting, place, word or account like “atlantis”/);
+    await find('');
   } finally { await f.stop(); }
 }
 
-module.exports = { fits, updated, kept, wrong, settings, tidy, menus, savesAll, odd, badAnswers, acting };
+// The user, Dec 24: "Africa" without a country goes, North Africa stays. By clicks, from the settings to the feed.
+async function wide() {
+  const { x, f, inSettings, home, buttons, choose } = await both({ knows: false });
+  const FROM = { 5001: 'Africa App Store', 5002: 'Egypt App Store', 5003: 'North Africa Android App', 5004: 'Nigeria App Store', 5005: 'East Asia & Pacific App Store', 5006: 'West Asia App Store' };
+  x.posts = Object.keys(FROM).map(id => ({ id, handle: `from_${id}` })); x.about = Object.fromEntries(Object.entries(FROM).map(([id, source]) => [`from_${id}`, { source, account_based_in: 'United States' }]));
+  const left = async () => (await home()).handles.map(h => h.slice(5)).join();
+  try {
+    await home(); await wait(1500);
+    assert.equal(await left(), '5001,5002,5003,5004,5005,5006');
+    await inSettings(async () => {
+      await f.openSettings(); await f.click('#find'); await f.keys('africa'); await wait(250);
+      for (const place of ['West Africa', 'East Africa', 'Southern Africa', 'Central Africa']) { await f.click(`#found [data-place="${place}"] button`); await wait(200); }
+      await f.keys('Escape');
+    });
+    assert.equal(await left(), '5001,5002,5003,5005,5006', 'nothing chosen for "Africa": shown, as before');
+    await inSettings(async () => {
+      await f.openSettings();
+      assert.match(await f.page(() => document.querySelector('#left').textContent), /only a wide area. These still show/);
+      await f.click('#left ~ [data-place=Africa] button'); await wait(250);
+    });
+    assert.equal(await left(), '5002,5003,5005,5006', '"Africa" is gone; Egypt and "North Africa" stay');
+    await f.click(`${postAt('5005')} .excise-label`); await wait(150);
+    assert.deepEqual((await buttons()).slice(1), ['Hide everything from East Asia & Pacific, country not given']);
+    await choose('Hide everything from East Asia & Pacific, country not given');
+    await f.click(`${postAt('5006')} .excise-label`); await wait(150);
+    assert.deepEqual((await buttons()).slice(1), ['Hide everything from Middle East', 'Hide everything from Middle East, country not given']);
+    await f.keys('Escape');
+    assert.equal(await left(), '5002,5003,5006');
+  } finally { await f.stop(); }
+}
+
+// The panel under the toolbar button: opens there, tells what was hidden, acts on whoever is on the screen.
+async function panel() {
+  const { x, f, inSettings, home, set } = await both();
+  const text = () => f.page(() => document.querySelector('main').innerText.replace(/\s+/g, ' ')), saved = () => f.page(async () => { const w = window.wrappedJSObject ?? window; return JSON.stringify(await w.browser.runtime.sendMessage(w.JSON.parse('{"type":"settings"}'))); }).then(JSON.parse);
+  const open = async () => { const host = await f.browser(id => WebExtensionPolicy.getByID(id).mozExtensionHostname, 'excise@tealdragon204'); await f.open(`moz-extension://${host}/src/panel/index.html`); await wait(500); };
+  try {
+    await set(SETTINGS); x.posts = [...POSTS.slice(0, 6), ...HIDDEN]; await home();
+    // The real button. What is inside is looked at in a tab of its own below, as the test protocol cannot reach into a panel.
+    const popup = await f.browser(async () => {
+      const w = Services.wm.getMostRecentWindow('navigator:browser'), { ExtensionParent } = ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');
+      await ExtensionParent.apiManager.global.browserActionFor(WebExtensionPolicy.getByID('excise@tealdragon204').extension).openPopup(w, true);
+      for (let i = 0; i < 50; i++) { const b = w.document.querySelector('.webext-popup-browser'); if (b?.currentURI?.spec.includes('/panel/') && b.getBoundingClientRect().height > 100) { const r = b.getBoundingClientRect(), found = [b.currentURI.spec.replace(/.*\/src/, ''), Math.round(r.width)]; b.closest('panel').hidePopup(); return found; } await new Promise(r => w.setTimeout(r, 100)); }
+      return null;
+    });
+    assert.equal(popup?.[0], '/panel/index.html'); assert.ok(popup[1] > 300 && popup[1] < 420, `${popup[1]} wide`);
+    await inSettings(async () => {
+      await open();
+      assert.match(await text(), /^Hidden on this page: 5 Turkey 1 Politics, from Italy 1 Ragebait 1 Sensitive 1 Turkey, quoted 1 On the screen now @maple_ann/);
+      await f.click('#here .place button'); await wait(300);
+      assert.equal((await saved()).blocked.Canada, 'all');
+      await open();
+      assert.match(await text(), /^Hidden on this page: 6 /, 'also what went from the screen just now');
+      await f.click('#here [data-place=Canada] select').catch(() => {});
+      await f.page(async () => { const w = window.wrappedJSObject ?? window; await w.browser.runtime.sendMessage(w.JSON.parse('{"type":"place","name":"Turkey","mode":null}')); });
+      await open();
+      assert.match(await text(), /Reload to see 2 posts again/, 'Turkey is shown now, and so is the one quoting it');
+      await f.click('#enabled'); await wait(300);
+      assert.match(await text(), /^eXcise is off/); assert.equal((await saved()).enabled, false);
+      await f.click('#enabled'); await wait(300);
+    });
+    await f.open('https://x.com/video_maker'); await wait(1200);
+    await inSettings(async () => {
+      await open();
+      assert.match(await text(), /^Nothing hidden on this page On the screen now @video_maker/, 'a profile is about its owner');
+      await f.page(() => { [...document.querySelectorAll('#here button')].find(b => /^Always/.test(b.textContent)).id = 'always'; });
+      await f.click('#always'); await wait(300);
+      assert.ok((await saved()).whitelist.includes('video_maker'));
+      assert.match(await text(), /Stop always showing @video_maker/);
+      const fits = await f.page(() => document.documentElement.scrollWidth <= innerWidth); assert.ok(fits);
+    });
+  } finally { await f.stop(); }
+}
+
+// After installing: one page, nothing ticked in advance, Firefox's own question, and never again.
+async function start() {
+  const x = await pretendX({}), f = await startFirefox({ ...x.firefox, start: true });
+  const pages = () => f.browser(() => Services.wm.getMostRecentWindow('navigator:browser').gBrowser.tabs.map(t => t.linkedBrowser.currentURI.spec).filter(u => u.endsWith('/src/start/index.html')).length);
+  const page = async () => { const host = await f.browser(id => WebExtensionPolicy.getByID(id).mozExtensionHostname, 'excise@tealdragon204'); await f.open(`moz-extension://${host}/src/start/index.html`); await wait(300); }, uses = async () => (await f.ask({ type: 'settings' })).community;
+  try {
+    for (let i = 0; i < 50 && !await pages(); i++) await wait(100);
+    assert.equal(await pages(), 1, 'opens by itself');
+    assert.equal(await f.browser(() => Services.wm.getMostRecentWindow('navigator:browser').gBrowser.currentURI.spec.endsWith('/src/start/index.html')), true, 'in front');
+    assert.equal(await uses(), false, 'nothing is decided by itself');
+    await page();
+    assert.equal(await f.page(() => document.querySelectorAll('input').length), 0, 'and nothing is ticked');
+    await f.click('#yes'); assert.match(await f.answerPrompt(false), /website content/i); await wait(300);
+    assert.match(await f.page(() => document.querySelector('#said').textContent), /off and nothing is sent/); assert.equal(await uses(), false);
+    await page(); await f.click('#yes'); await f.answerPrompt(true); await wait(300);
+    assert.match(await f.page(() => document.querySelector('#said').textContent), /The list is on/); assert.equal(await uses(), true);
+    await page(); assert.equal(await f.page(() => document.querySelector('#yes').textContent), 'Keep using the list');
+    await f.click('#no'); await wait(300); assert.equal(await uses(), false);
+    assert.equal(await f.browser(async id => (await Services.scriptloader && WebExtensionPolicy.getByID(id).extension.dataCollectionPermissions?.size) ?? 0, 'excise@tealdragon204'), 0, 'and the permission is given back');
+    const before = await pages(); await f.reload(); await wait(1500);
+    assert.ok(await pages() <= before, 'asked once');
+    assert.deepEqual(x.asked, []);
+  } finally { await f.stop(); }
+}
+
+module.exports = { wide, panel, start, fits, updated, kept, wrong, settings, tidy, menus, savesAll, odd, badAnswers, acting };

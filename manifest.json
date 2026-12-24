@@ -28,17 +28,18 @@
       "src/background/portions.js",
       "src/background/store.js",
       "src/background/wrong.js",
+      "src/background/hidden.js",
       "src/background/index.js"
     ]
   },
   "content_scripts": [
     {
       "matches": ["https://x.com/*", "https://twitter.com/*"],
-      "js": ["src/shared/countries.js", "src/content/cleanup.js", "src/content/feed.js", "src/content/wrong.js"],
+      "js": ["src/shared/countries.js", "src/content/cleanup.js", "src/content/feed.js", "src/content/wrong.js", "src/content/front.js"],
       "run_at": "document_end"
     }
   ],
   "commands": { "wrong": { "suggested_key": { "default": "Alt+W" }, "description": "Something is wrong here" } },
-  "browser_action": { "default_title": "eXcise settings", "default_icon": "src/icon.svg" },
+  "browser_action": { "default_title": "eXcise", "default_icon": "src/icon.svg", "default_popup": "src/panel/index.html" },
   "options_ui": { "page": "src/options/index.html", "open_in_tab": true }
 }

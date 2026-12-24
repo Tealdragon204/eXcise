@@ -139,9 +139,9 @@ function showMenu(anchor, items) {
 
 function openMenu(anchor, a) {
   const items = [[a.whitelisted ? `Remove @${a.handle} from whitelist` : `Always show @${a.handle}`, { type: 'whitelist', [a.whitelisted ? 'remove' : 'add']: [a.handle] }]];
-  for (const name of [a.country, a.region].filter(Boolean)) {
-    const on = (settings.blocked[name] ?? 'off') !== 'off';
-    items.push([on ? `Stop hiding ${name}` : `Hide everything from ${name}`, { type: 'place', name, mode: on ? 'off' : 'all' }]);
+  for (const { key, name } of a.places) {
+    const on = (settings.blocked[key] ?? 'off') !== 'off';
+    items.push([on ? `Stop hiding ${name}` : `Hide everything from ${name}`, { type: 'place', name: key, mode: on ? 'off' : 'all' }]);
   }
   const all = a.media ?? [];
   for (const { id, kind } of all) {

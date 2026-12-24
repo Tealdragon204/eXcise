@@ -1,19 +1,19 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert');
 const load = require('./load');
-const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/mp4.js', 'background/combine.js', 'background/gif.js', 'background/lookups.js', 'background/community.js', 'background/actions.js', 'background/portions.js', 'background/store.js', 'background/wrong.js', 'background/index.js'];
+const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/mp4.js', 'background/combine.js', 'background/gif.js', 'background/lookups.js', 'background/community.js', 'background/actions.js', 'background/portions.js', 'background/store.js', 'background/wrong.js', 'background/hidden.js', 'background/index.js'];
 
 // A fake Firefox. X answers lookups from `abouts`; everything sent to X is recorded in `calls`.
-async function start({ draw = () => {}, combine = null, gif = null, refuses = () => null, cancels = false, webCodecs = false, settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
-  const storage = { ...stored, ...(settings && { settings }) }, calls = [], hooks = {}, told = [], errors = [], badges = [];
+async function start({ draw = () => {}, combine = null, gif = null, refuses = () => null, cancels = false, webCodecs = false, at = 'https://x.com/home', front = null, settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
+  const storage = { ...stored, ...(settings && { settings }) }, calls = [], hooks = {}, told = [], errors = [], badges = [], opened = [];
   const tabs = [{ id: 1 }];
   const event = name => ({ addListener: f => { hooks[name] = f; } });
   const browser = {
     storage: { local: { get: async () => structuredClone(storage), set: async o => { Object.assign(storage, structuredClone(o)); } } },
     cookies: { getAll: async ({ name }) => [{ value: { ct0: 'CSRF', twid: 'u%3D42' }[name] }] },
-    tabs: { onRemoved: event('tabClosed'), query: async () => tabs, sendMessage: async (_, m) => { told.push(m); } },
+    tabs: { onRemoved: event('tabClosed'), query: async () => tabs, get: async () => ({ url: at }), create: async t => { opened.push(t); return { id: 9 }; }, sendMessage: async (_, m) => { if (m.type === 'inFront') return front; told.push(m); } },
     permissions: { onRemoved: event('permissionGone'), getAll: async () => ({ origins: ['https://x.com/*'] }) },
-    runtime: { onUpdateAvailable: { addListener: f => { hooks.newVersion = f; } }, reload() { hooks.reloaded = true; }, getURL: () => 'moz-extension://me/', onMessage: event('message'), openOptionsPage() {}, getManifest: () => ({ version: '9.9' }), getBrowserInfo: async () => ({ name: 'LibreWolf', version: '162' }) },
+    runtime: { onUpdateAvailable: { addListener: f => { hooks.newVersion = f; } }, onInstalled: event('installed'), reload() { hooks.reloaded = true; }, getURL: (path = '') => 'moz-extension://me/' + path, onMessage: event('message'), openOptionsPage() {}, getManifest: () => ({ version: '9.9' }), getBrowserInfo: async () => ({ name: 'LibreWolf', version: '162' }) },
     menus: { create() {}, onClicked: event('menu') }, commands: { onCommand: event('command') },
     browserAction: { onClicked: event('click'), setBadgeText: ({ text }) => badges.push(text) },
     downloads: { download: async o => { calls.push({ download: { ...o } }); if (cancels) throw new Error('Download canceled by the user'); return calls.length; }, cancel: async () => {}, search: async ({ id }) => { const error = refuses(calls[id - 1].download.url); return [{ id, state: error ? 'interrupted' : 'complete', error }]; }, erase: async ({ id }) => { calls[id - 1].erased = true; }, onChanged: { addListener() {}, removeListener() {} } },
@@ -40,14 +40,14 @@ async function start({ draw = () => {}, combine = null, gif = null, refuses = ()
   // Like the page: a save names the choice as the menu showed it.
   const send = async m => hooks.message(m.type === 'save' && !m.text ? { ...m, text: (await hooks.message({ type: 'saves', id: m.id }))[m.n] } : m);
   const respond = async (op, body) => {
-    hooks.request({ requestId: '1', url: `https://x.com/i/api/graphql/ID9/${op}?variables=%7B%22screenName%22%3A%22Opened%22%7D`, originUrl: 'https://x.com/home' });
+    hooks.request({ requestId: '1', tabId: 1, url: `https://x.com/i/api/graphql/ID9/${op}?variables=%7B%22screenName%22%3A%22Opened%22%7D`, originUrl: 'https://x.com/home' });
     const f = browser.filter;
     f.ondata({ data: new TextEncoder().encode(body).buffer });
     await f.onstop();
     assert.ok(f.closed);
     return new TextDecoder().decode(f.written[0]);
   };
-  return { filter: () => browser.filter, badges, send, respond, calls, storage, told, hooks, errors, tabs };
+  return { opened, filter: () => browser.filter, badges, send, respond, calls, storage, told, hooks, errors, tabs };
 }
 const tick = (ms = 30) => new Promise(r => setTimeout(r, ms));
 const entry = (id, handle, text, following = false, uid = 'u' + handle) => ({ entryId: 'tweet-' + id, content: { itemContent: { tweet_results: { result: { __typename: 'Tweet', rest_id: id, core: { user_results: { result: { rest_id: uid, core: { screen_name: handle }, relationship_perspectives: { following } } } }, legacy: { full_text: text } } } } } });
@@ -568,7 +568,7 @@ test('new site: its feeds are filtered too, and the check that comes before each
 test('new site: a learned lookup ID keeps the other variables it needs', async () => {
   const b = await start({ settings: blockIndia, abouts: { new: IN } });
   const url = `https://api.x.com/graphql/FRESH/AboutAccountQuery?variables=${encodeURIComponent(JSON.stringify({ screenName: 'Opened', __relay_x: true }))}`;
-  b.hooks.request({ requestId: '1', method: 'GET', url, originUrl: 'https://x.com/Opened/about' });
+  b.hooks.request({ requestId: '1', tabId: 1, method: 'GET', url, originUrl: 'https://x.com/Opened/about' });
   b.filter().ondata({ data: new TextEncoder().encode(JSON.stringify({ data: { user_result_by_screen_name: { result: { about_profile: IN, rest_id: '7' } } } })).buffer });
   await b.filter().onstop();
   assert.equal(b.storage['a:opened'].source, 'India App Store');
@@ -609,4 +609,53 @@ test('the report of one post holds what X sent for it and of the settings only w
   assert.equal(sent.item.tweet_results.result.rest_id, '1');
   assert.doesNotMatch(JSON.stringify(sent), /Other/);
   assert.equal(await b.send({ type: 'answer', id: '99' }), null);
+});
+
+test('an account X gives only a wide area for has a place of its own in the menu', async () => {
+  const b = await start({ stored: { 'a:broad': { source: 'Africa App Store' }, 'a:west': { source: 'Web', account_based_in: 'West Asia' }, 'a:ann': IN } });
+  const places = async h => (await b.send({ type: 'account', handle: h })).places.map(p => p.name).join('; ');
+  assert.equal(await places('Broad'), 'Africa, country not given');
+  assert.equal(await places('West'), 'Middle East; Middle East, country not given');
+  assert.equal(await places('Ann'), 'India; South Asia');
+});
+test('"Show" is only kept where it says something', async () => {
+  const b = await start({ settings: { blocked: { 'South Asia': 'all', Canada: 'all' } } });
+  const set = async (name, mode) => ({ ...(await b.send({ type: 'place', name, mode })).blocked });
+  assert.deepEqual(await set('Canada', 'off'), { 'South Asia': 'all' });
+  assert.deepEqual(await set('India', 'off'), { 'South Asia': 'all', India: 'off' });
+  assert.deepEqual(await set('Africa', 'off'), { 'South Asia': 'all', India: 'off', Africa: 'off' });
+  assert.deepEqual(await set('South Asia', 'off'), { India: 'off', Africa: 'off' });
+});
+test('the panel tells what was hidden on this page, and why, and who is on the screen', async () => {
+  const front = { path: '/home', since: Date.now() - 1000, handles: ['Ann', 'Me', 'Pal'], hidden: ['4'] };
+  const b = await start({ front, settings: { blocked: { India: 'all' } }, stored: { 'a:bad': IN, 'a:bob': IN, 'a:ann': { source: 'Canada App Store' } } });
+  await b.respond('HomeTimeline', home(entry('1', 'Bad', 'x'), entry('2', 'Bob', 'x'), entry('3', 'Ann', 'x'), entry('4', 'New', 'x'), entry('5', 'Me', 'x', false, '42'), entry('6', 'Pal', 'x', true)));
+  const p = await b.send({ type: 'panel', tab: 1 });
+  assert.deepEqual({ ...p.reasons }, { India: 2 }, 'and not the one that was only waiting for its country');
+  assert.deepEqual(p.front.map(a => [a.handle, a.following, a.places.length]), [['Ann', false, 2], ['Pal', true, 0]], 'not the user');
+  await b.send({ type: 'place', name: 'India', mode: null });
+  const after = await b.send({ type: 'panel', tab: 1 });
+  assert.deepEqual([Object.keys(after.reasons).length, after.back], [0, 2], 'they come back with the next load');
+  front.path = '/search';
+  assert.equal((await b.send({ type: 'panel', tab: 1 })).back, 0, 'another page');
+  front.path = '/home'; front.since = Date.now() + 5000;
+  assert.equal((await b.send({ type: 'panel', tab: 1 })).back, 0, 'loaded anew');
+  assert.equal((await b.send({ type: 'panel' })).front, undefined, 'not on X');
+});
+test('the question about the community list comes once: at the first install, or later to whoever does not use it', async () => {
+  const fresh = await start();
+  await fresh.hooks.installed({ reason: 'install' }); await fresh.hooks.installed({ reason: 'update' });
+  assert.deepEqual(fresh.opened.map(t => [t.url, t.active]), [['moz-extension://me/src/start/index.html', true]]);
+  assert.equal(fresh.storage.asked, true);
+  assert.equal((await fresh.send({ type: 'settings' })).community, false, 'nothing is chosen for them');
+  const old = await start({ settings: { blocked: { India: 'all' } } });
+  await old.hooks.installed({ reason: 'update' });
+  assert.deepEqual(old.opened.map(t => t.active), [false], 'without pushing itself forward');
+  const asked = await start({ settings: { blocked: {} }, stored: { asked: true } });
+  await asked.hooks.installed({ reason: 'update' });
+  const uses = await start({ settings: { community: true } });
+  await uses.hooks.installed({ reason: 'update' });
+  const browserOnly = await start({ settings: {} });
+  await browserOnly.hooks.installed({ reason: 'browser_update' });
+  assert.deepEqual([asked, uses, browserOnly].map(b => b.opened.length), [0, 0, 0]);
 });

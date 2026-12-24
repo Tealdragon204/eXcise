@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>eXcise: one question</title>
+  <link rel="stylesheet" href="../options/style.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>eXcise: one question</h1>
+    <p class="lead">Shall eXcise ask the X-Posed list where accounts are from?</p>
+    <p>eXcise hides posts by country. X itself tells it the country of only 200 accounts an hour. The X-Posed list, which people with such add-ons fill together, knows many at once.</p>
+    <div class="sides">
+      <section>
+        <h2>For it</h2>
+        <ul>
+          <li>Posts are hidden before you see them. Without the list, new accounts show up first and go when X has answered, which can take hours in a full feed.</li>
+          <li>Nobody is muted or blocked on its word. X has to confirm the country first.</li>
+          <li>You help others: they need not ask X again about the same accounts.</li>
+        </ul>
+      </section>
+      <section>
+        <h2>Against it</h2>
+        <ul>
+          <li>The list belongs to neither X nor eXcise. One person runs it, on Cloudflare’s servers.</li>
+          <li>It learns the @names of strangers in your feed, and your internet address, as every website does.</li>
+          <li>What X answers eXcise about those strangers is added to the list for everyone: name, account number, place, app store, and how often the name changed.</li>
+          <li>Anyone can add to it, so an answer can be wrong or old, and then hides a post that should stay.</li>
+        </ul>
+      </section>
+    </div>
+    <p><b>Never sent:</b> whom you follow, your login, your settings, what you read or write. <a href="https://github.com/xaitax/x-account-location-device/blob/main/PRIVACY.md" target="_blank" rel="noreferrer">What the list says about itself</a></p>
+    <div class="row" id="answers"><button id="yes">Use the list (recommended)</button><button id="no">Do without it</button></div>
+    <p id="then">Firefox then asks once more whether data may be sent. You can change your mind at any time in the settings.</p>
+    <div id="done" hidden>
+      <p id="said" role="status" class="lead"></p>
+      <p id="next">Nothing is hidden by place until you choose one. On X, click the country under a name, or choose here:</p>
+      <div class="row"><a class="button" href="../options/index.html">Choose what to hide</a></div>
+    </div>
+  </main>
+  <script src="../shared/countries.js"></script>
+  <script src="../shared/rules.js"></script>
+  <script src="../options/parts.js"></script>
+  <script src="index.js"></script>
+</body>
+</html>

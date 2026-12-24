@@ -1,14 +1,7 @@
 'use strict';
 
-const ask = msg => browser.runtime.sendMessage(msg);
-const $ = id => document.getElementById(id);
 let settings;
 
-function el(tag, props = {}, ...children) {
-  const e = Object.assign(document.createElement(tag), props);
-  e.append(...children);
-  return e;
-}
 function saveFile(filename, data) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
   el('a', { href: url, download: filename }).click();
@@ -16,38 +9,99 @@ function saveFile(filename, data) {
 }
 const save = async changes => { settings = await ask({ type: 'set', changes }); };
 const lines = text => text.split('\n').map(l => l.trim()).filter(Boolean);
-const options = (pairs, value) => pairs.map(([v, text]) => el('option', { value: v, textContent: text, selected: v === value }));
 
 // ── Places ────────────────────────────────────────────────────────
 
-const MODES = [['off', 'Show'], ['topics', 'Hide my topics'], ['all', 'Hide everything'], ['mute', 'Hide and mute'], ['block', 'Hide and block']];
+const REGION_LIST = [...REGIONS], countriesOf = region => Object.keys(COUNTRY_DATA).filter(c => COUNTRY_DATA[c].region === region);
+// Everything there is to choose, each wide area before what lies in it.
+const inRegion = region => [region, ...(WIDE[wideKey(region)] ? [wideKey(region)] : []), ...countriesOf(region)];
+const PLACE_GROUPS = [...Object.entries(AREAS).map(([area, regions]) => [area, regions]), ['', REGION_LIST.filter(r => !Object.values(AREAS).flat().includes(r))]];
+const ALL_PLACES = PLACE_GROUPS.flatMap(([area, regions]) => [...(area ? [area] : []), ...regions.flatMap(inRegion)]);
+const MORE_NAMES = { 'United States': 'USA America', 'United Kingdom': 'UK Britain England Scotland Wales', Netherlands: 'Holland', 'United Arab Emirates': 'UAE Emirates Dubai', Myanmar: 'Burma', 'Middle East': 'Near East', 'Western Europe': 'EU', 'Eastern Europe': 'EU' };
+const plain = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const NAMES = new Map(ALL_PLACES.map(p => [p, plain([placeName(p), MORE_NAMES[p], ...(WIDE[p] ?? []), ...Object.keys(ALIASES).filter(a => ALIASES[a] === p)].join(' '))]));
 
-// A country can stay visible inside a hidden region; elsewhere "Show" just takes the place off the list.
-const insideHidden = name => !!settings.blocked[COUNTRY_DATA[name]?.region];
-
-function placeSelect(name, inherits) {   // inherits: what an unset choice means, or false
-  const value = settings.blocked[name] ?? (inherits ? '' : 'off');
-  const s = el('select', { ariaLabel: name }, ...options(inherits ? [['', inherits], ...MODES] : MODES, value));
-  const paint = () => s.classList.toggle('set', !['', 'off'].includes(s.value));
-  paint();
-  s.onclick = e => e.stopPropagation();
-  s.onchange = async () => {
-    paint();
-    settings = await ask({ type: 'place', name, mode: s.value === 'off' && !insideHidden(name) ? null : s.value });
-    drawPlaces();
-  };
-  return s;
+// Which accounts a wide area means, and what becomes of them as long as nothing is chosen.
+const noneChosen = key => AREAS[key]?.length ? `shown until every region of ${key} is hidden.` : AREAS[key] ? 'always shown.' : `goes with ${key.replace(NO_COUNTRY, '')}, but stays if you show one of its countries.`;
+const wideNote = key => `X says only ${WIDE[key].map(n => `“${n}”`).join(' or ')}.${settings.blocked[key] ? '' : ` If you choose nothing: ${noneChosen(key)}`}`;
+function placeRow(key) {
+  const row = el('div', { className: 'place' }, el('span', {}, titled(key), ...(WIDE[key] ? [el('small', { textContent: wideNote(key) })] : [])), placeControl(key, settings, placeSaved));
+  row.dataset.place = key;
+  return row;
 }
+function placeSaved(now, key) {
+  settings = now;
+  const list = document.activeElement?.closest('#chosen, #found, #regions')?.id ?? 'chosen';
+  drawPlaces();
+  const row = [...document.querySelectorAll('.place, summary')].filter(r => r.dataset.place === key);   // the keyboard stays where it was
+  (row.find(r => r.closest('#' + list)) ?? row[0])?.querySelector('select, button')?.focus();
+}
+// Hiding most of Africa leaves the accounts that say only "Africa". Nobody would look for that, so it is offered.
+const halfHidden = key => !settings.blocked[key] && !unchosen(key, settings) && (AREAS[key] ?? [key.replace(NO_COUNTRY, '')]).some(r => isStrict(settings.blocked[r]));
 
-// Shown: the places the user chose, and below them whatever the search finds.
 function drawPlaces() {
-  const find = $('find').value.trim().toLowerCase(), all = [...new Set(Object.values(COUNTRY_DATA).map(d => d.region)), ...Object.keys(COUNTRY_DATA), ...Object.keys(AREAS)];
-  const row = place => el('label', { className: 'place' }, el('span', { textContent: `${COUNTRY_DATA[place]?.flag ?? ''} ${place}`.trim() }), placeSelect(place, false));
-  const chosen = Object.keys(settings.blocked).sort((a, b) => all.indexOf(a) - all.indexOf(b)), found = find ? all.filter(p => p.toLowerCase().includes(find) && !chosen.includes(p)).slice(0, 8) : [];
-  $('chosen').replaceChildren(...(chosen.length ? chosen.map(row) : [el('p', { textContent: 'No place is hidden.' })]));
-  $('regions').replaceChildren(...found.map(row));
-  $('not-found').textContent = find && !found.length ? chosen.some(p => p.toLowerCase().includes(find)) ? 'It is in the list above.' : 'No place with that name.' : '';
+  const chosen = ALL_PLACES.filter(p => settings.blocked[p]), left = Object.keys(WIDE).filter(halfHidden);
+  $('chosen').replaceChildren(...(chosen.length ? chosen.map(placeRow) : [el('p', { textContent: 'No place is hidden.' })]),
+    ...(left.length ? [el('p', { id: 'left', textContent: 'For some accounts X names no country, only a wide area. These still show:' }), ...left.map(key => {
+      const row = placeRow(key);
+      row.querySelector('small').remove();
+      return row;
+    })] : []));
+  const open = new Set([...document.querySelectorAll('#regions details[open]')].map(d => d.firstChild.dataset.place));
+  $('regions').replaceChildren(...!$('all-places').open ? [] : PLACE_GROUPS.flatMap(([area, regions]) => [...(area ? [placeRow(area)] : []), ...regions.map(region => {
+    const summary = el('summary', {}, el('span', { textContent: region }), placeControl(region, settings, placeSaved));
+    summary.dataset.place = region;
+    return el('details', { open: open.has(region) }, summary, ...inRegion(region).slice(1).map(placeRow));
+  })]));
+  if (query().length) drawFoundPlaces();
 }
+
+// ── The search ────────────────────────────────────────────────────
+
+// One field for everything. What does not match goes away for the moment; what is left works right there.
+const PLACES_MAX = 12, ITEMS = 'section .check, section .wide, section form, section li, section details, section .check-row, #add-topic';
+const FILLERS = /^(hide|show|block|mute|from|posts?|accounts?|people|all|everything|in|of|the)$/;   // "hide turkey" is about Turkey
+const query = () => plain($('find').value).trim().split(/\s+/).filter(Boolean);
+// Words count from their beginning: "ran" is not about France.
+const holds = (text, words) => words.every(w => new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'u').test(text));
+const textOf = e => plain([e.dataset.find, e.closest('section').querySelector('h2').textContent, e.textContent, ...[...e.querySelectorAll('input:not([type=checkbox]), textarea')].map(i => i.value)].join(' '));
+let wasOpen = null;   // which parts were open before the search
+
+function drawFoundPlaces() {
+  const words = query().filter(w => !FILLERS.test(w)), found = words.length ? ALL_PLACES.filter(p => holds(NAMES.get(p), words)) : [], first = found.filter(p => NAMES.get(p).startsWith(words[0]));
+  $('found').replaceChildren(...[...new Set([...first, ...found])].slice(0, PLACES_MAX).map(placeRow));
+  return found;
+}
+function search() {
+  const typed = $('find').value.trim(), on = query().length > 0;
+  document.body.classList.toggle('searching', on);
+  if (on) wasOpen ??= new Set([...document.querySelectorAll('main details[open]')]);
+  $('found').hidden = !on;
+  const items = [...document.querySelectorAll(ITEMS)].filter(e => !e.closest('#all-places')), hits = new Set();
+  // Several words: best side by side, as in "for you".
+  const words = [[plain(typed)], query()].find(w => on && items.some(e => holds(textOf(e), w))) ?? query();
+  for (const e of items) if (on && holds(textOf(e), words)) hits.add(e);
+  for (const e of items) {
+    // Inside a part that opens: only what matches, or all of it if it was found by its title.
+    const part = e.parentElement.closest('details'), named = hits.has(part) && !items.some(i => part !== i && part.contains(i) && hits.has(i));
+    e.classList.toggle('miss', on && !hits.has(e) && !named);
+    if (e.matches('details')) e.open = on ? hits.has(e) && [...e.querySelectorAll('li, .check, .wide')].length < 30 : !!wasOpen?.has(e);
+  }
+  if (!on) wasOpen = null;
+  const found = on ? drawFoundPlaces() : [];
+  for (const s of document.querySelectorAll('section')) s.classList.toggle('miss', on && ![...hits].some(h => s.contains(h)) && !(s.id === 'places' && found.length));
+  const nothing = on && !hits.size && !found.length, more = found.length - PLACES_MAX;
+  $('search-result').hidden = !nothing && !(more > 0);
+  $('search-result').textContent = nothing ? `No setting, place, word or account like “${typed}”.` : more > 0 ? `${more} more places. Type a little more.` : '';
+  // What was typed may be a word to hide or an account to show, which nothing here can match yet.
+  const handle = typed.match(/^@?(\w{2,15})$/)?.[1], already = settings.topics.some(t => t.words.some(w => w.toLowerCase() === typed.toLowerCase()));
+  $('offer').hidden = typed.length < 2 || (found.length > 0 && !typed.startsWith('@'));
+  $('offer').replaceChildren(
+    ...(already || typed.startsWith('@') ? [] : [el('button', { textContent: `Hide posts with “${typed}”`, onclick: async () => { await addWord(typed); search(); } })]),
+    ...(handle && (nothing || typed.startsWith('@')) && !settings.whitelist.includes(handle.toLowerCase()) ? [el('button', { textContent: `Always show @${handle}`, onclick: async () => { settings = await ask({ type: 'whitelist', add: [handle] }); drawWhitelist(); search(); } })] : []));
+  $('offer').hidden ||= !$('offer').childElementCount;
+}
+function endSearch() { if ($('find').value) { $('find').value = ''; search(); } }
 
 // ── Whitelist ─────────────────────────────────────────────────────
 
@@ -69,16 +123,24 @@ async function addToWhitelist(e) {
 
 // ── Topics ────────────────────────────────────────────────────────
 
+// Single words need no topic of the user's own making.
+const MY_WORDS = 'My words';
+async function addWord(word) {
+  const { topics } = settings, mine = topics.find(t => t.name === MY_WORDS && t.scope === 'everyone');
+  await save({ topics: mine ? topics.map(t => t === mine ? { ...t, words: [...new Set([...t.words, word])] } : t) : [{ name: MY_WORDS, scope: 'everyone', words: [word] }, ...topics] });
+  drawTopics();
+}
+
 function drawTopics() {
   const change = (i, part) => save({ topics: settings.topics.map((t, n) => n === i ? { ...t, ...part } : t) });
   const open = new Set([...document.querySelectorAll('#topic-list details')].flatMap((d, i) => d.open ? [i] : []));
   $('topic-list').replaceChildren(...settings.topics.map((t, i) => {
     const bad = t.words.filter(w => { const m = w.match(/^\/(.+)\/$/); return m && !usablePattern(m[1]); });
-    return el('details', { open: open.has(i) || t.name === 'New topic' }, el('summary', {}, el('span', { textContent: t.name }), el('small', { textContent: `${t.words.length} words, ${t.scope === 'everyone' ? 'from everyone' : 'from hidden places'}` })),
+    return el('details', { className: 'topic', open: open.has(i) || t.name === 'New topic' }, el('summary', {}, el('span', { textContent: t.name }), el('small', { textContent: `${t.words.length} ${t.words.length === 1 ? 'word' : 'words'}, ${t.scope === 'everyone' ? 'from everyone' : 'from places set to “Hide my topics”'}` })),
       el('div', { className: 'row' },
         el('label', {}, 'Name ', el('input', { value: t.name, onchange: e => change(i, { name: e.target.value }) })),
         el('label', {}, 'Hide from ', el('select', { onchange: e => change(i, { scope: e.target.value }) },
-          ...options([['blocked', 'the places above'], ['everyone', 'everyone I don’t follow']], t.scope))),
+          ...options([['blocked', 'places set to “Hide my topics”'], ['everyone', 'everyone I don’t follow']], t.scope))),
         el('button', { textContent: 'Delete', onclick: async () => {
           if (!confirm(`Delete the topic "${t.name}" and its ${t.words.length} words?`)) return;
           await save({ topics: settings.topics.filter((_, n) => n !== i) });
@@ -107,11 +169,24 @@ const CLEANUP = {
   'Only reading: no posting, liking or replying': ['hideComposeArea', 'disableLikes', 'disableRetweets', 'disableComments', 'disableBookmarks'],
 };
 
+const EACH = {
+  hideWhatsHappening: 'Hide “What’s happening” and news', hideWhoToFollow: 'Hide “Who to follow”', hidePremiumUpsell: 'Hide ads for Premium',
+  hideForYouTab: 'Hide the “For you” tab', hideExploreButton: 'Hide “Explore”', hideComposeArea: 'Hide the box for a new post',
+  hideEngagementCounts: 'Hide the numbers of likes and replies', hideNotificationBadge: 'Hide the number of notifications',
+  disableLikes: 'Switch off liking', disableRetweets: 'Switch off reposting', disableComments: 'Switch off replying', disableBookmarks: 'Switch off bookmarks',
+};
+
 function drawCleanup() {
-  $('cleanup').replaceChildren(...Object.entries(CLEANUP).map(([text, keys]) => {
+  const change = async part => { await save({ cleanup: { ...settings.cleanup, ...part } }); drawCleanup(); };
+  $('cleanup-each').replaceChildren(...Object.entries(EACH).map(([key, text]) => {
+    const box = el('input', { type: 'checkbox', checked: !!settings.cleanup[key], onchange: async e => { await change({ [key]: e.target.checked }); document.querySelector(`[data-key=${key}]`).focus(); } });
+    box.dataset.key = key;
+    return el('label', { className: 'check' }, box, text);
+  }));
+  $('cleanup').replaceChildren(...Object.entries(CLEANUP).map(([text, keys], n) => {
     const on = keys.filter(k => settings.cleanup[k]).length;
     return el('label', { className: 'check' }, el('input', { type: 'checkbox', checked: on === keys.length, indeterminate: on > 0 && on < keys.length,
-      onchange: e => save({ cleanup: { ...settings.cleanup, ...Object.fromEntries(keys.map(k => [k, e.target.checked])) } }) }), text);
+      onchange: async e => { await change(Object.fromEntries(keys.map(k => [k, e.target.checked]))); document.querySelectorAll('#cleanup input')[n].focus(); } }), text);
   }));
 }
 
@@ -167,13 +242,17 @@ async function drawStatus() {
     el('small', { textContent: `${a.verdict === 'dim' ? 'Dimmed until checked' : 'Hidden'}: ${a.reason}${a.country && !a.reason.includes(a.country) ? ` · ${a.country}` : ''} · ${when(a.time)}` })),
     el('a', { href: `https://x.com/i/status/${encodeURIComponent(a.id)}`, target: '_blank', rel: 'noreferrer', textContent: 'Open' }), notRight(a.id)));
   $('hidden-posts').replaceChildren(...(hidden.length ? hidden : [el('li', { textContent: 'Nothing yet.' })]));
+  if (query().length) search();
 }
 
 function drawSettings() {
   for (const id of ['enabled', 'hideRagebait', 'hideSensitive', 'community']) $(id).checked = settings[id];
-  for (const id of ['stopAfter']) $(id).value = settings[id];
+  for (const id of CHOICES) $(id).value = settings[id];
+  $('wait-row').hidden = !settings.stopAfter;   // nothing to wait for
   drawPlaces(); drawWhitelist(); drawTopics(); drawMedia(); drawCleanup();
+  if (query().length) search();
 }
+const CHOICES = ['action', 'label', 'stopAfter', 'stopWait'];
 
 // Picks up changes made on X since this tab was last used.
 async function refresh() {
@@ -186,14 +265,8 @@ async function refresh() {
 (async () => {
   settings = await ask({ type: 'settings' });
   for (const id of ['enabled', 'hideRagebait', 'hideSensitive']) $(id).onchange = e => save({ [id]: e.target.checked });
-  // Mozilla wants Firefox itself to ask before an add-on sends anything out.
-  const CONSENT = { data_collection: ['websiteContent'] };
-  $('community').onchange = async e => {
-    const on = e.target.checked && await browser.permissions.request(CONSENT).catch(() => false);
-    if (!on) { e.target.checked = false; browser.permissions.remove(CONSENT); }
-    await save({ community: on });
-  };
-  for (const id of ['stopAfter']) $(id).onchange = e => save({ [id]: Number(e.target.value) });
+  $('community').onchange = async e => { e.target.checked = await useCommunity(e.target.checked); settings = await ask({ type: 'settings' }); };
+  for (const id of CHOICES) $(id).onchange = async e => { await save({ [id]: id.startsWith('stop') ? Number(e.target.value) : e.target.value }); $('wait-row').hidden = !settings.stopAfter; };
   $('whitelist-add').onsubmit = addToWhitelist;
   $('save-accounts').onclick = async () => {
     const accounts = await ask({ type: 'exportAccounts' });
@@ -213,9 +286,22 @@ async function refresh() {
     e.target.value = '';   // so that the same file can be chosen again
     drawStatus();
   };
-  $('find').oninput = drawPlaces;
+  $('find').oninput = search;
+  $('find').onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); endSearch(); } };
+  addEventListener('keydown', e => { if (e.key === '/' && !e.target.closest('input, textarea, select')) { e.preventDefault(); $('find').focus(); } });
+  document.querySelector('nav').onclick = endSearch;   // before the page goes there
+  $('all-places').ontoggle = drawPlaces;
+  $('add-word').onsubmit = async e => {
+    e.preventDefault();
+    const word = $('word').value.trim();
+    if (!word) return;
+    await addWord(word);
+    $('word').value = '';
+    $('word-result').textContent = `Posts with “${word}” are hidden.`;
+  };
   $('add-topic').onclick = async () => { await save({ topics: [...settings.topics, { name: 'New topic', scope: 'blocked', words: [] }] }); drawTopics(); };
   drawSettings();
+  if (matchMedia('(hover: hover)').matches && !location.hash) $('find').focus();   // on a phone the keyboard would cover half the page
   addEventListener('focus', refresh);
   await drawStatus();
   setInterval(drawStatus, 3000);

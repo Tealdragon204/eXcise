@@ -1,0 +1,44 @@
+'use strict';
+
+// The panel under the toolbar button: on or off, what was hidden on this page, and what to do about whoever is on the screen.
+
+const REASONS_MAX = 5;
+let tab;
+// In a tab of its own, as on Android, the page meant is the X tab used last.
+async function findTab() {
+  const [now] = await browser.tabs.query({ active: true, currentWindow: true });
+  if (now?.url !== location.href) return now?.id;
+  return (await browser.tabs.query({ url: ['https://x.com/*', 'https://twitter.com/*'] })).sort((a, b) => b.lastAccessed - a.lastAccessed)[0]?.id;
+}
+
+function account(a, i, s) {
+  const always = el('button', { textContent: a.whitelisted ? `Stop always showing @${a.handle}` : `Always show @${a.handle}`,
+    onclick: async () => { await ask({ type: 'whitelist', [a.whitelisted ? 'remove' : 'add']: [a.handle] }); draw(); } });
+  const place = !a.known ? 'country not known yet' : !a.places.length ? 'no country listed' : `${titled(a.places[0].key)}${a.sure ? '' : ' (unsure)'}`;
+  return el('details', { name: 'account', open: i === 0 }, el('summary', {}, el('span', { textContent: '@' + a.handle }), el('small', { textContent: place })),
+    ...(a.following ? [el('p', { textContent: 'You follow them, so they are always shown.' })] : a.whitelisted ? [] : a.places.map(({ key }) => el('div', { className: 'place' }, el('span', { textContent: titled(key) }), placeControl(key, s, draw)))),
+    ...(a.following ? [] : [el('div', { className: 'row' }, always)]));
+}
+
+async function draw() {
+  const { settings: s, reasons, back, front, broken, paused } = await ask({ type: 'panel', tab }), openOne = [...document.querySelectorAll('#here details')].findIndex(d => d.open);
+  $('enabled').checked = s.enabled;
+  $('problem').hidden = !broken && !paused;
+  $('problem').textContent = broken || paused ? 'Something is stuck. “All settings” says what to do.' : '';
+  if (!front) return $('here').replaceChildren(el('p', { textContent: 'Open X in this tab to see what is hidden there.' }));
+  const every = Object.entries(reasons).sort(([, a], [, b]) => b - a), sum = every.reduce((n, [, m]) => n + m, 0),
+    all = every.length > REASONS_MAX ? [...every.slice(0, REASONS_MAX - 1), ['other reasons', every.slice(REASONS_MAX - 1).reduce((n, [, m]) => n + m, 0)]] : every;
+  $('here').replaceChildren(
+    el('h2', { textContent: !s.enabled ? 'eXcise is off' : sum ? `Hidden on this page: ${sum}` : 'Nothing hidden on this page' }),
+    ...(s.enabled && all.length ? [el('ul', {}, ...all.map(([why, n]) => el('li', {}, el('span', { textContent: why }), el('b', { textContent: n }))))] : []),
+    ...(back ? [el('div', { className: 'row' }, el('button', { textContent: back === 1 ? 'Reload to see 1 post again' : `Reload to see ${back} posts again`, onclick: async () => { await browser.tabs.reload(tab); close(); } }))] : []),
+    ...(s.enabled && front.length ? [el('h2', { textContent: 'On the screen now' }), ...front.map((a, i) => account(a, openOne < 0 ? i : i === openOne ? 0 : 1, s))] : []));
+}
+
+(async () => {
+  tab = await findTab();
+  $('enabled').onchange = async e => { await ask({ type: 'set', changes: { enabled: e.target.checked } }); draw(); };
+  $('settings').onclick = async () => { await browser.runtime.openOptionsPage(); close(); };
+  await draw();
+  document.body.dataset.ready = '';
+})();

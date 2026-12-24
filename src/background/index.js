@@ -12,6 +12,8 @@ let topics = [];
 let lookupId = 'TzOG2twZEfhr9KmClvVVqA', lookupWith = {};   // X changes the ID now and then, and the variables that go with it; see learnFrom()
 let selfId = null;
 
+const hiddenHere = createHiddenHere();
+
 const key = handle => handle.toLowerCase();
 const isWhitelisted = h => store.settings.whitelist.some(w => key(w) === h);
 const HEARTBEAT = 5 * 60_000, REPAIR_AGAIN = 6 * 60 * 60_000, DAY = 24 * 60 * 60_000;
@@ -274,8 +276,8 @@ function learnAccount(handleName, about, marks) {
 
 // ── X's data on its way to the page ───────────────────────────────
 
-// Returns true when the data was changed.
-async function processFeed(op, json) {
+// Returns true when the data was changed. The ids of the posts cut out go into `cut`.
+async function processFeed(op, json, cut) {
   const found = readPosts(json);
   traffic[op].posts = (traffic[op].posts ?? 0) + found.length;
   const filtered = FILTERED_OPS.has(op);   // also while eXcise is off, so that turning it on can hide these posts
@@ -285,7 +287,9 @@ async function processFeed(op, json) {
   const removed = filtered && filterFeed(json, op, p => {
     posts.get(p.id).inFeed = true;
     inFeed.add(p.id);
-    return !(handle(p).verdict === 'hide' && store.settings.action === 'hide');
+    const stays = !(handle(p).verdict === 'hide' && store.settings.action === 'hide');
+    if (!stays) cut.push(p.id);
+    return stays;
   });
   const tidied = filtered && store.settings.enabled && store.settings.cleanup.hideWhoToFollow && dropWhoToFollow(json);
   for (const p of found) {
@@ -318,6 +322,14 @@ function learnFrom(url, json) {
   work();
 }
 
+// Notes on which page of which tab posts were cut out. An opened post is asked for before the address changes, so its page goes by what is asked for.
+async function noteCut({ tabId, url }, op, ids) {
+  if (!ids.length || !(tabId >= 0)) return;
+  const time = Date.now(), opened = op === 'TweetDetail' && decodeURIComponent(url).match(/"focalTweetId":"(\d+)"/)?.[1];
+  const path = opened ? `/status/${opened}` : new URL((await browser.tabs.get(tabId)).url).pathname;
+  for (const id of ids) hiddenHere.cut(tabId, path, id, time);
+}
+
 // For the report: did X's data and pages reach us since Firefox started?
 const traffic = {};   // op -> { requests, read, posts, errors }
 let pages = 0;
@@ -336,16 +348,18 @@ browser.webRequest.onBeforeRequest.addListener(req => {
     seen.read = (seen.read ?? 0) + 1;
     const original = await new Blob(chunks).arrayBuffer();
     let changed = null;
+    const cut = [];
     try {
       await ready;
       if (op !== 'AboutAccountQuery') keepAnswer(op, original);
       selfId = (await cookie('twid'))?.match(/\d+$/)?.[0] ?? null;   // looks like "u%3D12345"
       const json = JSON.parse(new TextDecoder().decode(original));
       if (op === 'AboutAccountQuery') learnFrom(req.url, json);
-      else if (await processFeed(op, json)) changed = new TextEncoder().encode(JSON.stringify(json));
+      else if (await processFeed(op, json, cut)) changed = new TextEncoder().encode(JSON.stringify(json));
     } catch (e) { fail(`reading ${op}`)(e); }
     f.write(changed ?? original);   // whatever went wrong, the page still gets X's data
     f.close();
+    noteCut(req, op, cut).catch(fail('noting what was hidden'));   // the page does not wait for this
   };
 }, { urls: ['https://x.com/i/api/graphql/*', 'https://twitter.com/i/api/graphql/*', 'https://api.x.com/graphql/*'], types: ['xmlhttprequest'] }, ['blocking']);
 
@@ -369,9 +383,9 @@ browser.webRequest.onBeforeSendHeaders.addListener(req => {
 // ── Messages from the page and the settings page ──────────────────
 
 function describe(handleName, userId) {
-  const about = aboutFor(handleName, userId);
+  const about = aboutFor(handleName, userId), where = resolveCountry(about), { country, region } = where;
   return {
-    handle: handleName, known: !!about, ...resolveCountry(about),
+    handle: handleName, known: !!about, ...where, places: placesOf(where).map(key => ({ key, name: placeName(key) })),
     source: about?.source ?? null, basedIn: about?.account_based_in ?? null,
     renamed: Number(about?.username_changes?.count ?? 0),
     whitelisted: isWhitelisted(key(handleName)), shared: !!about?.shared,
@@ -572,10 +586,26 @@ const MESSAGES = {
     const others = store.settings.hiddenMedia.filter(h => h.id !== (add?.id ?? remove));
     return changeSettings({ hiddenMedia: add ? [{ ...add, time: Date.now() }, ...others] : others });
   },
+  // "off" is only kept where it says something: a country in a hidden region, or a wide area, which otherwise goes by its regions.
   place({ name, mode }) {
-    const blocked = { ...store.settings.blocked, [name]: mode };
-    if (!mode) delete blocked[name];
+    const blocked = { ...store.settings.blocked, [name]: mode }, says = WIDE[name] || blocked[COUNTRY_DATA[name]?.region];
+    if (!mode || (mode === 'off' && !says)) delete blocked[name];
     return changeSettings({ blocked });
+  },
+  // For the panel under the toolbar button.
+  async panel({ tab }) {
+    const front = tab === undefined ? null : await browser.tabs.sendMessage(tab, { type: 'inFront' }).catch(() => null);
+    const { broken } = lookups.status(), rest = { settings: store.settings, broken, paused: !!actions.state().paused };
+    if (!front) return rest;
+    const cut = hiddenHere.on(tab, front.path, front.since), judged = [...new Set([...cut, ...front.hidden])].map(id => posts.get(id)).filter(Boolean).map(p => [p, look(p)]);
+    const reasons = {};
+    for (const [, j] of judged) if (j.verdict === 'hide') { const why = j.reason.replace(/, quoting @\w+$/, ', quoted'); reasons[why] = (reasons[why] ?? 0) + 1; }
+    const own = new Set([...posts.values()].filter(p => p.userId === selfId).map(p => key(p.handle)));
+    return { ...rest, reasons, back: judged.filter(([p, j]) => j.verdict !== 'hide' && cut.includes(p.id)).length,   // cut out, and would be shown now
+      front: front.handles.filter(h => !own.has(key(h))).slice(0, 3).map(h => {
+        const p = [...posts.values()].findLast(p => key(p.handle) === key(h));
+        return { ...describe(h, p?.userId), following: !!(p && (following.get(p.userId) ?? p.following)) };
+      }) };
   },
   // To keep a copy, or to share: every answer from someone else saves a lookup. Without the marks, which are about the user.
   exportAccounts: () => Object.fromEntries([...store.accounts].filter(([, a]) => !a.shared).map(([h, { feed, topic, ...about }]) => [h, about])),
@@ -612,12 +642,21 @@ const MESSAGES = {
 let newVersion = false;
 const updateIfClosed = async () => { if (newVersion && !(await xTabs()).length) browser.runtime.reload(); };
 browser.runtime.onUpdateAvailable.addListener(() => { newVersion = true; updateIfClosed(); });
-browser.tabs.onRemoved.addListener(() => { setTimeout(updateIfClosed, 1000); });
+browser.tabs.onRemoved.addListener(id => { hiddenHere.closed(id); setTimeout(updateIfClosed, 1000); });
 
 browser.runtime.onMessage.addListener(async (m, from) => { if (m.type === 'settings' && from?.tab && !from.url?.startsWith(EXTENSION)) pages++; await ready; return MESSAGES[m.type]?.(m); });
 // The consent the settings page asked for can be taken back in about:addons.
 browser.permissions.onRemoved.addListener(async p => { await ready; if (p.data_collection?.includes('websiteContent')) await changeSettings({ community: false }); });
-browser.browserAction.onClicked.addListener(() => browser.runtime.openOptionsPage());
+
+// One question at the start: whether to use the community list. Asked once, also of those who had eXcise before the question existed and do not
+// use the list; for them in a tab that does not push itself forward. Closing it is an answer too: the settings page still offers the list.
+browser.runtime.onInstalled.addListener(async ({ reason }) => {
+  await ready;
+  if (!['install', 'update'].includes(reason) || store.saved.asked) return;
+  store.saved.asked = true;
+  await browser.storage.local.set({ asked: true });
+  if (!store.settings.community) await browser.tabs.create({ url: browser.runtime.getURL('src/start/index.html'), active: !store.saved.settings });
+});
 
 const ready = (async () => {
   await store.load();

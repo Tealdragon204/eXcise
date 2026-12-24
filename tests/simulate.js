@@ -1,7 +1,7 @@
 'use strict';
 // Runs the real background code against a pretend X on a pretend clock, so a whole day takes seconds.
 const load = require('./load');
-const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/mp4.js', 'background/combine.js', 'background/gif.js', 'background/lookups.js', 'background/community.js', 'background/actions.js', 'background/portions.js', 'background/store.js', 'background/wrong.js', 'background/index.js'];
+const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/mp4.js', 'background/combine.js', 'background/gif.js', 'background/lookups.js', 'background/community.js', 'background/actions.js', 'background/portions.js', 'background/store.js', 'background/wrong.js', 'background/hidden.js', 'background/index.js'];
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
 
 // X: 50 country lookups per 15 minutes, counted from the first one.
@@ -59,7 +59,7 @@ async function startFirefox(x, storage) {
     storage: { local: { get: async () => structuredClone(storage), set: async o => { if (alive) Object.assign(storage, structuredClone(o)); } } },
     cookies: { getAll: async ({ name }) => [{ value: { ct0: 'C', twid: 'u%3D42' }[name] }] },
     tabs: { onRemoved: { addListener() {} }, query: async () => tabs, sendMessage: async () => {}, get: async () => ({ active: false }), create: async o => { opened.push(o); return { id: 99 }; }, remove: async id => { opened.push(id); } },
-    permissions: { onRemoved: { addListener() {} } }, runtime: { onUpdateAvailable: { addListener() {} }, getURL: () => 'moz-extension://me/', onMessage: event('message') }, menus: { create() {}, onClicked: { addListener() {} } }, commands: { onCommand: { addListener() {} } },
+    permissions: { onRemoved: { addListener() {} } }, runtime: { onUpdateAvailable: { addListener() {} }, onInstalled: { addListener() {} }, getURL: () => 'moz-extension://me/', onMessage: event('message') }, menus: { create() {}, onClicked: { addListener() {} } }, commands: { onCommand: { addListener() {} } },
     browserAction: { onClicked: event('click'), setBadgeText() {} },
     webRequest: { onBeforeRequest: event('request'), onBeforeSendHeaders: event('headers'), filterResponseData: () => browser.filter = { write(b) { this.out = b; }, close() {} } },
   };

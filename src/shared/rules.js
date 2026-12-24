@@ -60,6 +60,8 @@ const PLACES = [...Object.keys(COUNTRY_DATA), ...REGIONS, ...Object.keys(AREAS),
 const NO_COUNTRY = ', country not given';
 const wideKey = region => REGIONS.has(region) ? region + NO_COUNTRY : region;
 const placeName = key => own(AREAS, key) ? key + NO_COUNTRY : key;
+// What the user can choose for an account like this, by its keys in `blocked`: its country and region, or the wide area by itself.
+const placesOf = ({ country, region }) => country ? [country, region].filter(Boolean) : region ? [...new Set([region, wideKey(region)])] : [];
 // { key: what X says for it }
 const WIDE = Object.groupBy(X_SAYS, name => wideKey(ALIASES[name] ?? name));
 

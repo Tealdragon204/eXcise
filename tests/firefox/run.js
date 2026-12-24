@@ -18,14 +18,15 @@ async function consent() {
     assert.equal(await checked(), true);
     await f.openSettings();
     assert.equal(await checked(), true, 'is remembered');
-    assert.deepEqual(await f.page(() => [document.documentElement.scrollWidth <= innerWidth, document.querySelector('#status').innerText.includes('Accounts known')]), [true, true]);
+    assert.deepEqual(await f.page(() => [document.documentElement.scrollWidth <= innerWidth, document.querySelector('#status').textContent.includes('Accounts known')]), [true, true]);
     const names = () => f.page(() => document.querySelector('#whitelist').textContent), add = async text => { await f.page(t => { document.querySelector('#whitelist-name').value = t; }, text); await f.click('#whitelist-add button'); await wait(300); };
     await add('@Ann, https://x.com/Bob_1/status/5 not-a-name');
     assert.equal(await names(), '@annRemove@bob_1Remove');
     assert.match(await f.page(() => document.querySelector('#whitelist-result').textContent), /Not an X name: not-a-name/);
     await f.click('#whitelist button'); await wait(300);
     assert.equal(await names(), '@bob_1Remove');
-    await f.page(() => { const s = document.querySelector('#regions select[aria-label="South Asia"]'); s.value = 'mute'; s.dispatchEvent(new Event('change')); }); await wait(300);
+    await f.click('#find'); await f.keys('south asia'); await wait(300); await f.click('#found [data-place="South Asia"] button'); await wait(300);
+    await f.page(() => { const s = document.querySelector('#found select[aria-label="South Asia"]'); s.value = 'mute'; s.dispatchEvent(new Event('change')); }); await wait(300);
     const saved = await f.ask({ type: 'settings' });
     assert.deepEqual([saved.blocked, saved.whitelist], [{ 'South Asia': 'mute' }, ['bob_1']]);
   } finally { await f.stop(); }
@@ -62,7 +63,7 @@ async function list() {
     assert.deepEqual((await load(f)).handles, ['u4'], 'and stay away');
     const feed = await f.tab(); await f.openSettings();
     assert.match(await f.page(() => document.querySelector('#hidden-media').textContent), /A video posted by @u1.*Show again/);
-    await f.click('#hidden-media button'); await wait(300);
+    await f.page(() => { document.querySelector('#hidden-media').closest('details').open = true; }); await f.click('#hidden-media button'); await wait(300);
     assert.match(await f.page(() => document.querySelector('#hidden-media').textContent), /Nothing yet/);
     await f.tab(feed);
     assert.equal((await load(f)).handles.length, 3);
@@ -335,7 +336,7 @@ async function saves() {
     await f.page(async at => { const w = window.wrappedJSObject ?? window; await w.downloadFirst(w.JSON.parse(JSON.stringify([at + '/broken', at + '/whole'])), 'Ann-1.mp4'); }, `http://127.0.0.1:${server.address().port}`);
     assert.deepEqual(fs.readdirSync(files).map(n => [n, fs.statSync(path.join(files, n)).size]), [['Ann-1.mp4', 50_000]], 'nothing is left of a broken download');
     await f.ask({ type: 'note', what: 'a problem', detail: 'x' });
-    await f.click('#save-report'); await wait(700);
+    await f.page(() => { document.querySelector('#save-report').closest('details').open = true; }); await f.click('#save-report'); await wait(700);
     const report = JSON.parse(fs.readFileSync(path.join(files, fs.readdirSync(files).find(n => n.startsWith('excise-report-'))), 'utf8'));
     assert.ok(report.version && report.notes.some(n => n.what === 'a problem'), 'the report is saved');
   } finally { server.close(); await f.stop(); }

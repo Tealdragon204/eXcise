@@ -26,8 +26,9 @@ function writePrefs(profile, prefs) {
   fs.writeFileSync(path.join(profile, 'user.js'), Object.entries(all).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('\n'));
 }
 
-// profile: a folder from an earlier start, to continue with it. ca: a certificate to trust, PEM.
-async function startFirefox({ profile = tempDir('firefox'), prefs = {}, ca, browser = FIREFOX } = {}) {
+// profile: a folder from an earlier start, to continue with it. ca: a certificate to trust, PEM. start: leave the page open that eXcise shows after installing.
+async function startFirefox({ profile = tempDir('firefox'), prefs = {}, ca, browser = FIREFOX, start = false } = {}) {
+  const isNew = !fs.existsSync(path.join(profile, 'prefs.js'));
   const port = 20_000 + Math.floor(Math.random() * 9000);
   writePrefs(profile, { 'marionette.port': port, ...prefs });
   const firefox = spawn(browser, ['--headless', '--no-remote', '--marionette', '--remote-allow-system-access', '--profile', profile], { stdio: 'ignore', env: { ...process.env, HOME: profile, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } });
@@ -178,6 +179,15 @@ async function startFirefox({ profile = tempDir('firefox'), prefs = {}, ca, brow
   if (ca) await f.browser(b64 => { Cc['@mozilla.org/security/x509certdb;1'].getService(Ci.nsIX509CertDB).addCertFromBase64(b64, 'C,,'); }, ca.replace(/-----.*-----|\s/g, ''));
   await send('Marionette:SetContext', { value: 'chrome' });
   await send('Addon:Install', { path: path.join(__dirname, '../..'), temporary: true });
+  if (isNew && !start) await f.browser(async () => {
+    const w = Services.wm.getMostRecentWindow('navigator:browser');
+    for (let i = 0; i < 100; i++) {
+      const tab = w.gBrowser.tabs.find(t => t.linkedBrowser.currentURI.spec.endsWith('/src/start/index.html'));
+      if (tab) return w.gBrowser.removeTab(tab);
+      await new Promise(r => w.setTimeout(r, 100));
+    }
+    throw new Error('eXcise did not open its first page');
+  });
   return f;
 }
 module.exports = { startFirefox, writePrefs, tempDir, wait };
