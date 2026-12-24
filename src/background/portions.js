@@ -1,36 +1,67 @@
 'use strict';
 
-// Ends the home feed after a number of posts. More come on request, after a wait.
-// Counted here, not in the page, so that a reload or a second tab brings nothing new.
-// size() -> posts in a portion, 0 for no end; wait() -> ms; onOpen(): more may be shown now
+// The end of the home feed: after a number of posts, X's own answer to "more posts" takes a while.
+// Nothing is drawn or hidden for it. X shows its own loading sign, where and how it does on a slow evening, keeps what is there, and puts new posts
+// on top as ever. Counted here, not in the page, so that a reload or a second tab is not quicker.
+// size() -> posts in a portion, 0 for no end; wait() -> ms, another number each time; atEnd(tab) -> whether its reader has come to the end
 
-const BREAK = 30 * 60_000;   // after so long without new posts, start afresh
+const BREAK = 30 * 60_000;      // after so long without new posts, start afresh
+const PATIENCE = 5 * 60_000;    // X asks for more long before its reader gets there. Whoever reads for so long needs no slowing down
+const CURSORS_MAX = 100;
 
-function createPortions({ now, sleep, size, wait, onOpen }) {
-  let shown = new Set(), left = 0, last = -Infinity, portion = 0, readyAt = 0;
+function createPortions({ now, sleep, size, wait, atEnd }) {
+  let left = 0, last = -Infinity, portion = 0;
+  const kinds = new Map();      // X's cursor -> 'Top' or 'Bottom': what a request with it asks for
+  const over = new Map();       // Bottom cursor -> the entries that were too many when it was given out; they come first next time
+  const waits = new Map();      // what is waited for -> the promise. A page asked for again, after an error or a reload, does not wait again from the start
+  const keep = (map, key, value) => { map.delete(key); map.set(key, value); if (map.size > CURSORS_MAX) map.delete(map.keys().next().value); };
+  const fresh = () => { if (portion !== size() || now() - last >= BREAK) { portion = left = size(); last = now(); } };
+  const log = [];               // for the report
+  const note = what => { log.push({ time: now(), ...what }); if (log.length > 30) log.shift(); };
+
+  async function hold(tab, isMore) {
+    const start = now();
+    if (isMore) while (size() && !atEnd(tab) && now() - start < PATIENCE) await sleep(150);
+    for (const until = now() + wait(); size() && now() < until;) await sleep(Math.min(250, until - now()));   // in steps: it may be switched off meanwhile
+    portion = left = size(); last = now();
+  }
+
   return {
-    // ids: the posts on the page, from the top; the first `passed` of them are no further down than the user already was.
-    // stop: the first that is too many, or null.
-    look(ids, passed = 0) {
-      let stop = null;
-      if (portion !== size() || now() - last >= BREAK) { portion = left = size(); shown = new Set(); last = now(); }
-      if (portion) for (const [i, id] of ids.entries()) {
-        if (shown.has(id)) continue;
-        if (!left && i >= passed) { stop = id; break; }
-        shown.add(id);
-        if (left) left--;
-        last = now();
+    // First or more posts, if it is one of those two; null for new ones on top and what is not known.
+    asks: cursor => cursor ? kinds.get(cursor) === 'Bottom' ? 'more' : null : 'first',
+    leftovers: cursor => cursor && over.get(cursor) || [],
+    // Resolves when the page may be given out. True if it took a while.
+    async open(feed, cursor, tab) {
+      const what = this.asks(cursor);
+      if (!what || !size()) return false;
+      fresh();
+      if (left > 0) return false;
+      const id = cursor ?? feed, start = now();
+      if (!waits.has(id)) waits.set(id, hold(tab, what === 'more').finally(() => waits.delete(id)));
+      await waits.get(id);
+      note({ what: 'waited', took: now() - start });
+      return true;
+    },
+    // entries: in X's order, each { posts: how many it shows }. cursors: [{ type, value }] of the same page. Returns those to give out now.
+    take(cursor, entries, cursors) {
+      for (const c of cursors) keep(kinds, c.value, c.type);
+      const bottom = cursors.find(c => c.type === 'Bottom')?.value, what = this.asks(cursor);
+      if (!size() || !what || !bottom) {   // without a cursor there is no next time
+        if (size()) { fresh(); left = Math.max(0, left - entries.reduce((n, e) => n + e.posts, 0)); }
+        return entries;
       }
-      return { stop, open: !portion || left > 0, readyAt };
-    },
-    async more() {
-      if (left || readyAt) return;
-      readyAt = now() + wait();
-      await sleep(wait());
-      left = portion;
+      fresh();
+      let n = 0, shown = 0;   // at least one post: X takes a page without any for the end of the feed
+      while (n < entries.length && (left > 0 || !shown || !entries[n].posts)) { shown += entries[n].posts; left -= entries[n++].posts; }
+      left = Math.max(0, left);
       last = now();
-      readyAt = 0;
-      onOpen();
+      note({ what, given: n, posts: shown, kept: entries.length - n });
+      if (n < entries.length) keep(over, bottom, entries.slice(n)); else over.delete(bottom);
+      return entries.slice(0, n);
     },
+    state: () => ({ left, portion, waiting: waits.size, log: [...log] }),
   };
 }
+
+// Between middle - around and middle + around, more often near the middle, like real loading times. Seconds in, milliseconds out.
+const drawWait = (middle, around, random = Math.random) => Math.max(600, Math.round((middle + around * (random() + random() - 1)) * 1000));

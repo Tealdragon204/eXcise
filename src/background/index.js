@@ -144,10 +144,33 @@ const actions = createActions({
   onSettled: handle => mark(handle, { feed: false }),
 });
 
+const ends = new Map();   // tab -> whether its reader has come to the end of the home feed, as the page last said
 const portions = createPortions({
-  now: Date.now, sleep, onOpen: () => tellTabs(),
-  size: () => store.settings.enabled ? store.settings.stopAfter : 0, wait: () => store.settings.stopWait * 1000,
+  now: Date.now, sleep, atEnd: tab => ends.get(tab) ?? true,
+  size: () => store.settings.enabled ? store.settings.stopAfter : 0, wait: () => drawWait(store.settings.stopWait, store.settings.stopAround),
 });
+browser.tabs.onRemoved.addListener(id => ends.delete(id));
+
+// A page of the home feed on its way to X. Returns true when it was changed.
+async function portion(op, json, cursor, tab) {
+  const before = homePage(json), rest = portions.leftovers(cursor);
+  if (!before) return processFeed(op, json);
+  if (rest.length) before.put([...rest.map(e => e.entry), ...before.entries]);
+  let changed = await processFeed(op, json) || rest.length > 0;   // before the wait, so that unknown accounts are looked up meanwhile
+  if (await portions.open(op, cursor, tab)) changed = !!filterFeed(json, op, p => !hides(p)) || changed;
+  const page = homePage(json), all = page.entries, given = portions.take(cursor, all.map(entry => ({ entry, posts: postsOf(entry) })), page.cursors).map(e => e.entry);
+  ends.set(tab, false);   // until the page says so again
+  if (given.length === all.length) return changed;
+  page.put(given);
+  return true;
+}
+// The address of the page X asks for; undefined when that cannot be told.
+function cursorOf(req) {
+  try {
+    const sent = req.method === 'POST' ? JSON.parse(new TextDecoder().decode(req.requestBody.raw[0].bytes)).variables : JSON.parse(new URL(req.url).searchParams.get('variables'));
+    return sent.cursor || null;
+  } catch { return undefined; }
+}
 
 // ── Whom to mute or block ─────────────────────────────────────────
 
@@ -274,6 +297,8 @@ function learnAccount(handleName, about, marks) {
 
 // ── X's data on its way to the page ───────────────────────────────
 
+const hides = post => handle(post).verdict === 'hide' && store.settings.action === 'hide';
+
 // Returns true when the data was changed.
 async function processFeed(op, json) {
   const found = readPosts(json);
@@ -285,7 +310,7 @@ async function processFeed(op, json) {
   const removed = filtered && filterFeed(json, op, p => {
     posts.get(p.id).inFeed = true;
     inFeed.add(p.id);
-    return !(handle(p).verdict === 'hide' && store.settings.action === 'hide');
+    return !hides(p);
   });
   const tidied = filtered && store.settings.enabled && store.settings.cleanup.hideWhoToFollow && dropWhoToFollow(json);
   for (const p of found) {
@@ -328,6 +353,7 @@ browser.webRequest.onBeforeRequest.addListener(req => {
   seen.requests++;
   if (op !== 'AboutAccountQuery' && op !== 'TweetDetail' && !/Timeline|Tweets|Replies|Media|Likes|Bookmarks|SearchBy|PostSearch/.test(op)) return;
 
+  const cursor = HOME_OPS.has(op) ? cursorOf(req) : undefined;
   const f = browser.webRequest.filterResponseData(req.requestId), chunks = [];
   f.ondata = e => chunks.push(e.data);
   // X's requests first fail as "ServiceWorker fallback redirection" and are then sent again; nothing to do.
@@ -342,12 +368,12 @@ browser.webRequest.onBeforeRequest.addListener(req => {
       selfId = (await cookie('twid'))?.match(/\d+$/)?.[0] ?? null;   // looks like "u%3D12345"
       const json = JSON.parse(new TextDecoder().decode(original));
       if (op === 'AboutAccountQuery') learnFrom(req.url, json);
-      else if (await processFeed(op, json)) changed = new TextEncoder().encode(JSON.stringify(json));
+      else if (await (cursor === undefined ? processFeed(op, json) : portion(op, json, cursor, req.tabId))) changed = new TextEncoder().encode(JSON.stringify(json));
     } catch (e) { fail(`reading ${op}`)(e); }
     f.write(changed ?? original);   // whatever went wrong, the page still gets X's data
     f.close();
   };
-}, { urls: ['https://x.com/i/api/graphql/*', 'https://twitter.com/i/api/graphql/*', 'https://api.x.com/graphql/*'], types: ['xmlhttprequest'] }, ['blocking']);
+}, { urls: ['https://x.com/i/api/graphql/*', 'https://twitter.com/i/api/graphql/*', 'https://api.x.com/graphql/*'], types: ['xmlhttprequest'] }, ['blocking', 'requestBody']);
 
 // The user pressing Follow or Unfollow counts at once, not only when X next sends one of that account's posts.
 browser.webRequest.onBeforeRequest.addListener(req => {
@@ -527,8 +553,7 @@ const MESSAGES = {
     await browser.downloads.removeFile(id).catch(() => {});
     await browser.downloads.erase({ id });
   },
-  portion: m => portions.look(m.ids, m.passed),
-  more: () => { portions.more(); },
+  atEnd: (m, from) => { if (from.tab) ends.set(from.tab.id, !!m.is); },
   settings: () => store.settings,
   set: m => changeSettings(m.changes),
   posts(m) {
@@ -601,7 +626,7 @@ const MESSAGES = {
       settings: { ...store.settings, whitelist: store.settings.whitelist.length },
       accounts: store.accounts.size, shared: [...store.accounts.values()].filter(a => a.shared).length, lookups: lookups.status(),
       actions: { ...rest, waiting: queue.length, done: log.filter(e => e.status === 'done').length, failed: log.filter(e => e.status === 'failed') },
-      pages, traffic, sites: (await browser.permissions.getAll()).origins,
+      pages, traffic, portions: portions.state(), sites: (await browser.permissions.getAll()).origins,
       making, notes: notes.map(n => ({ ...n, time: new Date(n.time).toISOString(), ...(n.until && { until: new Date(n.until).toISOString() }) })),
       posts: [...posts.values()].slice(-200).reverse().map(p => {
         const { verdict, reason, topic } = look(p), { country, region, source, basedIn, known, shared } = describe(p.handle, p.userId);
@@ -618,7 +643,7 @@ const updateIfClosed = async () => { if (newVersion && !(await xTabs()).length) 
 browser.runtime.onUpdateAvailable.addListener(() => { newVersion = true; updateIfClosed(); });
 browser.tabs.onRemoved.addListener(() => { setTimeout(updateIfClosed, 1000); });
 
-browser.runtime.onMessage.addListener(async (m, from) => { if (m.type === 'settings' && from?.tab && !from.url?.startsWith(EXTENSION)) pages++; await ready; return MESSAGES[m.type]?.(m); });
+browser.runtime.onMessage.addListener(async (m, from) => { if (m.type === 'settings' && from?.tab && !from.url?.startsWith(EXTENSION)) pages++; await ready; return MESSAGES[m.type]?.(m, from); });
 // The consent the settings page asked for can be taken back in about:addons.
 browser.permissions.onRemoved.addListener(async p => { await ready; if (p.data_collection?.includes('websiteContent')) await changeSettings({ community: false }); });
 browser.browserAction.onClicked.addListener(() => browser.runtime.openOptionsPage());

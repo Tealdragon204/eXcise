@@ -1,66 +1,97 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert');
-const { createPortions } = require('./load')(['background/portions.js'], ['createPortions']);
-const ids = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
+const { createPortions, drawWait } = require('./load')(['background/portions.js'], ['createPortions', 'drawWait']);
 
-function setup(size = 10, wait = 5000) {
-  const x = { t: 1e9, size, wait, opened: 0 }, timers = [];
-  x.pass = async ms => { x.t += ms; for (const t of timers.splice(0)) if (t.at <= x.t) await t.done(); else timers.push(t); await new Promise(r => setImmediate(r)); };
-  const P = createPortions({ now: () => x.t, sleep: ms => new Promise(done => timers.push({ at: x.t + ms, done })), size: () => x.size, wait: () => x.wait, onOpen: () => { x.opened++; } });
-  return { x, P, stop: list => P.look(list).stop };
+// Time stands still until pass(). A feed of posts 1, 2, 3, …; each page of X brings 20.
+function setup({ size = 10, wait = 5000 } = {}) {
+  const x = { t: 1e9, size, wait, atEnd: true }, timers = [];
+  const tick = () => new Promise(r => setImmediate(r));
+  x.pass = async ms => { for (const end = x.t + ms; ;) { await tick(); const next = Math.min(end, ...timers.map(t => t.at)); x.t = next; const due = timers.filter(t => t.at <= next); if (!due.length) break; for (const t of due) { timers.splice(timers.indexOf(t), 1); t.done(); } } await tick(); };
+  const P = createPortions({ now: () => x.t, sleep: ms => new Promise(done => timers.push({ at: x.t + ms, done })), size: () => x.size, wait: () => x.wait, atEnd: () => x.atEnd });
+  const cursors = n => [{ type: 'Top', value: `top${n}` }, { type: 'Bottom', value: `after${n}` }];
+  // Asks for a page like X does, with the cursor of the last one. Resolves to the posts given out.
+  const page = async (after, tab = 1) => {
+    const cursor = after ? `after${after}` : null, start = after ?? 0;
+    await P.open('Home', cursor, tab);
+    return P.take(cursor, [...P.leftovers(cursor), ...Array.from({ length: 20 }, (_, i) => ({ n: start + i + 1, posts: 1 }))], cursors(start + 20)).map(e => e.n);
+  };
+  const soon = async promise => { let got; promise.then(v => { got = v; }); await tick(); await tick(); return got; };
+  return { x, P, page, soon, cursors };
 }
+const from = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 
-test('the feed ends after the chosen number of posts, however they come in', () => {
-  const { stop } = setup();
-  assert.equal(stop(ids(1, 4)), null);
-  assert.equal(stop(ids(3, 10)), null);
-  assert.equal(stop(ids(8, 14)), '11');
-  assert.equal(stop(ids(1, 5)), null);   // scrolled back up: seen ones stay
-  assert.equal(stop(ids(8, 14)), '11');
+test('so many posts at once, then more only after the wait, none lost and in order', async () => {
+  const { x, page, soon } = setup();
+  assert.deepEqual(await page(), from(1, 10));
+  const more = page(20);
+  assert.equal(await soon(more), undefined);
+  await x.pass(4900); assert.equal(await soon(more), undefined);
+  await x.pass(200); assert.deepEqual(await more, from(11, 20));
+  const third = page(40); await x.pass(5000);
+  assert.deepEqual(await third, from(21, 30));
 });
-test('reloading, another tab or "Show new posts" do not get around it', () => {
-  const { stop } = setup();
-  stop(ids(1, 10));
-  assert.equal(stop(ids(50, 60)), '50');
-  assert.equal(stop(['99', ...ids(1, 10)]), '99');
+test('a portion larger than a page of X takes several, without a wait', async () => {
+  const { x, page, soon } = setup({ size: 50 });
+  assert.equal((await page()).length, 20); assert.equal((await page(20)).length, 20);
+  assert.deepEqual(await page(40), from(41, 50));
+  assert.equal(await soon(page(60)), undefined);
 });
-test('more comes only after the wait, once, however often the button is pressed', async () => {
-  const { x, P, stop } = setup();
-  stop(ids(1, 11));
-  P.more(); await x.pass(3000); P.more();
-  assert.deepEqual([stop(ids(1, 11)), P.look([]).readyAt], ['11', 1e9 + 5000]);
+test('the clock starts when the reader is at the end, or after five minutes', async () => {
+  const { x, page, soon } = setup();
+  await page(); x.atEnd = false;
+  let more = page(20); await x.pass(60_000); assert.equal(await soon(more), undefined);
+  x.atEnd = true; await x.pass(4000); assert.equal(await soon(more), undefined); await x.pass(1500); assert.equal((await more).length, 10);
+  x.atEnd = false; more = page(40); await x.pass(5 * 60_000 + 5500); assert.equal((await soon(more))?.length, 10);
+});
+test('a reload and a second tab wait too, together', async () => {
+  const { x, page, soon } = setup();
+  await page();
+  const again = page(); await x.pass(3000); const second = page(null, 2);
+  assert.equal(await soon(again), undefined);
   await x.pass(2000);
-  assert.deepEqual([stop(ids(1, 20)), stop(ids(15, 25)), x.opened, P.look([]).readyAt], [null, '21', 1, 0]);
-  await x.pass(60_000);
-  assert.equal(stop(ids(15, 25)), '21');
+  assert.deepEqual(await again, from(1, 10));
+  assert.ok((await second).length >= 1, 'never an empty page, which X takes for the end');
 });
-test('the button does nothing while there are posts left', async () => {
-  const { x, P, stop } = setup();
-  stop(ids(1, 5));
-  P.more(); await x.pass(5000);
-  assert.equal(stop(ids(1, 12)), '11');
+test('asked again for the same page, as after an error: the rest of the wait, and the same posts', async () => {
+  const { x, page, soon } = setup();
+  await page(); page(20); await x.pass(3000);
+  const retry = page(20); await x.pass(2100);
+  assert.ok((await soon(retry)).includes(11));
 });
-test('after half an hour without new posts it starts afresh; looking at the end in the meantime changes nothing', async () => {
-  const { x, stop } = setup();
-  stop(ids(1, 11));
-  await x.pass(29 * 60_000);
-  assert.equal(stop(ids(1, 11)), '11');
-  await x.pass(60_000);
-  assert.equal(stop(ids(11, 20)), null);
+test('new posts on top never wait, but count', async () => {
+  const { x, P, page, soon, cursors } = setup({ size: 30 });
+  await page();
+  assert.equal(await P.open('Home', 'top20', 1), false);
+  assert.equal(P.take('top20', from(100, 109).map(n => ({ n, posts: 1 })), [cursors(5)[0]]).length, 10);
+  assert.equal(await soon(page(20)), undefined, 'that was the portion');
 });
-test('switched off nothing ends; a new number counts from now', () => {
-  const { x, stop } = setup(0);
-  assert.equal(stop(ids(1, 500)), null);
-  x.size = 10;
-  assert.equal(stop(ids(501, 520)), '511');
-  x.size = 20;
-  assert.equal(stop(ids(501, 560)), '521');
+test('no end when switched off, also in the middle of a wait; leftovers still come', async () => {
+  const { x, page } = setup();
+  await page(); const more = page(20); await x.pass(1000); x.size = 0; await x.pass(400);
+  assert.deepEqual(await more, from(11, 40));
+  assert.deepEqual(await page(40), from(41, 60));
 });
-test('posts the user already scrolled past are never too many, but do count while there are some left', () => {
-  const { x, P, stop } = setup();
-  stop(ids(31, 38));
-  assert.equal(P.look(ids(29, 38), 10).stop, null);   // the last two
-  assert.equal(P.look(ids(20, 30), 11).stop, null);
-  assert.equal(P.look(ids(35, 45), 4).stop, '39');
-  assert.equal(P.look(['99', ...ids(20, 30)], 0).stop, '99');
+test('after half an hour, or with another number, it starts afresh', async () => {
+  const { x, page, soon } = setup();
+  await page(); await x.pass(31 * 60_000); assert.deepEqual(await soon(page()), from(1, 10));
+  x.size = 20; assert.deepEqual(await soon(page()), from(1, 20));
+});
+test('modules and other things between posts are not posts, and stay in their place', async () => {
+  const { P, cursors } = setup();
+  const list = [...from(1, 10).map(n => ({ n, posts: 1 })), { n: 'who to follow', posts: 0 }, { n: 11, posts: 3 }, { n: 12, posts: 1 }];
+  await P.open('Home', null, 1);
+  assert.equal(P.take(null, list, cursors(1)).at(-1).n, 'who to follow');
+  assert.deepEqual(P.leftovers('after1').map(e => e.n), [11, 12]);
+});
+test('a page without a way on is given out whole', async () => {
+  const { P } = setup();
+  await P.open('Home', null, 1);
+  assert.equal(P.take(null, from(1, 25).map(n => ({ n, posts: 1 })), []).length, 25);
+});
+test('waits differ each time, within the range, mostly near the middle, never a mere blink', () => {
+  const all = Array.from({ length: 3000 }, () => drawWait(10, 5));
+  assert.ok(Math.min(...all) >= 5000 && Math.max(...all) <= 15_000);
+  assert.ok(new Set(all).size > 2000 && all.filter(ms => ms % 1000 === 0).length < 20);
+  assert.ok(all.filter(ms => Math.abs(ms - 10_000) < 2500).length > 2000);
+  assert.equal(drawWait(1, 5, () => 0), 600);
 });

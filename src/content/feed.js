@@ -160,7 +160,7 @@ addEventListener('keydown', e => {
   e.preventDefault(); e.stopImmediatePropagation();   // X scrolls the page on these, which would close the menu
   all.at((all.indexOf(document.activeElement) + step) % all.length).focus();
 }, true);
-addEventListener('scroll', closeMenu, { passive: true });
+addEventListener('scroll', () => { closeMenu(); sayEnd(); }, { passive: true });
 
 // ── Right-clicking a photo ────────────────────────────────────────
 
@@ -246,11 +246,6 @@ const CSS = `
   .excise-menu { position: fixed; box-sizing: border-box; max-height: calc(100vh - 16px); overflow: auto; z-index: 100000; display: flex; flex-direction: column; min-width: 220px; padding: 4px 0; border-radius: 12px; background: Canvas; color: CanvasText; border: 1px solid rgba(128,128,128,.35); box-shadow: 0 2px 16px rgba(0,0,0,.25); }
   .excise-menu button { all: unset; padding: 10px 16px; cursor: pointer; font: 14px system-ui, sans-serif; }
   .excise-menu button:hover, .excise-menu button:focus-visible { background: rgba(128,128,128,.2); }
-  [data-excise-cut] { min-height: 0 !important; height: var(--excise-cut) !important; overflow: clip !important; }
-  .excise-end { padding: 48px 16px 50vh; text-align: center; font: 15px system-ui, sans-serif; color: rgb(113,118,123); }
-  .excise-end button { all: unset; margin-top: 16px; padding: 10px 20px; border: 1px solid rgb(113,118,123); border-radius: 999px; cursor: pointer; font-weight: 700; }
-  .excise-end button:focus-visible { outline: 2px solid rgb(29,155,240); }
-  .excise-end button:disabled { cursor: default; opacity: .6; }
   [data-excise="hide"]:not(li[data-index]) { display: none !important; }
   /* X's new list takes rows without a height for not measured yet, and would leave a gap. */
   li[data-index][data-excise="hide"] { height: 1px !important; overflow: hidden !important; }
@@ -294,61 +289,16 @@ async function drawPosts(all) {
 
 // ── End of the feed ───────────────────────────────────────────────
 
-// Cuts X's list short instead of hiding the posts after it: X would take hidden ones for an empty page and load more and more.
-let countdown = 0;
-const endMoved = new MutationObserver(() => redraw());   // the first post after the end moves when one above grows, as with "Show more"
-const reached = new WeakMap();   // X's list -> how far down it was shown: { ids, last: the lowest post, deep: its place, atTop }
-async function drawEnd() {
-  if (document.hidden) return;   // a tab in the background must not use up posts; it catches up when it is looked at
-  const first = here() === '/home' && settings.enabled && settings.stopAfter && allPosts().find(a => a.matches('[aria-label="Home timeline"] *, main li *'));
-  const cells = first ? [...first.closest('[data-testid="cellInnerDiv"], li').parentElement.children].filter(c => c.matches('[data-testid="cellInnerDiv"], li')) : [];
-  let end = document.querySelector('.excise-end');
-  const cut = document.querySelector('[data-excise-cut]');
-  const release = () => { endMoved.disconnect(); end?.remove(); cut?.removeAttribute('data-excise-cut'); };
-  if (!cells.length) return release();
-  const list = cells[0].parentElement, start = list.getBoundingClientRect().top, me = myProfile();
-  const posts = [];   // neither hidden ones nor the user's own, which X adds by itself
-  for (const cell of cells) {
-    const article = cell.dataset.excise !== 'hide' && cell.querySelector('article[data-testid="tweet"], article:not([data-testid])'), id = article && postId(article);
-    if (id && !(me && article.querySelector(`a[href^="${me}/status/${id}"]`))) posts.push({ id, cell, at: cell.getBoundingClientRect().top - start });
-  }
-  const r = reached.get(list) ?? { ids: new Set(), last: null, deep: -1, atTop: false };
-  reached.set(list, r);
-  r.deep = posts.find(p => p.id === r.last)?.at ?? r.deep;   // places change when posts above grow or come in
-  if (cells[0].getBoundingClientRect().top - start < 1 && posts.length) {
-    if (r.atTop && !r.ids.has(posts[0].id)) r.deep = -1;   // new posts on top were not scrolled past
-    r.atTop = true;
-  }
-  const { stop, open, readyAt } = await ask({ type: 'portion', ids: posts.map(p => p.id), passed: posts.filter(p => p.at <= r.deep).length });
-  const shown = stop ? posts.slice(0, posts.findIndex(p => p.id === stop)) : posts, lowest = shown[shown.length - 1];
-  for (const p of shown) r.ids.add(p.id);
-  if (lowest && lowest.at >= r.deep) { r.last = lowest.id; r.deep = lowest.at; }
-  if (open) return release();
-  if (stop) {
-    const { cell, at } = posts[shown.length];
-    list.style.setProperty('--excise-cut', `${at}px`);
-    list.dataset.exciseCut = '';
-    endMoved.disconnect();
-    endMoved.observe(cell, { attributes: true, attributeFilter: ['style'] });
-    if (end?.previousElementSibling !== list) {
-      end?.remove();
-      end = document.createElement('div');
-      end.className = 'excise-end';
-      const text = document.createElement('p'), more = document.createElement('button');
-      text.textContent = 'That is all for now.';
-      more.onclick = async () => { await ask({ type: 'more' }); redraw(); };
-      end.append(text, more);
-      list.after(end);
-    }
-  }
-  else if (lowest && parseFloat(list.style.getPropertyValue('--excise-cut')) <= lowest.at) return release();   // what stood at the end is gone
-  if (!end) return;   // the end is further down than X has drawn yet
-  const seconds = Math.ceil((readyAt - Date.now()) / 1000), more = end.querySelector('button');
-  const says = readyAt ? `Loading ${settings.stopAfter} more in ${Math.max(0, seconds)} s` : `Load ${settings.stopAfter} more`;
-  if (more.textContent !== says) more.textContent = says;
-  more.disabled = !!readyAt;
-  clearTimeout(countdown);
-  if (readyAt) countdown = setTimeout(() => redraw(), 500);
+// The background lets X load more only slowly after a number of posts (portions.js), and starts the clock once the reader is there.
+// X draws posts well below the screen; so if the lowest one ends on it, there is nothing further down but X's loading sign.
+let saidEnd = false;
+function sayEnd(again = false) {
+  if (here() !== '/home' || !settings?.enabled || !settings.stopAfter) return;
+  const rest = document.documentElement.scrollHeight - scrollY - innerHeight;
+  const is = rest < innerHeight && Math.max(0, ...allPosts().map(a => rowOf(a).getBoundingClientRect().bottom)) <= innerHeight + 60;
+  if (is === saidEnd && !(is && again)) return;
+  saidEnd = is;
+  ask({ type: 'atEnd', is }).catch(() => {});
 }
 
 async function drawProfile() {
@@ -372,7 +322,7 @@ async function redraw(all = false) {
     try {
       cleanUp(settings);
       await drawPosts(everything);
-      await drawEnd();
+      sayEnd(true);
       const name = profileName();
       if (everything || lastProfile !== location.pathname || (name && !name.querySelector('.excise-label'))) {
         lastProfile = location.pathname;
