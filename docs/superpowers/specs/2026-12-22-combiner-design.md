@@ -33,6 +33,15 @@ A clip without its post often makes no sense. Friends without X should get one f
 | B | ffmpeg.wasm, the old plan | About 30 MB, slower, a dependency. |
 | C | MediaRecorder | Real-time only, and WebM. |
 
+## Since 2026-12-24: a picture and a video
+
+The user: "if the quote retweet includes its own images etc... should probably just save the quote retweet separately and the video separately with some way to know that the two are connected via context clues". So no post is shown in front of a video any more:
+
+- Text and one video that can all be read on one phone screen: one MP4, as before.
+- Photos of its own, several videos, or too much text: `handle-postid 1 post.jpg`, then `handle-postid 2 video.mp4` and so on. The picture has the video's still with a play mark and its length. The video has its own author and text above it, and "quoted by @handle" below if it comes from the quoted post.
+- A still that is black or empty is replaced by the first moment of the video that shows something.
+- If one file fails, the others stay, and the save menu offers "Try again: only the video".
+
 ## Not included
 
-- Threads above a video, several videos in one file, real `.gif` files.
+- Threads above a video, several videos in one file.

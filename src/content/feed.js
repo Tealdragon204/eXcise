@@ -216,7 +216,7 @@ function saveIcon() {
   svg.append(path);
   return svg;
 }
-const sorry = e => alert(`eXcise could not save this: ${e.message}`);
+const sorry = e => alert(/^Only /.test(e.message) ? e.message : `eXcise could not save this: ${e.message}`);
 
 function drawSave(article, p) {
   const bar = barOn(article);

@@ -112,6 +112,7 @@ function toCard(t, isQuoted = false) {
     text: shownText(t, quoted, attached), whole: !!longText(t),
     images: mediaOf(t).filter(m => m.media_url_https).map(m => ({
       url: m.media_url_https + (m.type === 'photo' ? '?name=large' : ''), width: m.original_info?.width ?? 16, height: m.original_info?.height ?? 9, video: m.type !== 'photo',
+      ...(m.video_info?.duration_millis && { ms: m.video_info.duration_millis }),
     })),
     replyTo: t.legacy?.in_reply_to_status_id_str ?? null, replyingTo: t.legacy?.in_reply_to_screen_name ?? null,
     attached,

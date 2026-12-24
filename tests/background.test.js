@@ -4,7 +4,7 @@ const load = require('./load');
 const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/mp4.js', 'background/combine.js', 'background/gif.js', 'background/lookups.js', 'background/community.js', 'background/actions.js', 'background/portions.js', 'background/store.js', 'background/wrong.js', 'background/hidden.js', 'background/index.js'];
 
 // A fake Firefox. X answers lookups from `abouts`; everything sent to X is recorded in `calls`.
-async function start({ draw = () => {}, combine = null, gif = null, refuses = () => null, cancels = false, webCodecs = false, absent = [], given, at = 'https://x.com/home', front = null, settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
+async function start({ draw = () => {}, combine = null, gif = null, refuses = () => null, cancels = false, webCodecs = false, fits = () => true, absent = [], given, at = 'https://x.com/home', front = null, settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
   const storage = { ...stored, ...(settings && { settings }) }, calls = [], hooks = {}, told = [], errors = [], badges = [], opened = [];
   const tabs = [{ id: 1 }], views = [];
   const event = name => ({ addListener: f => { hooks[name] = f; } });
@@ -32,8 +32,8 @@ async function start({ draw = () => {}, combine = null, gif = null, refuses = ()
     return { status: 200, headers: { get: h => ({ 'x-rate-limit-remaining': '40', 'x-rate-limit-reset': String(Date.now() / 1000 + 900) })[h] ?? null },
       json: async () => ({ data: { user_result_by_screen_name: { result: { about_profile: abouts[handle] } } } }) };
   };
-  load(FILES, ['x: drawCards = async cards => { globalThis.fakeDraw(cards); return cards.map(() => new Blob([])); }', 'y: combineVideo = globalThis.fakeCombine ?? (async (card, file, dark, onProgress) => { onProgress(.5); return new Blob([]); })', 'z: makeGif = globalThis.fakeGif'],   // no page to draw on here
-    { fakeDraw: draw, ...(combine && { fakeCombine: combine }), fakeGif: gif, console: { error: (...a) => errors.push(a) }, browser, fetch, URL, URLSearchParams, TextDecoder, TextEncoder, Blob, clearTimeout, AbortSignal: { timeout: () => undefined },
+  load(FILES, ['x: drawCards = async cards => { globalThis.fakeDraw(cards); return cards.map(() => new Blob([])); }', 'y: combineVideo = globalThis.fakeCombine ?? (async (card, file, dark, onProgress) => { onProgress(.5); return new Blob([]); })', 'z: makeGif = globalThis.fakeGif', 'v: onOneCard = async (card, file) => globalThis.fakeFits(card) ? { card, file } : null', 'w: byItself = async (card, file) => ({ card, file, alone: true })'],   // no page to draw on here
+    { fakeFits: fits, fakeDraw: draw, ...(combine && { fakeCombine: combine }), fakeGif: gif, console: { error: (...a) => errors.push(a) }, browser, fetch, URL, URLSearchParams, TextDecoder, TextEncoder, Blob, clearTimeout, AbortSignal: { timeout: () => undefined },
     setTimeout: (...a) => setTimeout(...a).unref(),   // the queues nap for seconds; do not make Node wait for that
     structuredClone,
     ...(webCodecs && { VideoEncoder: class { static isConfigSupported = async () => ({ supported: webCodecs !== 'no H.264' }); }, VideoDecoder: class {} }) });
@@ -312,17 +312,18 @@ test('pictures with photos are saved as JPEG, text alone as PNG', async () => {
 });
 
 const gifMedia = name => ({ type: 'animated_gif', media_url_https: 'https://pbs.twimg.com/tweet_video_thumb/a.jpg', video_info: { variants: [{ content_type: 'video/mp4', bitrate: 0, url: `https://cdn.example/${name}.mp4` }] } });
-test('offers each video together with its post, and shows progress', async () => {
+const names = b => b.calls.filter(c => c.download).map(c => c.download.filename);
+test('offers the videos together with their post, and shows progress', async () => {
   const b = await start({ webCodecs: true });
   const e = entry('1', 'Ann', 'x'), q = entry('2', 'Bob', 'y');
   e.content.itemContent.tweet_results.result.legacy.extended_entities = { media: [gifMedia('a'), gifMedia('b')] };
   q.content.itemContent.tweet_results.result.quoted_status_result = { result: e.content.itemContent.tweet_results.result };
   await b.respond('HomeTimeline', home(e, q));
-  assert.deepEqual([...await b.send({ type: 'saves', id: '1' })].slice(0, 2), ['GIF 1 with the post', 'GIF 2 with the post']);
-  assert.equal([...await b.send({ type: 'saves', id: '2' })][1], 'GIF 2 from @Ann with the post');
-  await b.send({ type: 'save', id: '1', n: 1 });
-  assert.equal(b.calls.find(c => c.download).download.filename, 'Ann-1-post-2.mp4');
-  assert.deepEqual(b.badges, ['50%', '']);
+  assert.deepEqual([...await b.send({ type: 'saves', id: '1' })].slice(0, 2), ['2 GIFs with the post', 'Picture of the post']);
+  assert.equal([...await b.send({ type: 'saves', id: '2' })][0], '2 GIFs from @Ann with the post');
+  await b.send({ type: 'save', id: '1', n: 0 });
+  assert.deepEqual(names(b), ['Ann-1 1 post.jpg', 'Ann-1 2 video.mp4', 'Ann-1 3 video.mp4'], 'several videos are numbered on');
+  assert.deepEqual(b.badges, ['50%', '', '50%', '']);
 });
 
 test('turning eXcise on hides posts that loaded while it was off', async () => {
@@ -367,6 +368,39 @@ test('a video with its post is not offered for long videos or without H.264', as
   assert.equal(await first(60_000), 'Video with the post');
   assert.equal(await first(11 * 60_000), 'Picture of the post');
   assert.equal(await first(60_000, 'no H.264'), 'Picture of the post');
+});
+// The user, Dec 24: photos of its own and a quoted video become two files, with some way to know that they belong together.
+const quotingVideo = (media, video, text = 'x') => { const e = withMedia('1', media, { full_text: text }); e.content.itemContent.tweet_results.result.quoted_status_result = { result: { ...withMedia('2', [video]).content.itemContent.tweet_results.result, core: { user_results: { result: { rest_id: 'ubob', core: { screen_name: 'Bob' } } } } } }; return e; };
+const photo = { type: 'photo', media_url_https: 'https://pbs.twimg.com/media/p.jpg' };
+test('photos and a quoted video are saved as a picture and a video next to each other; text alone stays on the card of the video', async () => {
+  const run = async (e, fits) => { const drawn = [], stages = [], b = await start({ webCodecs: true, fits, draw: cards => drawn.push(cards), combine: async stage => { stages.push(stage); return new Blob([]); } }); await b.respond('HomeTimeline', home(e)); await b.send({ type: 'save', id: '1', n: 0 }); return { b, files: names(b), drawn, stages }; };
+  const two = await run(quotingVideo([photo], videoOf(4000)));
+  assert.deepEqual([...await two.b.send({ type: 'saves', id: '1' })], ['Video from @Bob with the post', 'Picture of the post']);
+  assert.deepEqual(two.files, ['Ann-1 1 post.jpg', 'Ann-1 2 video.mp4']);
+  assert.deepEqual([two.drawn[0][0].images.length, two.drawn[0][0].quote.images[0].ms, two.stages[0].alone, two.stages[0].file.id], [1, 4000, true, '2']);
+  assert.deepEqual((await run(withMedia('1', [photo, videoOf(4000)]))).files, ['Ann-1 1 post.jpg', 'Ann-1 2 video.mp4'], 'also with the video beside them');
+  const one = await run(quotingVideo([], videoOf(4000)));
+  assert.deepEqual([one.files, one.drawn.length, one.stages[0].alone], [['Ann-1-post.mp4'], 0, undefined]);
+  assert.deepEqual((await run(quotingVideo([], videoOf(4000), 'very long'), () => false)).files, ['Ann-1 1 post.jpg', 'Ann-1 2 video.mp4'], 'too much text for one card');
+});
+test('of a post and its video, what was saved stays, and only the other is fetched again', async () => {
+  const run = async broken => {
+    let trouble = true; const made = { picture: 0, video: 0 };
+    const b = await start({ webCodecs: true, draw: () => { made.picture++; if (trouble && broken === 'picture') throw new Error('too large'); }, combine: async () => { made.video++; if (trouble && broken !== 'picture') throw new Error(broken); return new Blob([]); } });
+    await b.respond('HomeTimeline', home(quotingVideo([photo], videoOf(4000))));
+    const said = await b.send({ type: 'save', id: '1', n: 0 }).then(() => null, e => e.message), first = names(b), menu = [...await b.send({ type: 'saves', id: '1' })][0];
+    trouble = false; await b.send({ type: 'save', id: '1', n: 0 });
+    return { said, first, menu, all: names(b), made: [made.picture, made.video], after: [...await b.send({ type: 'saves', id: '1' })][0] };
+  };
+  const video = await run('the video did not load (403)');
+  assert.equal(video.said, 'Only the picture was saved, not the video: the video did not load (403). Save again, and only what is missing is fetched.');
+  assert.deepEqual([video.first, video.menu, video.all, video.made], [['Ann-1 1 post.jpg'], 'Try again: only the video', ['Ann-1 1 post.jpg', 'Ann-1 2 video.mp4'], [1, 2]]);
+  assert.equal(video.after, 'Video from @Bob with the post', 'complete: from the start again');
+  const picture = await run('picture');
+  assert.match(picture.said, /^Only the video was saved, not the picture: too large/);
+  assert.deepEqual([picture.menu, picture.all, picture.made], ['Try again: only the picture', ['Ann-1 2 video.mp4', 'Ann-1 1 post.jpg'], [2, 1]]);
+  const stopped = await run('canceled');
+  assert.deepEqual([stopped.said, stopped.menu], [null, 'Try again: only the video'], 'whoever stops it knows');
 });
 test('a thread too long for one picture becomes several', async () => {
   const b = await start({});

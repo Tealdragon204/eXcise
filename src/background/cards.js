@@ -80,6 +80,7 @@ const CARD_CSS = `
   .image img { display: block; width: 100%; height: 100%; }
   .play { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px; border-radius: 50%; background: rgba(0,0,0,.6); }
   .play::after { content: ""; position: absolute; left: 25px; top: 18px; border: solid transparent; border-width: 14px 0 14px 20px; border-left-color: #fff; }
+  .length { position: absolute; left: 8px; bottom: 8px; padding: 1px 7px; border-radius: 5px; background: rgba(0,0,0,.7); color: #fff; font-size: 14px; }
   .missing { position: absolute; inset: 0; display: grid; place-content: center; color: #71767b; }
   .attached { margin-top: 10px; border: 1px solid rgba(128,128,128,.5); border-radius: 14px; overflow: hidden; font-size: 15px; }
   .attached .about { padding: 10px 12px; }
@@ -95,6 +96,7 @@ const CARD_CSS = `
   .phone .quote { padding: 10px; border-radius: 12px; font-size: 15px; }
   .phone .images { align-items: center; }
   .phone .images .image { flex: none; }
+  .phone .note { margin-top: 8px; font-size: 14px; }
 `;
 
 const div = (className, ...children) => {
@@ -130,8 +132,9 @@ async function image(url, className = '') {
   return img;
 }
 // hole: a name for the place where a video will play, instead of its still.
+const clock = ms => { const s = Math.round(ms / 1000), two = n => String(n).padStart(2, '0'); return s < 3600 ? `${Math.floor(s / 60)}:${two(s % 60)}` : `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`; };
 async function imageBox(i, hole = null) {
-  const box = div('image', ...(hole ? [] : [await image(i.url)]), ...(i.video && !hole ? [div('play')] : []));
+  const box = div('image', ...(hole ? [] : [await image(i.url)]), ...(i.video && !hole ? [div('play'), ...(i.ms ? [div('length', clock(i.ms))] : [])] : []));
   if (hole) box.dataset.hole = hole;
   box.style.aspectRatio = String(ratioOf(i));
   return box;

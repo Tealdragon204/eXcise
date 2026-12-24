@@ -485,11 +485,11 @@ function savesFor(post) {
   if (!post) throw new Error('reload this page and try again');
   const thread = post.card ? threadOf(post, posts) : [], name = `${post.handle}-${post.id}`;
   const picture = (text, cards, filename) => ({ text, cards, filename: `${filename}.${hasImages(cards) ? 'jpg' : 'png'}` });
-  const nth = f => (f.of > 1 ? ' ' + f.nth : '') + (f.id === post.id ? '' : ` from @${f.handle}`);
   // What concerns the whole post; each video by itself has a button of its own, on it.
-  const what = f => (f.gif ? 'GIF' : 'Video') + nth(f);
+  const files = post.card ? post.files.filter(canCombine) : [], had = halves.get(post.id), missing = had && pairOf(files).filter(n => !had.has(n));
+  const what = files.length > 1 ? `${files.length} ${files.every(f => f.gif) ? 'GIFs' : 'videos'}` : files[0]?.gif ? 'GIF' : 'Video', whose = files.length && files.every(f => f.id !== post.id) ? ` from @${files[0].handle}` : '';
   return [
-    ...post.files.flatMap((file, i) => post.card && canCombine(file) ? [{ text: `${what(file)} with the post`, file, card: post.card, filename: `${name}-post${i ? '-' + (i + 1) : ''}.mp4` }] : []),
+    ...(files.length ? [{ text: missing?.length ? `Try again: only ${listed(missing)}` : `${what}${whose} with the post`, files, card: post.card, filename: name }] : []),
     ...(post.card ? [picture('Picture of the post', [post.card], name)] : []),
     ...(thread.length > 1 ? [picture(`Picture of the thread, ${thread.length} posts`, thread, `${name}-thread`)] : []),
     ...(making ? [{ text: `Stop making ${making.filename}, ${making.percent}% done`, stop: true }] : []),
@@ -506,11 +506,42 @@ function videoSave(key) {
   return null;
 }
 
+// The post and its videos: one video if everything can be read that way (onOneCard), else the post as a picture and each video by itself, as files that
+// stand next to each other in any folder. One that fails does not take the others along, and is all that is fetched the next time.
+const halves = new Map();   // post id -> what of it was saved, while something is missing
+const pairOf = files => ['the picture', ...files.map((_, i) => files.length > 1 ? `video ${i + 1}` : 'the video')];
+const listed = names => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+async function saveWithPost({ files, card: short, filename: name }, id, dark) {
+  const card = await whole(short), reads = new Map(), have = halves.get(id) ?? new Set(), failed = [];
+  const read = (file, stopped = () => false) => reads.get(file) ?? reads.set(file, readVideo(file, stopped)).get(file);
+  const keep = async (blobs, nameOf) => {
+    const urls = blobs.map(b => URL.createObjectURL(b));
+    try { for (const [i, url] of urls.entries()) await downloadFirst([url], nameOf(blobs.length > 1 ? ` ${i + 1}` : '')); } finally { urls.forEach(u => URL.revokeObjectURL(u)); }
+  };
+  const video = async (stage, file, filename) => keep([await makeVideo(filename, (progress, stopped) => combineVideo(stage, file, dark, progress, stopped, read))], () => filename);
+
+  const stage = !have.size && files.length === 1 && card.images.every(i => i.video) && await onOneCard(card, files[0]);
+  if (stage) return video(stage, files[0], `${name}-post.mp4`);
+
+  const [picture, ...videos] = pairOf(files);
+  const part = async (what, save) => { if (!have.has(what)) try { await save(); have.add(what); } catch (e) { failed.push([what, e]); } };
+  await part(picture, async () => keep(await drawCards([await withStills(card, files, read)], dark), n => `${name} 1 post${n}.jpg`));
+  for (const [i, file] of files.entries()) await part(videos[i], async () => video(await byItself(card, file), file, `${name} ${i + 2} video.mp4`));
+
+  if (!failed.length || !have.size) halves.delete(id); else halves.set(id, have);
+  if (halves.size > 50) halves.delete(halves.keys().next().value);
+  if (!failed.length) return;
+  const [, error] = failed.find(([, e]) => !/cancel/i.test(e.message)) ?? failed[0];
+  if (!have.size || /cancel/i.test(error.message)) throw error;
+  throw new Error(`Only ${listed([...have])} ${have.size > 1 ? 'were' : 'was'} saved, not ${listed(failed.map(([what]) => what))}: ${error.message}. Save again, and only what is missing is fetched.`);
+}
+
 async function saveIt(s, id, dark) {
   saving++;
   let made = null, files = [];   // for each file the addresses to try
   try {
-    made = s.cards ? await drawCards(await Promise.all(s.cards.map(whole)), dark) : s.file ? [await makeVideo(s.filename, async (...how) => s.gif ? makeGif(s.file, ...how) : combineVideo(await whole(s.card), s.file, dark, ...how))] : null;
+    if (s.files) return await saveWithPost(s, id, dark);
+    made = s.cards ? await drawCards(await Promise.all(s.cards.map(whole)), dark) : s.gif ? [await makeVideo(s.filename, (...how) => makeGif(s.file, ...how))] : null;
     files = made?.map(b => [URL.createObjectURL(b)]) ?? [s.urls];
     for (const [i, urls] of files.entries()) await downloadFirst(urls, files.length > 1 ? s.filename.replace(/(?=\.\w+$)/, `-${i + 1}`) : s.filename);
   } catch (e) { if (!/cancel/i.test(e.message)) { note(`could not save "${s.text}"`, `post ${id}, ${e.message}`); throw e; } }   // stopped by the user, or they closed Firefox's "Save as" window

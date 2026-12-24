@@ -289,7 +289,7 @@ async function saves() {
       const file = { id: '1', media: 0, ms: 1000, gif: true, versions: [{ url: clip, bitrate: 0 }] };
       const card = more => ({ id: '1', handle: 'ann', name: 'Ann', avatar: null, time: 1, text: 'Hi', images: [], attached: null, quote: null, ...more });
       const none = call(() => {}), no = call(() => false);
-      const gif = await w.makeGif(own(file), none, no), video = await w.combineVideo(own(card({ images: [{ url: '', width: 640, height: 360, video: true }] })), own(file), true, none, no);
+      const gif = await w.makeGif(own(file), none, no), video = await w.combineVideo(await w.onOneCard(own(card({ images: [{ url: '', width: 640, height: 360, video: true }] })), own(file)), own(file), true, none, no);
       const long = await w.drawCards(own([card({ text: 'word '.repeat(3000) })]), true), size = await w.createImageBitmap(long[0]);
       const tall = await w.createImageBitmap((await w.drawCards(own([card({ images: [{ url: '', width: 500, height: 1000 }] })]), true))[0]);
       return { tall: tall.height / tall.width, gif: [await start(gif), gif.size > 1000], video: [await start(video), video.size > 1000], pages: long.length, width: size.width };
@@ -298,7 +298,7 @@ async function saves() {
       const w = window.wrappedJSObject ?? window, own = x => w.JSON.parse(JSON.stringify(x)), call = g => typeof exportFunction === 'function' ? exportFunction(g, window) : g;
       const card = more => ({ id: '1', handle: 'ann', name: 'Ann', avatar: null, time: 1, text: 'Hi', images: [], attached: null, quote: null, ...more });
       const file = { id: '2', media: 0, ms: 1000, versions: [{ url: clip, bitrate: 0 }] }, quote = card({ id: '2', images: [{ url: '', width: 320, height: 180, video: true }] });
-      const made = await w.combineVideo(own(card({ quote })), own(file), true, call(() => {}), call(() => false));
+      const made = await w.combineVideo(await w.onOneCard(own(card({ quote })), own(file)), own(file), true, call(() => {}), call(() => false));
       const { video } = w.readMp4(new w.Uint8Array(await made.arrayBuffer())), canvas = document.createElement('canvas');
       canvas.width = video.width; canvas.height = video.height;
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -306,6 +306,22 @@ async function saves() {
       const { data } = ctx.getImageData(45, Math.floor(canvas.height * .6), canvas.width - 90, 20);   // across the video, below all text, inside the frame of the quoted post
       return Math.max(...data.filter((_, i) => i % 4 === 1));
     }, 'data:video/mp4;base64,' + fs.readFileSync(path.join(__dirname, '../fixtures/white-black.mp4')).toString('base64'));
+    // On one card as long as all of it can be read; by itself with only what belongs to it. A still that is black gives way to a moment that shows something.
+    const cards = await f.page(async (black, dark) => {
+      const w = window.wrappedJSObject ?? window, own = x => w.JSON.parse(JSON.stringify(x)), call = g => typeof exportFunction === 'function' ? exportFunction(g, window) : g;
+      const card = more => ({ id: '1', handle: 'ann', name: 'Ann', avatar: null, time: 1, text: 'Hi', images: [], attached: null, quote: null, ...more }), file = { id: '2', media: 1, ms: 3000, versions: [{ url: black, bitrate: 0 }] };
+      const quote = more => card({ id: '2', handle: 'bob', text: 'Look', images: [{ url: '', width: 400, height: 300, video: false }, { url: dark, width: 180, height: 320, video: true, ms: 3000 }], ...more }), only = { images: [{ url: dark, width: 180, height: 320, video: true, ms: 3000 }] }, first = { ...file, media: 0 };
+      const text = s => s?.post.textContent.replace(/\s+/g, ' ') ?? null, day = /Jan 1, 1970|Dec 31, 1969/g;
+      const short = await w.onOneCard(own(card({ quote: quote(only) })), own(first)), long = await w.onOneCard(own(card({ text: 'word '.repeat(400), quote: quote(only) })), own(first));
+      const by = await w.byItself(own(card({ quote: quote() })), own(file)), much = await w.byItself(own(card({ quote: quote({ text: 'word '.repeat(400) }) })), own(file)), mine = await w.byItself(own(card({ ...only, id: '2' })), own(first));
+      const { quote: { images } } = await w.withStills(own(card({ quote: quote(only) })), own([first]), call(x => w.readVideo(x, call(() => false))));
+      const look = await w.image(images[0].url, 'x');
+      return { short: text(short), long: text(long), by: text(by).replace(day, ''), pictures: by.post.querySelectorAll('.image').length, much: text(much).length, large: parseFloat(much.hole.style.width), mine: text(mine).replace(day, ''), changed: images[0].url !== dark, shows: w.contrast(look), size: [look.naturalWidth, look.naturalHeight] };
+    }, 'data:video/mp4;base64,' + fs.readFileSync(path.join(__dirname, '../fixtures/black-start.mp4')).toString('base64'), "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='320'><rect width='180' height='320'/></svg>");
+    assert.match(cards.short, /Hi.*Bob|Hi.*bob/); assert.equal(cards.long, null, 'too long for one card');
+    assert.match(cards.by, /@bob.*Look ?quoted by @ann$/); assert.equal(cards.pictures, 1, 'without the other photos');
+    assert.ok(cards.much < 200 && cards.large > 200, `the video stays large: ${JSON.stringify(cards)}`); assert.doesNotMatch(cards.mine, /quoted by/);
+    assert.ok(cards.changed && cards.shows > 14, JSON.stringify(cards)); assert.deepEqual(cards.size, [180, 320]);
     assert.ok(left < 20, `earlier pictures leave no line around a video: ${left}`);
     assert.ok(made.tall > 1.7, `a tall photo is whole and as wide as the text: ${made.tall}`);
     assert.match(made.gif[0], /^GIF89a/);

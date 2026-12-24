@@ -27,12 +27,17 @@ test('long posts use their full text', () => {
   const note = { note_tweet_results: { result: { text: 'long https://t.co/b text', entity_set: { urls: [{ url: 'https://t.co/b', display_url: 'b.com' }] } } } };
   assert.equal(toCard(raw('long…', {}, { note_tweet: note })).text, 'long b.com text');
 });
-test('photos and video stills with their shape', () => {
-  const media = type => ({ type, media_url_https: `https://pbs.twimg.com/media/${type}.jpg`, original_info: { width: 800, height: 600 } });
-  assert.deepEqual(plain(toCard(raw('x', { extended_entities: { media: [media('photo'), media('video')] } })).images), [
+test('photos and video stills with their shape, videos with their length', () => {
+  const media = (type, more) => ({ type, media_url_https: `https://pbs.twimg.com/media/${type}.jpg`, original_info: { width: 800, height: 600 }, ...more });
+  assert.deepEqual(plain(toCard(raw('x', { extended_entities: { media: [media('photo'), media('video', { video_info: { duration_millis: 61_400 } }), media('animated_gif', { video_info: {} })] } })).images), [
     { url: 'https://pbs.twimg.com/media/photo.jpg?name=large', width: 800, height: 600, video: false },
-    { url: 'https://pbs.twimg.com/media/video.jpg', width: 800, height: 600, video: true },
+    { url: 'https://pbs.twimg.com/media/video.jpg', width: 800, height: 600, video: true, ms: 61_400 },
+    { url: 'https://pbs.twimg.com/media/animated_gif.jpg', width: 800, height: 600, video: true },
   ]);
+});
+test('a length reads as on a clock', () => {
+  const { clock } = require('./load')(['background/cards.js'], ['clock']);
+  assert.deepEqual([400, 9_000, 61_400, 600_000, 3_725_000].map(clock), ['0:00', '0:09', '1:01', '10:00', '1:02:05']);
 });
 test('a quoted post comes along once, and the link to it goes', () => {
   const q = raw('inner', {}, { rest_id: '5', quoted_status_result: { result: raw('deeper') } });

@@ -204,7 +204,7 @@ async function savesAll() {
   try {
     await home();
     await f.page(() => { window.wrappedJSObject ? window.wrappedJSObject.alert = exportFunction(t => { window.said = t; }, window) : window.alert = t => { window.said = t; }; });
-    let n = 0;
+    let n = 0; const sets = [];
     for (const { id } of POSTS) {
       const button = `${postAt(id)} .excise-save`, open = async () => { await f.page(s => document.querySelector(s).scrollIntoView({ block: 'center' }), postAt(id)); await wait(150); await f.click(button); await wait(250); };
       await open();
@@ -213,9 +213,13 @@ async function savesAll() {
       for (const [i, text] of all.entries()) {
         if (i) await open();
         if (text) await choose(text);
-        const name = await next().catch(e => { throw new Error(`${id} "${text}": ${e.message}`); }), data = await until('its end', async () => { const b = fs.readFileSync(path.join(files, name)); await wait(150); return b.length === fs.statSync(path.join(files, name)).size && b; });
-        assert.ok(KINDS[name.split('.').at(-1)]?.(data), `${id} "${text}" gave ${name}`);
-        done.add(name); n++;
+        // A post with several videos, or photos and a video, gives its picture and then each video.
+        for (let left = 1, first = true; left; left--, first = false) {
+          const name = await next().catch(e => { throw new Error(`${id} "${text}": ${e.message}`); }), data = await until('its end', async () => { const b = fs.readFileSync(path.join(files, name)); await wait(150); return b.length === fs.statSync(path.join(files, name)).size && b; });
+          assert.ok(KINDS[name.split('.').at(-1)]?.(data), `${id} "${text}" gave ${name}`);
+          if (first && / 1 post\./.test(name)) { left += Number(text.match(/^\d+/)?.[0] ?? 1); sets.push([id, left]); }
+          done.add(name); n++;
+        }
       }
       // The buttons on the videos themselves. A mouse over the video shows them.
       const count = await f.page(s => document.querySelectorAll(`${s} .excise-video`).length, postAt(id)), videos = await f.page(s => document.querySelectorAll(`${s} video`).length, postAt(id));
@@ -230,6 +234,7 @@ async function savesAll() {
         done.add(name); n++;
       }
     }
+    assert.ok(sets.length, 'a post saved as a picture with its videos'); assert.deepEqual([...done].filter(n => / 1 post/.test(n)).length, sets.length);
     // By keyboard: it can be seen when it has the focus, and Enter saves without X hearing of it.
     await f.page(s => { window.heard = 0; document.addEventListener('keydown', e => { if (e.key === 'Enter') window.heard++; }); const b = document.querySelector(`${s} .excise-video`); b.scrollIntoView({ block: 'center' }); const before = document.createElement('button'); before.id = 'before'; b.before(before); before.focus(); }, postAt('1005'));
     await f.keys('Tab'); await until('the focused button', () => f.page(() => document.activeElement.className === 'excise-video' && getComputedStyle(document.activeElement).opacity === '1'));
@@ -247,7 +252,7 @@ async function savesAll() {
     await set({ enabled: false }); await until('no buttons', async () => !(await shown()));
     await set({ enabled: true }); await until('all buttons again', async () => (await shown()) === all);
     assert.equal(await f.page(() => window.said ?? null), null, 'no error message');
-    console.log(`  ${n} files from ${POSTS.length} posts`);
+    console.log(`  ${sets.map(([id, n]) => `${n} together for ${id}`).join(', ')}\n  ${n} files from ${POSTS.length} posts`);
   } finally { await f.stop(); }
 }
 
