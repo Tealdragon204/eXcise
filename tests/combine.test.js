@@ -39,6 +39,6 @@ test('silence in front of the sound is sound itself, in whole pieces, and tells 
 });
 test('a page stays long enough to be read, but nobody waits long', () => {
   const { secondsFor } = get();
-  assert.equal(secondsFor([{ letters: 5 }]), 2.5);
+  assert.equal(secondsFor([{ letters: 5 }]), 3);
   assert.equal(secondsFor([{ letters: 5000 }, { letters: 0, photo: true }]), 7);
 });

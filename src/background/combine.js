@@ -32,7 +32,7 @@ async function piecesOf(card, file, brief, quoted = false) {
   const [avatar, photos, still] = await Promise.all([
     image(card.avatar, 'avatar'), Promise.all(card.images.map(async (i, n) => mine && n === file.media ? null : brief ? undefined : imageBox(i))), !brief && a?.image && imageBox({ ...a.image, video: a.video }),
   ]);
-  const head = div('head', avatar, div('', ...headOf(card)));
+  const head = div('head', avatar, div('', div('name', `${clean(card.name)}${card.verified ? ' ✓' : ''}`), div('dim', whoAndWhen(card))));
   add([head], { letters: 0 });
   if (brief) add(say('text', cut(card.text, 2)));
   else for (const part of textParts(cut(card.text, 3 * PAGE_LINES), PAGE_LINES, PHONE_LINE)) add(say('text', part.trim()));
@@ -68,7 +68,7 @@ function fitVideo(pieces) {
   return width / Math.min(v.inside, (PHONE_TALL - 60) * v.ratio);
 }
 // How long a page stays: enough to take it in, and a player can be paused for more.
-const secondsFor = pieces => Math.min(7, Math.max(2.5, 1 + pieces.reduce((sum, p) => sum + p.letters / 30 + (p.photo ? 1.5 : 0), 0)));
+const secondsFor = pieces => Math.min(7, Math.max(3, 1 + pieces.reduce((sum, p) => sum + p.letters / 30 + (p.photo ? 2 : 0), 0)));
 
 // Returns { stage, before }: the page in which the video plays, and those shown before it, each as pieces.
 async function videoPages(card, file) {
@@ -158,7 +158,7 @@ function quietFirst(audio, seconds) {
 async function combineVideo(card, file, dark, onProgress, stopped = () => false, arrange = videoPages) {
   const { video, audio: sound } = await readVideo(file, stopped);
   const { stage, before } = await arrange(card, file);
-  const draw = pieces => paint([pageOf(pieces)], dark, () => OUT_WIDTH / PHONE_WIDTH, true);
+  const draw = pieces => paint([pageOf(pieces)], dark, height => Math.min(OUT_WIDTH / PHONE_WIDTH, OUT_HEIGHT_MAX / height), true);
   const pages = [];
   for (const pieces of before) pages.push({ ...await draw(pieces), seconds: secondsFor(pieces) });
   const last = await draw(stage);
@@ -166,8 +166,8 @@ async function combineVideo(card, file, dark, onProgress, stopped = () => false,
   // All pages on one screen, each in its middle.
   const width = OUT_WIDTH, height = Math.min(OUT_HEIGHT_MAX, Math.max(last.canvas.height, ...pages.map(p => p.canvas.height)));
   const canvas = Object.assign(document.createElement('canvas'), { width, height }), ctx = canvas.getContext('2d');
-  const put = page => { ctx.fillStyle = dark ? '#000' : '#fff'; ctx.fillRect(0, 0, width, height); const y = Math.max(0, Math.round((height - page.height) / 2)); ctx.drawImage(page, 0, y); return y; };
-  const shift = put(last.canvas), hole = { ...last.holes[0], y: last.holes[0].y + shift }, empty = await createImageBitmap(canvas), edge = new Path2D();
+  const put = page => { ctx.fillStyle = dark ? '#000' : '#fff'; ctx.fillRect(0, 0, width, height); const x = Math.round((width - page.width) / 2), y = Math.round((height - page.height) / 2); ctx.drawImage(page, x, y); return { x, y }; };
+  const shift = put(last.canvas), hole = { ...last.holes[0], x: last.holes[0].x + shift.x, y: last.holes[0].y + shift.y }, empty = await createImageBitmap(canvas), edge = new Path2D();
   edge.roundRect(hole.x, hole.y, hole.width, hole.height, 6 * width / PHONE_WIDTH);
 
   const { audio, seconds: wait } = quietFirst(sound, pages.reduce((sum, p) => sum + p.seconds, 0));

@@ -77,11 +77,11 @@ async function startFirefox({ profile = tempDir('firefox'), prefs = {}, ca, brow
       const { value } = await send('WebDriver:FindElement', { using: 'css selector', value: selector });
       await send('WebDriver:ElementClick', { id: Object.values(value)[0] });
     },
-    // The mouse rests in the middle of it, as a person's would.
+    // The mouse rests in the middle of it, as a person's would. It comes from elsewhere: a move to where the last one ended would not be sent, though a click has moved the mouse since.
     async hover(selector) {
       await send('Marionette:SetContext', { value: 'content' });
       const { value } = await send('WebDriver:FindElement', { using: 'css selector', value: selector });
-      await send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', actions: [{ type: 'pointerMove', origin: value, x: 0, y: 0 }] }] });
+      await send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', actions: [{ type: 'pointerMove', x: 1, y: 1 }, { type: 'pointerMove', origin: value, x: 0, y: 0 }] }] });
     },
     // Real key presses, wherever the focus is: 'Tab', 'Enter', 'Alt+w', or text to type.
     async keys(...keys) {

@@ -180,10 +180,9 @@ async function savesAll() {
       const count = await f.page(s => document.querySelectorAll(`${s} .excise-video`).length, postAt(id)), videos = await f.page(s => document.querySelectorAll(`${s} video`).length, postAt(id));
       assert.equal(count, videos, `${id}: a button on every video`);
       for (let i = 0; i < count; i++) {
-        await f.page((s, i) => { document.querySelector('#now')?.removeAttribute('id'); const b = document.querySelectorAll(`${s} .excise-video`)[i]; b.id = 'now'; b.scrollIntoView({ block: 'center' }); }, postAt(id), i);
+        await f.page((s, i) => { document.querySelector('#now')?.removeAttribute('id'); const b = document.querySelectorAll(`${s} .excise-video`)[i]; b.id = 'now'; b.scrollIntoView({ block: 'center' }); }, postAt(id), i); await wait(300);
         assert.equal(await f.page(() => getComputedStyle(document.querySelector('#now')).opacity), '0', 'not in the way');
-        await f.hover('#now'); await wait(250);
-        assert.equal(await f.page(() => getComputedStyle(document.querySelector('#now')).opacity), '1');
+        await f.hover('#now'); await until(`the button of ${id}, video ${i}`, () => f.page(() => getComputedStyle(document.querySelector('#now')).opacity === '1'));
         const at = await f.page(() => location.pathname); await f.click('#now');
         const name = await next().catch(e => { throw new Error(`${id} video ${i}: ${e.message}`); }), data = await until('its end', async () => { const b = fs.readFileSync(path.join(files, name)); await wait(150); return b.length === fs.statSync(path.join(files, name)).size && b; });
         assert.ok(KINDS[name.split('.').at(-1)]?.(data), `${id} video ${i} gave ${name}`); assert.equal(await f.page(() => location.pathname), at, 'the post stays closed');
