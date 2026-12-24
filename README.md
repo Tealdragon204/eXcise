@@ -37,7 +37,9 @@ Install a newer file the same way; settings and known accounts are kept. LibreWo
 
 ## Report a problem
 
-In the settings, under Activity, choose **Save a report**. Send it with a link to the post and what you expected. It holds no login and no post texts, but it does name accounts from your feed, so read it before posting it in public.
+On X, press **Alt+W** with the mouse on what is wrong, or right-click it and choose **Something is wrong here**. A small box takes a sentence about it. The file goes to `Downloads/eXcise` on your computer and nowhere else. It holds the post with its picture, what X said about it, and why eXcise decided as it did, but no login.
+
+For anything that is not about one post, open the settings and choose **Save a report** under Activity. Send it with a link to the post and what you expected. It holds no login and no post texts, but it does name accounts from your feed, so read it before posting it in public.
 
 ## Install for good
 
@@ -48,7 +50,7 @@ This needs Firefox 142 or newer and a free Mozilla account. "On your own" keeps 
 3. When asked about source code, answer **No**: eXcise uses no build tools and nothing is minified.
 4. Download the signed `.xpi` once Mozilla's e-mail arrives, and open it in Firefox. Friends can install the same file.
 
-For an update, raise `version` in `manifest.json` and repeat. Known accounts and settings are kept.
+For an update, run `node tools/release.js 2.8.0`. It tests, has Mozilla sign the file through a key, and adds it to `updates.json`; after a push, every installed copy updates itself within a day, once X is closed. The script says where the key goes. Known accounts and settings are kept.
 
 ## Privacy
 
@@ -58,7 +60,7 @@ X allows about 200 country lookups an hour, so it learns accounts gradually and 
 
 ## Tests
 
-`node --test`, and `node tests/firefox/run.js` for a real Firefox against a pretend X (one minute; needs Firefox and openssl).
+`node --test`, and `node tests/firefox/run.js` for a real Firefox against a pretend X (two minutes; needs Firefox and openssl). `docs/functions.md` lists what is tested how. `node tools/pictures.js` takes pictures of everything eXcise draws.
 
 ## License
 
