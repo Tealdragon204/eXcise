@@ -601,7 +601,7 @@ const MESSAGES = {
     const reasons = {};
     for (const [, j] of judged) if (j.verdict === 'hide') { const why = j.reason.replace(/, quoting @\w+$/, ', quoted'); reasons[why] = (reasons[why] ?? 0) + 1; }
     const own = new Set([...posts.values()].filter(p => p.userId === selfId).map(p => key(p.handle)));
-    return { ...rest, reasons, back: judged.filter(([p, j]) => j.verdict !== 'hide' && cut.includes(p.id)).length,   // cut out, and would be shown now
+    return { ...rest, dark: front.dark, reasons, back: judged.filter(([p, j]) => j.verdict !== 'hide' && cut.includes(p.id)).length,   // cut out, and would be shown now
       front: front.handles.filter(h => !own.has(key(h))).slice(0, 3).map(h => {
         const p = [...posts.values()].findLast(p => key(p.handle) === key(h));
         return { ...describe(h, p?.userId), following: !!(p && (following.get(p.userId) ?? p.following)) };

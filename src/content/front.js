@@ -15,6 +15,6 @@ function inFront() {
     const r = a.getBoundingClientRect(), shown = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
     return a.checkVisibility() && rowOf(a).dataset.excise !== 'hide' && shown > Math.min(r.height, innerHeight) / 2;   // more than half of it
   }).sort((a, b) => (postId(b) === openedPost()) - (postId(a) === openedPost())).map(handleOn);
-  return { path: here(), since: performance.timeOrigin, handles: [...new Set(seen.filter(Boolean))], hidden: [...hiddenOn.get(here()) ?? []] };
+  return { path: here(), since: performance.timeOrigin, dark: isDark(), handles: [...new Set(seen.filter(Boolean))], hidden: [...hiddenOn.get(here()) ?? []] };
 }
 browser.runtime.onMessage.addListener(m => m.type === 'inFront' ? Promise.resolve(inFront()) : undefined);

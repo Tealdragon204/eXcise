@@ -458,7 +458,7 @@ async function panel() {
     assert.equal(popup?.[0], '/panel/index.html'); assert.ok(popup[1] > 300 && popup[1] < 420, `${popup[1]} wide`);
     await inSettings(async () => {
       await open();
-      assert.match(await text(), /^Hidden on this page: 5 Turkey 1 Politics, from Italy 1 Ragebait 1 Sensitive 1 Turkey, quoted 1 On the screen now @maple_ann/);
+      assert.match(await text(), /^Hidden on this page: 5 Turkey 1 Politics, from Italy 1 Ragebait 1 other reasons 2 On the screen now @maple_ann/);
       await f.click('#here .place button'); await wait(300);
       assert.equal((await saved()).blocked.Canada, 'all');
       await open();
