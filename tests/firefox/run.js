@@ -188,8 +188,11 @@ async function end() {
     // Far less patience than the wait: the old site gives up after nine seconds, but not here.
     await open({ impatience: 1000 }); v = await until(v => v.count, 120); await down(); await wait(2000);
     assert.equal((await view()).state, 'loading', 'no error while it waits');
+    // Another time counts for the wait that is on, too.
+    await set({ stopWait: 60 }); await wait(3500); assert.equal((await view()).state, 'loading', 'longer now');
+    start = Date.now(); await set({ stopWait: 1 }); await until(v => v.state === ''); assert.ok(Date.now() - start < 2500, 'shorter: at once');
     // Switched off meanwhile: all there at once.
-    await set({ stopWait: 60 }); await until(v => v.state === '', 120); await down(); await wait(300); assert.equal((await view()).state, 'loading');
+    await set({ stopWait: 60 }); await down(); await wait(300); assert.equal((await view()).state, 'loading');
     start = Date.now(); const here = (await view()).count; await set({ stopAfter: 0 });
     await until(v => v.count > here); assert.ok(Date.now() - start < 2500, 'switched off: no more waiting');
     await down(); await down(); await until(v => v.count > here + 40);

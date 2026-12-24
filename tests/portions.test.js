@@ -72,6 +72,14 @@ test('no end when switched off, also in the middle of a wait; leftovers still co
   assert.deepEqual(await more, from(11, 40));
   assert.deepEqual(await page(40), from(41, 60));
 });
+test('another waiting time counts at once, also for the wait that is on', async () => {
+  const { x, page, soon } = setup({ wait: 60_000 });
+  await page(); const more = page(20); await x.pass(10_000); assert.equal(await soon(more), undefined);
+  x.wait = 15_000; await x.pass(4000); assert.equal(await soon(more), undefined, 'what has passed counts');
+  x.wait = 20_000; await x.pass(2000); assert.equal(await soon(more), undefined, 'longer again');
+  await x.pass(4500); assert.deepEqual(await more, from(11, 20));
+  const next = page(40); await x.pass(1000); x.wait = 500; await x.pass(300); assert.deepEqual(await next, from(21, 30), 'shorter than what has passed');
+});
 test('after half an hour, or with another number, it starts afresh', async () => {
   const { x, page, soon } = setup();
   await page(); await x.pass(31 * 60_000); assert.deepEqual(await soon(page()), from(1, 10));
@@ -94,5 +102,5 @@ test('waits differ each time, within the range, mostly near the middle, never a 
   assert.ok(Math.min(...all) >= 5000 && Math.max(...all) <= 15_000);
   assert.ok(new Set(all).size > 2000 && all.filter(ms => ms % 1000 === 0).length < 20);
   assert.ok(all.filter(ms => Math.abs(ms - 10_000) < 2500).length > 2000);
-  assert.equal(drawWait(1, 5, () => 0), 600);
+  assert.equal(drawWait(1, 5, -1), 600);
 });

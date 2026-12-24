@@ -3,7 +3,7 @@
 // The end of the home feed: after a number of posts, X's own answer to "more posts" takes a while.
 // Nothing is drawn or hidden for it. X shows its own loading sign, where and how it does on a slow evening, keeps what is there, and puts new posts
 // on top as ever. Counted here, not in the page, so that a reload or a second tab is not quicker.
-// size() -> posts in a portion, 0 for no end; wait() -> ms, another number each time; atEnd(tab) -> whether its reader has come to the end
+// size() -> posts in a portion, 0 for no end; wait(luck) -> ms, by the settings as they are now; atEnd(tab) -> whether its reader has come to the end
 
 const BREAK = 30 * 60_000;      // after so long without new posts, start afresh
 const PATIENCE = 5 * 60_000;    // X asks for more long before its reader gets there. Whoever reads for so long needs no slowing down
@@ -22,7 +22,8 @@ function createPortions({ now, sleep, size, wait, atEnd }) {
   async function hold(tab, isMore) {
     const start = now();
     if (isMore) while (size() && !atEnd(tab) && now() - start < PATIENCE) await sleep(150);
-    for (const until = now() + wait(); size() && now() < until;) await sleep(Math.min(250, until - now()));   // in steps: it may be switched off meanwhile
+    const from = now(), luck = drawLuck(), rest = () => size() ? from + wait(luck) - now() : 0;
+    while (rest() > 0) await sleep(Math.min(250, rest()));   // in steps: it may be switched off or made shorter meanwhile
     portion = left = size(); last = now();
   }
 
@@ -66,4 +67,5 @@ function createPortions({ now, sleep, size, wait, atEnd }) {
 }
 
 // Between middle - around and middle + around, more often near the middle, like real loading times. Seconds in, milliseconds out.
-const drawWait = (middle, around, random = Math.random) => Math.max(600, Math.round((middle + around * (random() + random() - 1)) * 1000));
+const drawLuck = () => Math.random() + Math.random() - 1;
+const drawWait = (middle, around, luck = drawLuck()) => Math.max(600, Math.round((middle + around * luck) * 1000));

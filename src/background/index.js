@@ -149,7 +149,7 @@ const actions = createActions({
 const ends = new Map();   // tab -> whether its reader has come to the end of the home feed, as the page last said
 const portions = createPortions({
   now: Date.now, sleep, atEnd: tab => ends.get(tab) ?? true,
-  size: () => store.settings.enabled ? store.settings.stopAfter : 0, wait: () => drawWait(store.settings.stopWait, store.settings.stopAround),
+  size: () => store.settings.enabled ? store.settings.stopAfter : 0, wait: luck => drawWait(store.settings.stopWait, store.settings.stopAround, luck),
 });
 browser.tabs.onRemoved.addListener(id => ends.delete(id));
 
