@@ -274,4 +274,51 @@ async function acting() {
   } finally { await f.stop(); }
 }
 
-module.exports = { settings, tidy, menus, savesAll, odd, badAnswers, acting };
+// "Something is wrong here": right-click or key, one sentence, and a file with all that is needed and nothing that is private.
+async function wrong() {
+  const { x, f, files, inSettings, home, until } = await both(), dir = path.join(files, 'eXcise');
+  const reports = () => fs.existsSync(dir) ? fs.readdirSync(dir).filter(n => n.endsWith('.json')).sort() : [], read = n => { try { return JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')); } catch { return null; } };
+  const said = (n, text) => until(`"${text}" in the file`, () => read(n)?.said === text);
+  try {
+    await inSettings(() => f.ask({ type: 'set', changes: { ...SETTINGS, whitelist: ['whitelisted', 'somebody_private', 'maple_ann'] } }));
+    x.posts = [...HIDDEN, ...POSTS];
+    await home();
+    await f.page(() => { const w = window.wrappedJSObject ?? window; w.eval('heard = []; for (const t of ["keydown", "keyup"]) document.addEventListener(t, e => heard.push(e.key));'); });
+    await f.chooseInMenu(`${postAt('1001')} .text`, 'Something is wrong here');
+    const [first] = await until('a report', () => reports().length && reports());
+    await until('the box', () => f.page(() => document.activeElement !== document.body && !document.activeElement.className));
+    await f.keys('The flag is wrong');
+    await said(first, 'The flag is wrong');   // without Enter
+    const r = read(first), text = JSON.stringify(r);
+    assert.deepEqual([r.post.id, r.post.handle, r.post.verdict, r.accounts.maple_ann.source, r.settings.blocked.Turkey, r.page.site], ['1001', 'maple_ann', 'show', 'Canada App Store', 'all', NEW ? 'new' : 'old']);
+    assert.deepEqual([r.settings.whitelist, r.settings.whitelisted], [['maple_ann'], 3]);
+    assert.equal(r.fromX.item.tweet_results.result.rest_id, '1001');
+    assert.match(r.page.markup, /Good morning!/);
+    for (const [what, never] of Object.entries({ 'a login': /ct0|twid|abc(?=[;"])|csrf|bearer/i, 'the whitelist': /somebody_private/, "somebody else's post": /follows\. Their country|video_maker/ })) assert.doesNotMatch(text.replace(r.picture, ''), never, what);
+    const png = Buffer.from(r.picture.split(',')[1], 'base64');
+    assert.ok(r.picture.startsWith('data:image/png') && png.readUInt32BE(16) > 300 && png.readUInt32BE(20) < 400, `a picture of the post only: ${png.readUInt32BE(16)} x ${png.readUInt32BE(20)}`);
+    assert.deepEqual(await f.page(() => [...(window.wrappedJSObject ?? window).heard]), [], 'X hears nothing of what is typed');
+    await f.keys('Escape'); await wait(200);
+    // By key, on a post further down, and thrown away again.
+    await f.page(s => document.querySelector(s).scrollIntoView({ block: 'center' }), `${postAt('1005')} .text`); await wait(300);
+    await f.hover(`${postAt('1005')} .text`);
+    await f.shortcut('Alt', 'w');
+    const second = await until('a second report', () => reports().find(n => n !== first));
+    assert.match(second, /-1005\.json$/);
+    await wait(400);
+    await f.keys('Tab', 'Tab', 'Enter');   // "Throw away"
+    await until('it to be gone', () => reports().length === 1);
+    // A post that was hidden, from the list under Activity.
+    await inSettings(async () => {
+      await f.openSettings(); await wait(400);
+      await f.page(() => { const l = [...document.querySelectorAll('#hidden-posts li')].find(l => /topic_one/.test(l.innerText)); l.querySelector('button').id = 'not-right'; });
+      await f.click('#not-right');
+      const third = await until('a third report', () => reports().find(n => /3002/.test(n)));
+      await f.keys('This is not politics'); await said(third, 'This is not politics');
+      assert.deepEqual([read(third).post.verdict, read(third).post.reason, read(third).picture], ['hide', 'Italy', null]);
+      assert.match(read(third).fromX.item.tweet_results.result[NEW ? 'details' : 'legacy'].full_text, /election/);
+    });
+  } finally { await f.stop(); }
+}
+
+module.exports = { wrong, settings, tidy, menus, savesAll, odd, badAnswers, acting };

@@ -12,7 +12,7 @@
       "data_collection_permissions": { "required": ["none"], "optional": ["websiteContent"] }
     }
   },
-  "permissions": ["storage", "unlimitedStorage", "cookies", "downloads", "webRequest", "webRequestBlocking", "https://x.com/*", "https://api.x.com/*", "https://*.twimg.com/*", "https://twitter.com/*", "https://x-posed-cache.xaitax.workers.dev/*"],
+  "permissions": ["storage", "unlimitedStorage", "cookies", "downloads", "menus", "activeTab", "webRequest", "webRequestBlocking", "https://x.com/*", "https://api.x.com/*", "https://*.twimg.com/*", "https://twitter.com/*", "https://x-posed-cache.xaitax.workers.dev/*"],
   "background": {
     "scripts": [
       "src/shared/countries.js",
@@ -27,16 +27,18 @@
       "src/background/actions.js",
       "src/background/portions.js",
       "src/background/store.js",
+      "src/background/wrong.js",
       "src/background/index.js"
     ]
   },
   "content_scripts": [
     {
       "matches": ["https://x.com/*", "https://twitter.com/*"],
-      "js": ["src/shared/countries.js", "src/content/cleanup.js", "src/content/feed.js"],
+      "js": ["src/shared/countries.js", "src/content/cleanup.js", "src/content/feed.js", "src/content/wrong.js"],
       "run_at": "document_end"
     }
   ],
+  "commands": { "wrong": { "suggested_key": { "default": "Alt+W" }, "description": "Something is wrong here" } },
   "browser_action": { "default_title": "eXcise settings", "default_icon": "src/icon.svg" },
   "options_ui": { "page": "src/options/index.html", "open_in_tab": true }
 }

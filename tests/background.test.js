@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert');
 const load = require('./load');
-const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/mp4.js', 'background/combine.js', 'background/gif.js', 'background/lookups.js', 'background/community.js', 'background/actions.js', 'background/portions.js', 'background/store.js', 'background/index.js'];
+const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/mp4.js', 'background/combine.js', 'background/gif.js', 'background/lookups.js', 'background/community.js', 'background/actions.js', 'background/portions.js', 'background/store.js', 'background/wrong.js', 'background/index.js'];
 
 // A fake Firefox. X answers lookups from `abouts`; everything sent to X is recorded in `calls`.
 async function start({ draw = () => {}, combine = null, gif = null, refuses = () => null, cancels = false, webCodecs = false, settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
@@ -13,6 +13,7 @@ async function start({ draw = () => {}, combine = null, gif = null, refuses = ()
     tabs: { query: async () => [{ id: 1 }], sendMessage: async (_, m) => { told.push(m); } },
     permissions: { onRemoved: event('permissionGone'), getAll: async () => ({ origins: ['https://x.com/*'] }) },
     runtime: { getURL: () => 'moz-extension://me/', onMessage: event('message'), openOptionsPage() {}, getManifest: () => ({ version: '9.9' }), getBrowserInfo: async () => ({ name: 'LibreWolf', version: '162' }) },
+    menus: { create() {}, onClicked: event('menu') }, commands: { onCommand: event('command') },
     browserAction: { onClicked: event('click'), setBadgeText: ({ text }) => badges.push(text) },
     downloads: { download: async o => { calls.push({ download: { ...o } }); if (cancels) throw new Error('Download canceled by the user'); return calls.length; }, cancel: async () => {}, search: async ({ id }) => { const error = refuses(calls[id - 1].download.url); return [{ id, state: error ? 'interrupted' : 'complete', error }]; }, erase: async ({ id }) => { calls[id - 1].erased = true; }, onChanged: { addListener() {}, removeListener() {} } },
     webRequest: { onBeforeRequest: { addListener: (f, filter) => { hooks[filter.urls[0].includes('friendships') ? 'follow' : 'request'] = f; } }, onBeforeSendHeaders: event('headers'), filterResponseData: () => browser.filter = { written: [], write(b) { this.written.push(b); }, close() { this.closed = true; }, disconnect() {} } },

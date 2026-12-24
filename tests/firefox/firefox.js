@@ -86,6 +86,13 @@ async function startFirefox({ profile = tempDir('firefox'), prefs = {}, ca, brow
       const press = key => { const all = /^\w+(\+\w+)+$/.test(key) ? key.split('+') : CODES[key] ? [key] : null; const one = k => CODES[k] ?? k; return all ? [...all.map(k => ({ type: 'keyDown', value: one(k) })), ...all.toReversed().map(k => ({ type: 'keyUp', value: one(k) }))] : [...key].flatMap(c => [{ type: 'keyDown', value: c }, { type: 'keyUp', value: c }]); };
       await send('WebDriver:PerformActions', { actions: [{ type: 'key', id: 'keys', actions: keys.flatMap(press) }] });
     },
+    // A shortcut of Firefox or an add-on, pressed in the browser's window: keys() reaches only the page.
+    shortcut: (modifier, letter) => f.browser((modifier, letter) => {
+      const w = Services.wm.getMostRecentWindow('navigator:browser'), tip = Cc['@mozilla.org/text-input-processor;1'].createInstance(Ci.nsITextInputProcessor);
+      if (!tip.beginInputTransactionForTests(w)) throw new Error('no keyboard');
+      const mod = new w.KeyboardEvent('', { key: modifier, code: modifier + 'Left', keyCode: w.KeyboardEvent['DOM_VK_' + modifier.toUpperCase()] }), key = new w.KeyboardEvent('', { key: letter, code: 'Key' + letter.toUpperCase(), keyCode: letter.toUpperCase().charCodeAt(0) });
+      tip.keydown(mod); tip.keydown(key); tip.keyup(key); tip.keyup(mod);
+    }, modifier, letter),
     // The size of the page's part of the window. A phone is about 390 wide, narrower than Firefox lets a window be, so the page gets a strip of it.
     async size(width, height = 900) {
       await f.browser((width, height) => {
@@ -117,6 +124,18 @@ async function startFirefox({ profile = tempDir('firefox'), prefs = {}, ca, brow
         menu.hidePopup();
         return about ?? null;
       });
+    },
+    // Right-clicks and chooses an entry of Firefox's own menu by its text.
+    async chooseInMenu(selector, text) {
+      await send('Marionette:SetContext', { value: 'content' });
+      const { value } = await send('WebDriver:FindElement', { using: 'css selector', value: selector });
+      await send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', actions: [{ type: 'pointerMove', origin: value, x: 0, y: 0 }, { type: 'pointerDown', button: 2 }, { type: 'pointerUp', button: 2 }] }] });
+      await wait(500);
+      await f.browser(text => {
+        const menu = Services.wm.getMostRecentWindow('navigator:browser').document.getElementById('contentAreaContextMenu'), all = [...menu.querySelectorAll('menuitem')].filter(i => !i.hidden), item = all.find(i => i.getAttribute('label') === text);
+        if (!item) { menu.hidePopup(); throw new Error(`not in the menu (${menu.state}): ${all.map(i => i.getAttribute('label'))}`); }
+        menu.activateItem(item);
+      }, text);
     },
     // Goes to another tab, or a new one, and returns the one it left.
     async tab(handle) {

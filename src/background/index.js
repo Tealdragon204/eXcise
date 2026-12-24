@@ -338,6 +338,7 @@ browser.webRequest.onBeforeRequest.addListener(req => {
     let changed = null;
     try {
       await ready;
+      if (op !== 'AboutAccountQuery') keepAnswer(op, original);
       selfId = (await cookie('twid'))?.match(/\d+$/)?.[0] ?? null;   // looks like "u%3D12345"
       const json = JSON.parse(new TextDecoder().decode(original));
       if (op === 'AboutAccountQuery') learnFrom(req.url, json);
@@ -405,8 +406,8 @@ function makeVideo(filename, make) {
 }
 
 // Firefox calls a download started even if the server then refuses it, so this waits for the end. Returns the error, if any.
-async function download(url, filename) {
-  const id = await browser.downloads.download({ url, filename, conflictAction: 'uniquify' });
+async function download(url, filename, more) {
+  const id = await browser.downloads.download({ url, filename, conflictAction: 'uniquify', ...more });
   const error = await new Promise(resolve => {
     const check = async change => {
       if (change && change.id !== id) return;
@@ -461,7 +462,66 @@ async function whole(card) {
   return full?.id === q.id ? { ...card, quote: { ...q, text: full.text } } : card;
 }
 
+// ── "Something is wrong here" ─────────────────────────────────────
+
+const wrongs = new Map();   // file name -> the report, for the sentence that may still come
+
+// here: what the page says is under the mouse; without it, the post is one from the activity list.
+async function reportWrong(id, here = {}, picture = null) {
+  const post = posts.get(id), sent = id ? fromX(id) : null, made = new Date(), { name, version } = await browser.runtime.getBrowserInfo();
+  const about = p => ({ ...store.accounts.get(key(p.handle)), ...describe(p.handle, p.userId), marks: undefined });
+  const j = post && look(post);
+  const report = {
+    what: 'eXcise: something is wrong here', said: '', made: made.toISOString(), version: browser.runtime.getManifest().version, browser: `${name} ${version}`,
+    post: id ? { id, handle: post?.handle ?? here.handle ?? store.activity.find(a => a.id === id)?.handle ?? null, known: !!post, ...(post && { inFeed: post.inFeed, following: following.get(post.userId) ?? post.following ?? null, ...j }), activity: store.activity.find(a => a.id === id) ?? null } : null,
+    accounts: post ? Object.fromEntries(withQuoted(post).map(p => [p.handle, about(p)])) : {},
+    settings: settingsFor(store.settings, post), fromX: sent, page: here.page ?? null, traffic, lookups: lookups.status(),
+    notes: notes.slice(-40).map(n => ({ ...n, time: new Date(n.time).toISOString() })), picture,
+  };
+  const file = `eXcise/wrong-${made.toISOString().slice(0, 19).replace(/\D/g, '-')}${id ? '-' + id : ''}.json`;
+  wrongs.set(file, { report });
+  if (wrongs.size > 5) wrongs.delete(wrongs.keys().next().value);
+  await writeWrong(file);
+  return file;
+}
+// saveAs: false, or LibreWolf would ask where to put it. Written again for each change, but only one line in Firefox's list of downloads.
+async function writeWrong(file) {
+  const w = wrongs.get(file), url = URL.createObjectURL(new Blob([JSON.stringify(w.report, null, 1)], { type: 'application/json' }));
+  try {
+    const { id, error } = await download(url, file, { saveAs: false, conflictAction: 'overwrite' });
+    if (error) throw new Error(error);
+    if (w.download) await browser.downloads.erase({ id: w.download });
+    w.download = id;
+  } finally { URL.revokeObjectURL(url); }
+}
+// The user's click or key also allows one picture of the tab, of that part only.
+async function pointOut(tab) {
+  await ready;
+  const here = await browser.tabs.sendMessage(tab.id, { type: 'whatIsHere' }).catch(() => null);
+  if (!here) return;
+  const picture = await browser.tabs.captureVisibleTab(tab.windowId, { format: 'png', rect: here.part, scale: 1 }).catch(e => { note('no picture', e.message); return null; });
+  const name = await reportWrong(here.id, here, picture).catch(e => { fail('saving what is wrong')(e); return null; });
+  if (name) await browser.tabs.sendMessage(tab.id, { type: 'askWhat', name });
+}
+browser.menus.create({ id: 'wrong', title: 'Something is wrong here', contexts: ['page', 'link', 'image', 'video', 'selection'], documentUrlPatterns: ['https://x.com/*', 'https://twitter.com/*'] });
+browser.menus.onClicked.addListener((info, tab) => { pointOut(tab).catch(fail('pointing out')); });
+browser.commands.onCommand.addListener((name, tab) => { if (/^https:\/\/(x|twitter)\.com\//.test(tab?.url ?? '')) pointOut(tab).catch(fail('pointing out')); });
+
 const MESSAGES = {
+  wrong: m => reportWrong(m.id),
+  async said({ name, said }) {
+    const w = wrongs.get(name);
+    if (!w) throw new Error('too late');
+    w.report.said = String(said).slice(0, 1000);
+    await writeWrong(name);
+  },
+  async throwAway({ name }) {
+    const id = wrongs.get(name)?.download;
+    wrongs.delete(name);
+    if (id === undefined) return;
+    await browser.downloads.removeFile(id).catch(() => {});
+    await browser.downloads.erase({ id });
+  },
   portion: m => portions.look(m.ids, m.passed),
   more: () => { portions.more(); },
   settings: () => store.settings,

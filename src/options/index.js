@@ -126,6 +126,14 @@ let lastActivity = '';
 // X allows 200 lookups an hour.
 const wait = hours => hours < 1 ? `about ${Math.max(1, Math.ceil(hours * 60))} min` : `about ${Math.round(hours)} h`;
 
+// Saves what eXcise knows about a hidden post, for whoever repairs it, and asks for a sentence that goes into the same file.
+const notRight = id => el('button', { textContent: 'Not right', title: 'Saves a file about this post on this computer, so that the mistake can be repaired', onclick: async e => {
+  const button = e.target, name = await ask({ type: 'wrong', id }), said = el('input', { placeholder: 'Saved. What is wrong?', ariaLabel: 'What is wrong?', maxLength: 1000 });
+  let timer = 0;
+  said.oninput = () => { clearTimeout(timer); timer = setTimeout(() => ask({ type: 'said', name, said: said.value }), 600); };
+  button.replaceWith(said); said.focus();
+} });
+
 async function drawStatus() {
   const s = await ask({ type: 'status' });
   const left = s.lookups.remaining === null || s.lookups.reset < Date.now() ? 50 : s.lookups.remaining;
@@ -158,7 +166,7 @@ async function drawStatus() {
 
   const hidden = s.activity.map(a => el('li', {}, el('div', {}, profile(a.handle), ' ' + a.text,
     el('small', { textContent: `${a.verdict === 'dim' ? 'Dimmed until checked' : 'Hidden'}: ${a.reason}${a.country && a.country !== a.reason ? ` · ${a.country}` : ''} · ${when(a.time)}` })),
-    el('a', { href: `https://x.com/i/status/${encodeURIComponent(a.id)}`, target: '_blank', rel: 'noreferrer', textContent: 'Open' })));
+    el('a', { href: `https://x.com/i/status/${encodeURIComponent(a.id)}`, target: '_blank', rel: 'noreferrer', textContent: 'Open' }), notRight(a.id)));
   $('hidden-posts').replaceChildren(...(hidden.length ? hidden : [el('li', { textContent: 'Nothing yet.' })]));
 }
 
