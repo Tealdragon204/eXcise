@@ -42,7 +42,13 @@ async function settings() {
     await home();
     await inSettings(async () => {
       await f.openSettings();
-      for (const [id, values] of Object.entries({ action: ['dim', 'hide'], label: ['country', 'region', 'both'], stopAfter: ['10', '100', '0'], stopWait: ['5', '300', '30'] })) for (const v of values) { await choose(id, v); assert.equal(String((await saved())[id]), v, `${id} ${v}`); }
+      for (const [id, values] of Object.entries({ action: ['dim', 'hide'], label: ['country', 'region', 'both'], stopAfter: ['10', '100'] })) for (const v of values) { await choose(id, v); assert.equal(String((await saved())[id]), v, `${id} ${v}`); }
+      const pause = async (...typed) => { for (const [id, v] of typed) { used.add(id); await f.click('#' + id); await f.keys('Ctrl+a', v, 'Tab'); await wait(200); } const s = await saved(); return [s.stopWait, s.stopAround]; };
+      assert.deepEqual(await pause(['stopWait', '40'], ['stopAround', '15']), [40, 15]);
+      assert.deepEqual(await pause(['stopAround', '0']), [40, 0]);
+      assert.deepEqual(await pause(['stopWait', '99999'], ['stopAround', '20']), [600, 20], 'not endless');
+      assert.deepEqual(await pause(['stopWait', '5']), [5, 5], 'never off by more than itself');
+      assert.deepEqual(await pause(['stopWait', '30']), [30, 5]);
       for (const id of ['hideRagebait', 'hideSensitive', 'enabled']) { const was = (await saved())[id]; await tick(id); assert.equal((await saved())[id], !was, id); await tick(id); assert.equal((await saved())[id], was, `${id} back`); }
       // "X page": each habit switches what it names, each switch under More one thing.
       const boxes = where => f.page(where => [...document.querySelectorAll(`${where} input`)].map(b => b.checked), where), HABITS = [['hideWhatsHappening', 'hideWhoToFollow', 'hidePremiumUpsell'], ['hideForYouTab', 'hideExploreButton'], ['hideEngagementCounts', 'hideNotificationBadge'], ['hideComposeArea', 'disableLikes', 'disableRetweets', 'disableComments', 'disableBookmarks']];
@@ -55,7 +61,7 @@ async function settings() {
       await f.page(() => document.querySelectorAll('#more > details').forEach(d => { d.open = true; }));
       for (const k of HABITS.flat()) { const was = !!(await saved()).cleanup[k]; await f.click(`[data-key=${k}]`); await wait(150); assert.equal(!!(await saved()).cleanup[k], !was, `${k} by itself`); }
       // Places: found by typing, hidden with one click, changed, and back to nothing.
-      const type = async text => { await f.click('#find'); await f.keys('Ctrl+a', 'Backspace', ...(text ? [text] : [])); await wait(250); }, control = (name, where = '#found') => `${where} [data-place="${name}"] :is(button, select)`;
+      const type = async text => { await f.click('#find'); await f.keys('Ctrl+a', 'Backspace', ...(text ? [text] : [])); await wait(250); }, control = (name, where = '#found') => `${where} [data-place="${name}"] :is(button, select):not(.except)`;
       const pick = async (name, mode, where) => { await f.page((s, v) => { const e = document.querySelector(s); e.value = v; e.dispatchEvent(new Event('change')); }, control(name, where), mode); await wait(200); };
       await type('turk'); used.add('find');
       assert.deepEqual(await f.page(() => [...document.querySelectorAll('#found .place > span')].map(s => s.textContent)), ['🇹🇲 Turkmenistan', '🇹🇷 Turkey']);
@@ -69,6 +75,8 @@ async function settings() {
       await f.click('#regions summary[data-place="South Asia"] span'); await wait(200);
       await pick('India', 'off', '#regions'); await f.click(control('South Asia, country not given', '#regions')); await wait(200); await pick('South Asia, country not given', 'topics', '#regions');
       assert.deepEqual((await saved()).blocked, { 'South Asia': 'all', India: 'off', 'South Asia, country not given': 'topics' });
+      await f.page(() => { const s = document.querySelector('#chosen .except'); s.value = 'Nepal'; s.dispatchEvent(new Event('change')); }); await wait(200);
+      assert.equal((await saved()).blocked.Nepal, 'off', '"Except" keeps a country'); await pick('Nepal', '', '#chosen');
       await pick('India', '', '#regions'); await pick('South Asia, country not given', '', '#chosen'); await pick('South Asia', 'off', '#chosen');
       assert.deepEqual((await saved()).blocked, {});
       // A single word, from the page and from the search.
@@ -400,8 +408,8 @@ async function fits() {
     }
     // Everything is found by the word a stranger would try, and nothing else is in the way.
     const find = words => f.page(w => { const i = document.querySelector('#find'); i.value = w; i.dispatchEvent(new Event('input')); return new Promise(r => setTimeout(() => r([...document.querySelectorAll('main .place, main .check, main .wide, main form, main li, main button, main summary, #search-result')].filter(e => e.checkVisibility()).map(e => e.innerText.replace(/\s+/g, ' ').trim())), 60)); }, words);
-    for (const [words, wanted] of Object.entries({ africa: /^Africa, country not given X says only “Africa”/, usa: /United States/, 'hide turkey': /Turkey/, curacao: /Curaçao/, 'west asia': /Middle East, country not given/, likes: /No counts/, 'for you': /Hide the “For you” tab/, nsfw: /sensitive/, bait: /Ragebait/, trump: /Politics/, 'x-posed': /X-Posed/,
-      whitelist: /Account/, stop: /home feed ends/, faint: /Hidden posts are/, backup: /Save to a file/, broken: /Save a report/, topic_one: /@topic_one/, undo: /Undo|How eXcise decides/ })) {
+    for (const [words, wanted] of Object.entries({ africa: /^Africa, country not given X says only “Africa”/, usa: /United States/, 'hide turkey': /Turkey/, curacao: /Curaçao/, 'west asia': /Middle East, country not given/, likes: /No numbers of likes/, 'for you': /Hide the “For you” tab/, nsfw: /sensitive/, bait: /Ragebait/, trump: /Politics/, 'x-posed': /X-Posed/,
+      whitelist: /Account/, stop: /home feed slows down/, faint: /Hidden posts are/, backup: /Save to a file/, broken: /Save a report/, topic_one: /@topic_one/, muted: /undo it/, undo: /undo it/ })) {
       const seen = await find(words);
       assert.ok(seen.some(t => wanted.test(t)), `"${words}" finds ${seen.join(' | ')}`); assert.ok(seen.length <= 25, `"${words}" leaves ${seen.length} things`);
     }
@@ -427,7 +435,7 @@ async function wide() {
     assert.equal(await left(), '5001,5002,5003,5005,5006', 'nothing chosen for "Africa": shown, as before');
     await inSettings(async () => {
       await f.openSettings();
-      assert.match(await f.page(() => document.querySelector('#left').textContent), /only a wide area. These still show/);
+      assert.match(await f.page(() => document.querySelector('#left').textContent), /only a wide area. They still show/);
       await f.click('#left ~ [data-place=Africa] button'); await wait(250);
     });
     assert.equal(await left(), '5002,5003,5005,5006', '"Africa" is gone; Egypt and "North Africa" stay');
@@ -458,9 +466,10 @@ async function panel() {
     assert.equal(popup?.[0], '/panel/index.html'); assert.ok(popup[1] > 300 && popup[1] < 420, `${popup[1]} wide`);
     await inSettings(async () => {
       await open();
-      assert.match(await text(), /^Hidden on this page: 5 Turkey 1 Politics, from Italy 1 Ragebait 1 other reasons 2 On the screen now @maple_ann/);
+      assert.match(await text(), /^Hidden on this page: 5 Turkey 2 Politics, from Italy 1 Ragebait 1 Sensitive 1 See them On the screen now @maple_ann/);
       await f.click('#here .place button'); await wait(300);
       assert.equal((await saved()).blocked.Canada, 'all');
+      assert.equal(await f.page(() => document.activeElement.ariaLabel), 'Canada', 'the keyboard stays there');
       await open();
       assert.match(await text(), /^Hidden on this page: 6 /, 'also what went from the screen just now');
       await f.click('#here [data-place=Canada] select').catch(() => {});

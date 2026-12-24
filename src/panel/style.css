@@ -5,9 +5,8 @@ main { padding: .75rem 1rem 1rem; }
 h2 { font-size: 1rem; margin: 0 0 .25rem; }
 h2:not(:first-child) { margin-top: 1rem; }
 p { margin: 0 0 .5rem; }
-#here ul { padding: 0; max-height: none; }
-#here li { padding: .3rem 0; justify-content: space-between; }
-#here li b { font-variant-numeric: tabular-nums; }
+#why { display: flex; flex-wrap: wrap; gap: 0 1rem; margin: 0; color: inherit; }
+a { display: inline-block; padding: .25rem 0; }
 summary > span { overflow-wrap: anywhere; }
 summary small { margin-left: auto; text-align: right; }
 .place { padding-left: 1.4rem; }

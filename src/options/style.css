@@ -44,8 +44,10 @@ small { color: var(--soft); display: block; }
 .wide { display: flex; align-items: center; gap: .75rem; padding: .6rem 0; }
 .wide > span { margin-right: auto; }
 details .wide { margin-left: 1.4rem; }
+.wide [type=number] { width: 5rem; text-align: right; }
 #places .place { padding-left: 0; border-top: 1px solid var(--line); }
 #places .place small { max-width: 26rem; }
+.except { max-width: 6.5rem; color: var(--soft); }
 .place > :is(select, button), summary > :is(select, button) { flex: none; min-width: 5rem; }
 #places #regions details .place { padding-left: 1.6rem; }
 #regions { padding-left: 1.4rem; }
@@ -57,7 +59,7 @@ details .wide { margin-left: 1.4rem; }
 #offer { margin: 1.5rem 0; }
 #left { margin: 1rem 0 .25rem; }
 /* While something is looked for, only what matches is there: no explanations, no headings without anything under them. */
-.searching :is(#chosen, #all-places, h3, section > p) { display: none; }
+.searching :is(#chosen, #all-places, h3:not(#acted-title), section > p) { display: none; }
 .searching section { padding: 1rem 0; }
 summary { min-height: 2.8rem; }
 summary small { display: inline; }
@@ -71,6 +73,7 @@ details > textarea { width: calc(100% - 1.4rem); margin-bottom: 1rem; }
   nav { flex: 0 0 calc(100% + 2rem); margin: 0 -1rem; padding: 0 .6rem; gap: 0; justify-content: space-between; font-size: .93rem; line-height: 1.7; overflow-x: auto; scrollbar-width: none; }
   main { padding: 0 1rem 4rem; }
   .place select, .wide select { max-width: 56%; }
+  .place .except { max-width: 5.8rem; margin: 0 -.4rem; }
   /* In a list the words get the whole width, what one can do stands under them. */
   #hidden-posts li:has(div), #hidden-media li:has(div) { flex-wrap: wrap; justify-content: flex-end; }
   #hidden-posts li > div, #hidden-media li > div { flex-basis: 100%; }

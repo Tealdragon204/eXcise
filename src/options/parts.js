@@ -13,7 +13,7 @@ const options = (pairs, value) => pairs.map(([v, text]) => el('option', { value:
 
 // ── Places ────────────────────────────────────────────────────────
 
-const MODES = [['off', 'Show'], ['topics', 'Hide my topics'], ['all', 'Hide everything'], ['mute', 'Hide and mute'], ['block', 'Hide and block']];
+const MODES = [['off', 'Show'], ['topics', 'Hide only my topics'], ['all', 'Hide everything'], ['mute', 'Hide and mute'], ['block', 'Hide and block']];
 const isStrict = mode => STRICT.includes(mode);
 const titled = key => `${COUNTRY_DATA[key]?.flag ?? ''} ${placeName(key)}`.trim();
 

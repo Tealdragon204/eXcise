@@ -29,7 +29,7 @@ const DEFAULT_SETTINGS = {
       'gold digger', 'gold diggers', 'male loneliness', 'trad wife', 'tradwife', '50/50', 'split the bill',
     ] },
   ],
-  stopAfter: 0, stopWait: 10,   // the home feed ends after so many posts (0: never); more take so many seconds
+  stopAfter: 0, stopWait: 10, stopAround: 5,   // after so many posts (0: never) the home feed takes a while to load more: so many seconds, give or take so many
   cleanup: { hideWhatsHappening: true, hideWhoToFollow: true, hidePremiumUpsell: true },
 };
 

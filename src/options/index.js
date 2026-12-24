@@ -24,8 +24,14 @@ const NAMES = new Map(ALL_PLACES.map(p => [p, plain([placeName(p), MORE_NAMES[p]
 // Which accounts a wide area means, and what becomes of them as long as nothing is chosen.
 const noneChosen = key => AREAS[key]?.length ? `shown until every region of ${key} is hidden.` : AREAS[key] ? 'always shown.' : `goes with ${key.replace(NO_COUNTRY, '')}, but stays if you show one of its countries.`;
 const wideNote = key => `X says only ${WIDE[key].map(n => `“${n}”`).join(' or ')}.${settings.blocked[key] ? '' : ` If you choose nothing: ${noneChosen(key)}`}`;
+// A country to keep out of a hidden region.
+function exceptFor(region) {
+  const others = countriesOf(region).filter(c => settings.blocked[c] !== 'off').sort((a, b) => a.localeCompare(b));
+  return el('select', { className: 'except', ariaLabel: `Show a country of ${region} all the same`, onchange: async e => placeSaved(await ask({ type: 'place', name: e.target.value, mode: 'off' }), region) },
+    ...options([['', 'Except…'], ...others.map(c => [c, titled(c)])], ''));
+}
 function placeRow(key) {
-  const row = el('div', { className: 'place' }, el('span', {}, titled(key), ...(WIDE[key] ? [el('small', { textContent: wideNote(key) })] : [])), placeControl(key, settings, placeSaved));
+  const row = el('div', { className: 'place' }, el('span', {}, titled(key), ...(WIDE[key] ? [el('small', { textContent: wideNote(key) })] : [])), ...(REGIONS.has(key) && isStrict(settings.blocked[key]) ? [exceptFor(key)] : []), placeControl(key, settings, placeSaved));
   row.dataset.place = key;
   return row;
 }
@@ -34,7 +40,7 @@ function placeSaved(now, key) {
   const list = document.activeElement?.closest('#chosen, #found, #regions')?.id ?? 'chosen';
   drawPlaces();
   const row = [...document.querySelectorAll('.place, summary')].filter(r => r.dataset.place === key);   // the keyboard stays where it was
-  (row.find(r => r.closest('#' + list)) ?? row[0])?.querySelector('select, button')?.focus();
+  (row.find(r => r.closest('#' + list)) ?? row[0])?.querySelector(':is(select, button):not(.except)')?.focus();
 }
 // Hiding most of Africa leaves the accounts that say only "Africa". Nobody would look for that, so it is offered.
 const halfHidden = key => !settings.blocked[key] && !unchosen(key, settings) && (AREAS[key] ?? [key.replace(NO_COUNTRY, '')]).some(r => isStrict(settings.blocked[r]));
@@ -42,7 +48,7 @@ const halfHidden = key => !settings.blocked[key] && !unchosen(key, settings) && 
 function drawPlaces() {
   const chosen = ALL_PLACES.filter(p => settings.blocked[p]), left = Object.keys(WIDE).filter(halfHidden);
   $('chosen').replaceChildren(...(chosen.length ? chosen.map(placeRow) : [el('p', { textContent: 'No place is hidden.' })]),
-    ...(left.length ? [el('p', { id: 'left', textContent: 'For some accounts X names no country, only a wide area. These still show:' }), ...left.map(key => {
+    ...(left.length ? [el('p', { id: 'left', textContent: 'For some accounts X names no country, only a wide area. They still show. Hiding them leaves every country as it is:' }), ...left.map(key => {
       const row = placeRow(key);
       row.querySelector('small').remove();
       return row;
@@ -64,7 +70,7 @@ const FILLERS = /^(hide|show|block|mute|from|posts?|accounts?|people|all|everyth
 const query = () => plain($('find').value).trim().split(/\s+/).filter(Boolean);
 // Words count from their beginning: "ran" is not about France.
 const holds = (text, words) => words.every(w => new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'u').test(text));
-const textOf = e => plain([e.dataset.find, e.closest('section').querySelector('h2').textContent, e.textContent, ...[...e.querySelectorAll('input:not([type=checkbox]), textarea')].map(i => i.value)].join(' '));
+const textOf = e => plain([e.dataset.find, e.parentElement.dataset.find, e.closest('section').querySelector('h2').textContent, e.textContent, ...[...e.querySelectorAll('input:not([type=checkbox]), textarea')].map(i => i.value)].join(' '));
 let wasOpen = null;   // which parts were open before the search
 
 function drawFoundPlaces() {
@@ -90,6 +96,7 @@ function search() {
   if (!on) wasOpen = null;
   const found = on ? drawFoundPlaces() : [];
   for (const s of document.querySelectorAll('section')) s.classList.toggle('miss', on && ![...hits].some(h => s.contains(h)) && !(s.id === 'places' && found.length));
+  $('acted-title').classList.toggle('miss', on && ![...hits].some(h => $('acted').contains(h)));
   const nothing = on && !hits.size && !found.length, more = found.length - PLACES_MAX;
   $('search-result').hidden = !nothing && !(more > 0);
   $('search-result').textContent = nothing ? `No setting, place, word or account like “${typed}”.` : more > 0 ? `${more} more places. Type a little more.` : '';
@@ -136,11 +143,11 @@ function drawTopics() {
   const open = new Set([...document.querySelectorAll('#topic-list details')].flatMap((d, i) => d.open ? [i] : []));
   $('topic-list').replaceChildren(...settings.topics.map((t, i) => {
     const bad = t.words.filter(w => { const m = w.match(/^\/(.+)\/$/); return m && !usablePattern(m[1]); });
-    return el('details', { className: 'topic', open: open.has(i) || t.name === 'New topic' }, el('summary', {}, el('span', { textContent: t.name }), el('small', { textContent: `${t.words.length} ${t.words.length === 1 ? 'word' : 'words'}, ${t.scope === 'everyone' ? 'from everyone' : 'from places set to “Hide my topics”'}` })),
+    return el('details', { className: 'topic', open: open.has(i) || t.name === 'New topic' }, el('summary', {}, el('span', { textContent: t.name }), el('small', { textContent: `${t.words.length} ${t.words.length === 1 ? 'word' : 'words'}, ${t.scope === 'everyone' ? 'from everyone' : 'from places set to “Hide only my topics”'}` })),
       el('div', { className: 'row' },
         el('label', {}, 'Name ', el('input', { value: t.name, onchange: e => change(i, { name: e.target.value }) })),
         el('label', {}, 'Hide from ', el('select', { onchange: e => change(i, { scope: e.target.value }) },
-          ...options([['blocked', 'places set to “Hide my topics”'], ['everyone', 'everyone I don’t follow']], t.scope))),
+          ...options([['blocked', 'places set to “Hide only my topics”'], ['everyone', 'everyone I don’t follow']], t.scope))),
         el('button', { textContent: 'Delete', onclick: async () => {
           if (!confirm(`Delete the topic "${t.name}" and its ${t.words.length} words?`)) return;
           await save({ topics: settings.topics.filter((_, n) => n !== i) });
@@ -163,10 +170,10 @@ function drawMedia() {
 // ── X page ────────────────────────────────────────────────────────
 
 const CLEANUP = {
-  'No ads, news or suggestions': ['hideWhatsHappening', 'hideWhoToFollow', 'hidePremiumUpsell'],
-  'Only people I follow: no For You, no Explore': ['hideForYouTab', 'hideExploreButton'],
-  'No counts: likes, replies, notifications': ['hideEngagementCounts', 'hideNotificationBadge'],
-  'Only reading: no posting, liking or replying': ['hideComposeArea', 'disableLikes', 'disableRetweets', 'disableComments', 'disableBookmarks'],
+  'No news, no “Who to follow”, no offers for Premium': ['hideWhatsHappening', 'hideWhoToFollow', 'hidePremiumUpsell'],
+  'No “For you” tab, no “Explore”': ['hideForYouTab', 'hideExploreButton'],
+  'No numbers of likes, replies or notifications': ['hideEngagementCounts', 'hideNotificationBadge'],
+  'Only reading: no posting, liking, replying': ['hideComposeArea', 'disableLikes', 'disableRetweets', 'disableComments', 'disableBookmarks'],
 };
 
 const EACH = {
@@ -201,7 +208,7 @@ let lastActivity = '';
 const wait = hours => hours < 1 ? `about ${Math.max(1, Math.ceil(hours * 60))} min` : `about ${Math.round(hours)} h`;
 
 // Saves what eXcise knows about a hidden post, for whoever repairs it, and asks for a sentence that goes into the same file.
-const notRight = id => el('button', { textContent: 'Not right', title: 'Saves a file about this post on this computer, so that the mistake can be repaired', onclick: async e => {
+const notRight = id => el('button', { textContent: 'Report', title: 'Saves a file about this post on this computer, so that the mistake can be repaired', onclick: async e => {
   const button = e.target, name = await ask({ type: 'wrong', id }), said = el('input', { placeholder: 'Saved. What is wrong?', ariaLabel: 'What is wrong?', maxLength: 1000 });
   let timer = 0;
   said.oninput = () => { clearTimeout(timer); timer = setTimeout(() => ask({ type: 'said', name, said: said.value }), 600); };
@@ -236,7 +243,7 @@ async function drawStatus() {
   const acted = s.actions.log.toSorted((a, b) => b.time - a.time).map(e => el('li', {},
     el('div', {}, profile(e.handle), el('small', { textContent: `${e.status === 'failed' ? `Could not ${e.action}` : e.status === 'undone' ? 'Undone' : DONE[e.action]} · ${e.country ?? ''} · ${when(e.time)}` })),
     ...(e.status === 'done' ? [undo(e.handle)] : [])));
-  $('acted').replaceChildren(...(acted.length ? acted : [el('li', { textContent: 'Nobody yet.' })]));
+  $('acted').replaceChildren(...(acted.length ? acted : [el('li', { textContent: 'Nobody yet. Each will have a button to undo it.' })]));
 
   const hidden = s.activity.map(a => el('li', {}, el('div', {}, profile(a.handle), ' ' + a.text,
     el('small', { textContent: `${a.verdict === 'dim' ? 'Dimmed until checked' : 'Hidden'}: ${a.reason}${a.country && !a.reason.includes(a.country) ? ` · ${a.country}` : ''} · ${when(a.time)}` })),
@@ -247,12 +254,14 @@ async function drawStatus() {
 
 function drawSettings() {
   for (const id of ['enabled', 'hideRagebait', 'hideSensitive', 'community']) $(id).checked = settings[id];
-  for (const id of CHOICES) $(id).value = settings[id];
-  $('wait-row').hidden = !settings.stopAfter;   // nothing to wait for
+  drawChoices();
   drawPlaces(); drawWhitelist(); drawTopics(); drawMedia(); drawCleanup();
   if (query().length) search();
 }
-const CHOICES = ['action', 'label', 'stopAfter', 'stopWait'];
+function drawChoices() {
+  for (const id of ['action', 'label', 'stopAfter', 'stopWait', 'stopAround']) $(id).value = settings[id];
+  $('wait-row').hidden = !settings.stopAfter;   // nothing to wait for
+}
 
 // Picks up changes made on X since this tab was last used.
 async function refresh() {
@@ -266,7 +275,14 @@ async function refresh() {
   settings = await ask({ type: 'settings' });
   for (const id of ['enabled', 'hideRagebait', 'hideSensitive']) $(id).onchange = e => save({ [id]: e.target.checked });
   $('community').onchange = async e => { e.target.checked = await useCommunity(e.target.checked); settings = await ask({ type: 'settings' }); };
-  for (const id of CHOICES) $(id).onchange = async e => { await save({ [id]: id.startsWith('stop') ? Number(e.target.value) : e.target.value }); $('wait-row').hidden = !settings.stopAfter; };
+  for (const id of ['action', 'label']) $(id).onchange = e => save({ [id]: e.target.value });
+  // The wait is a middle and how far it may be off, so never more than the middle itself.
+  const number = id => Math.min(600, Math.max(Number($(id).min), Math.round($(id).valueAsNumber))) || settings[id];
+  for (const id of ['stopAfter', 'stopWait', 'stopAround']) $(id).onchange = async () => {
+    const stopWait = number('stopWait'), around = $('stopAround').value === '0' ? 0 : number('stopAround');
+    await save({ stopAfter: Number($('stopAfter').value), stopWait, stopAround: Math.min(around, stopWait) });
+    drawChoices();
+  };
   $('whitelist-add').onsubmit = addToWhitelist;
   $('save-accounts').onclick = async () => {
     const accounts = await ask({ type: 'exportAccounts' });
@@ -299,7 +315,7 @@ async function refresh() {
     if (!word) return;
     await addWord(word);
     $('word').value = '';
-    $('word-result').textContent = `Posts with “${word}” are hidden.`;
+    $('word-result').textContent = `Posts with “${word}” as a whole word are hidden, in big or small letters.`;
   };
   $('add-topic').onclick = async () => { await save({ topics: [...settings.topics, { name: 'New topic', scope: 'blocked', words: [] }] }); drawTopics(); };
   drawSettings();

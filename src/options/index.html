@@ -20,27 +20,26 @@
     <p id="search-result" role="status" hidden></p>
     <section id="places">
       <h2>Hide</h2>
-      <p>People you follow are always shown.</p>
+      <p>People you follow are always shown. On X, click the country under a name to hide it, or to always show that person.</p>
       <h3>Places</h3>
       <div id="chosen"></div>
       <div id="found"></div>
-      <details id="all-places"><summary><span>Add a place</span></summary><div id="regions"></div></details>
+      <details id="all-places"><summary><span>Add a country or region</span></summary><div id="regions"></div></details>
       <div class="check-row" data-find="x-posed xposed community list faster lookup countries unknown">
         <label class="check"><input type="checkbox" id="community"> Know most countries at once, from the X-Posed list</label>
-        <a href="../start/index.html">For and against</a>
+        <a href="../start/index.html">What speaks for and against it</a>
       </div>
       <h3>Words and topics</h3>
       <form id="add-word" class="row" data-find="hide block mute filter keyword phrase"><label>Hide posts with <input id="word" placeholder="word or phrase" autocomplete="off"></label><button>Add</button><span id="word-result" role="status"></span></form>
       <div id="topic-list"></div>
       <button id="add-topic">New topic</button>
       <h3>Everywhere</h3>
-      <label class="check" data-find="engagement bait slop farming anger outrage replies"><input type="checkbox" id="hideRagebait"> Ragebait</label>
+      <label class="check" data-find="engagement bait slop farming anger outrage replies"><input type="checkbox" id="hideRagebait"> <span>Ragebait <small>Posts about groups of people, or one of your topics, with many replies for their likes</small></span></label>
       <label class="check" data-find="nsfw porn adult nudity violence"><input type="checkbox" id="hideSensitive"> Posts X marks as sensitive</label>
     </section>
 
     <section id="whitelisted">
       <h2>Always show</h2>
-      <p>Besides everyone you follow. On X, click the country under a name to add somebody.</p>
       <form id="whitelist-add" class="row" data-find="always show whitelist allow never hide exception friend">
         <label>Account <input id="whitelist-name" placeholder="@name" spellcheck="false" autocomplete="off"></label>
         <button>Add</button>
@@ -52,15 +51,15 @@
     <section id="page">
       <h2>X page</h2>
       <div id="cleanup"></div>
-      <label class="wide" data-find="stop limit scrolling doomscrolling endless infinite timeline"><span>The home feed ends</span> <select id="stopAfter"><option value="0">never</option><option value="10">after 10 posts</option><option value="20">after 20 posts</option><option value="30">after 30 posts</option><option value="50">after 50 posts</option><option value="100">after 100 posts</option></select></label>
-      <label class="wide" id="wait-row" data-find="limit seconds delay pause load"><span>More posts come after</span> <select id="stopWait"><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="300">5 minutes</option></select></label>
+      <label class="wide" data-find="ends pause stop limit scrolling doomscrolling endless infinite timeline"><span>The home feed slows down</span> <select id="stopAfter"><option value="0">never</option><option value="10">after 10 posts</option><option value="20">after 20 posts</option><option value="30">after 30 posts</option><option value="50">after 50 posts</option><option value="100">after 100 posts</option></select></label>
+      <div class="wide" id="wait-row" data-find="home feed limit time delay stop slow"><span>Loading then takes</span> <label><input type="number" id="stopWait" min="1" max="600"> seconds,</label> <label>give or take <input type="number" id="stopAround" min="0" max="600"></label></div>
     </section>
 
     <section id="activity">
       <h2>Hidden so far</h2>
       <ul id="hidden-posts"></ul>
-      <h3>Muted and blocked on X</h3>
-      <ul id="acted"></ul>
+      <h3 id="acted-title">Muted and blocked on X</h3>
+      <ul id="acted" data-find="muted blocked mute block undo unmute unblock mistake"></ul>
     </section>
 
     <section id="more">
@@ -69,9 +68,9 @@
         <label class="wide"><span>Hidden posts are</span> <select id="action"><option value="hide">gone</option><option value="dim">there, but faint</option></select></label>
         <label class="wide"><span>Under a name stands</span> <select id="label"><option value="both">country and region</option><option value="country">the country</option><option value="region">the region</option></select></label>
       </details>
-      <details><summary><span>X page, one thing at a time</span></summary><div id="cleanup-each"></div></details>
+      <details><summary><span>Parts of X’s page, one by one</span></summary><div id="cleanup-each"></div></details>
       <details><summary><span>Videos, GIFs and photos you hid</span></summary><ul id="hidden-media"></ul></details>
-      <details data-find="backup export import copy transfer computer friend"><summary><span>Known countries, and a file of them</span></summary>
+      <details data-find="backup export import copy transfer computer friend"><summary><span>What eXcise has learned: save or load it</span></summary>
         <dl id="status"></dl>
         <p>X allows 200 country checks an hour. A saved file spares a friend, or a new computer, from checking the same accounts again. Load files only from people you trust.</p>
         <div class="row"><button id="save-accounts">Save to a file</button><label>Load a file <input type="file" id="load-accounts" accept=".json"></label><span id="accounts-result" role="status"></span></div>
@@ -79,7 +78,6 @@
       <details><summary><span>How eXcise decides</span></summary>
         <p>An account counts as being from the app store country it connects through. If X shows none, its stated location is used, unless X marks that as unsure.</p>
         <p>Muting and blocking happen on your X account, so they work on your phone too, one account every 8 seconds while the browser is open. Everyone it touches is listed under “Hidden so far”, with Undo.</p>
-        <p>Ragebait is a post about a group of people, or one of your topics, that gets many replies for its likes.</p>
       </details>
       <details data-find="bug broken error problem mistake help"><summary><span>Something wrong?</span></summary>
         <p>On X, press Alt+W with the mouse on it. Or save a report of the last 200 posts, without their texts, your login or your whitelist. Read it before you post it in public.</p>

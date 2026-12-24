@@ -28,7 +28,7 @@ Keep this current: a new function gets a line, and a line without a test is a ga
 | Search over all settings, places, words, accounts | settings, fits (18 words a stranger would try) | – | – | – |
 | Panel under the toolbar button | panel (opens the real one; clicks in a tab) | background | – | the signed-in feed |
 | First page: one question about the X-Posed list, asked once | start, consent | background | – | – |
-| Activity: reasons, Undo, Not right | acting, wrong | rules, background | – | – |
+| Hidden so far: reasons, Undo, Report | acting, wrong | rules, background | – | – |
 | Accounts saved to and loaded from a file | settings | background | – | – |
 | Save a report (settings) | settings | background | – | – |
 | "Something is wrong here", Alt+W | wrong, kept | background, report | – | – |

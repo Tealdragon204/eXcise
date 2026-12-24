@@ -636,6 +636,8 @@ test('the panel tells what was hidden on this page, and why, and who is on the s
   await b.send({ type: 'place', name: 'India', mode: null });
   const after = await b.send({ type: 'panel', tab: 1 });
   assert.deepEqual([Object.keys(after.reasons).length, after.back], [0, 2], 'they come back with the next load');
+  front.hidden.push('2');
+  assert.equal((await b.send({ type: 'panel', tab: 1 })).back, 1, 'one that did reach the page comes back by itself');
   front.path = '/search';
   assert.equal((await b.send({ type: 'panel', tab: 1 })).back, 0, 'another page');
   front.path = '/home'; front.since = Date.now() + 5000;

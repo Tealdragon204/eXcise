@@ -276,8 +276,10 @@ function learnAccount(handleName, about, marks) {
 
 // ── X's data on its way to the page ───────────────────────────────
 
-// Returns true when the data was changed. The ids of the posts cut out go into `cut`.
-async function processFeed(op, json, cut) {
+const cutOut = new WeakMap();   // X's answer -> the ids of the posts cut out of it
+// Returns true when the data was changed.
+async function processFeed(op, json) {
+  cutOut.set(json, []);
   const found = readPosts(json);
   traffic[op].posts = (traffic[op].posts ?? 0) + found.length;
   const filtered = FILTERED_OPS.has(op);   // also while eXcise is off, so that turning it on can hide these posts
@@ -288,7 +290,7 @@ async function processFeed(op, json, cut) {
     posts.get(p.id).inFeed = true;
     inFeed.add(p.id);
     const stays = !(handle(p).verdict === 'hide' && store.settings.action === 'hide');
-    if (!stays) cut.push(p.id);
+    if (!stays) cutOut.get(json).push(p.id);
     return stays;
   });
   const tidied = filtered && store.settings.enabled && store.settings.cleanup.hideWhoToFollow && dropWhoToFollow(json);
@@ -348,18 +350,17 @@ browser.webRequest.onBeforeRequest.addListener(req => {
     seen.read = (seen.read ?? 0) + 1;
     const original = await new Blob(chunks).arrayBuffer();
     let changed = null;
-    const cut = [];
     try {
       await ready;
       if (op !== 'AboutAccountQuery') keepAnswer(op, original);
       selfId = (await cookie('twid'))?.match(/\d+$/)?.[0] ?? null;   // looks like "u%3D12345"
       const json = JSON.parse(new TextDecoder().decode(original));
       if (op === 'AboutAccountQuery') learnFrom(req.url, json);
-      else if (await processFeed(op, json, cut)) changed = new TextEncoder().encode(JSON.stringify(json));
+      else if (await processFeed(op, json)) changed = new TextEncoder().encode(JSON.stringify(json));
+      noteCut(req, op, cutOut.get(json) ?? []).catch(fail('noting what was hidden'));   // the page does not wait for this
     } catch (e) { fail(`reading ${op}`)(e); }
     f.write(changed ?? original);   // whatever went wrong, the page still gets X's data
     f.close();
-    noteCut(req, op, cut).catch(fail('noting what was hidden'));   // the page does not wait for this
   };
 }, { urls: ['https://x.com/i/api/graphql/*', 'https://twitter.com/i/api/graphql/*', 'https://api.x.com/graphql/*'], types: ['xmlhttprequest'] }, ['blocking']);
 
@@ -599,9 +600,9 @@ const MESSAGES = {
     if (!front) return rest;
     const cut = hiddenHere.on(tab, front.path, front.since), judged = [...new Set([...cut, ...front.hidden])].map(id => posts.get(id)).filter(Boolean).map(p => [p, look(p)]);
     const reasons = {};
-    for (const [, j] of judged) if (j.verdict === 'hide') { const why = j.reason.replace(/, quoting @\w+$/, ', quoted'); reasons[why] = (reasons[why] ?? 0) + 1; }
+    for (const [, j] of judged) if (j.verdict === 'hide') { const why = j.reason.replace(/, quoting @\w+$/, ''); reasons[why] = (reasons[why] ?? 0) + 1; }
     const own = new Set([...posts.values()].filter(p => p.userId === selfId).map(p => key(p.handle)));
-    return { ...rest, dark: front.dark, reasons, back: judged.filter(([p, j]) => j.verdict !== 'hide' && cut.includes(p.id)).length,   // cut out, and would be shown now
+    return { ...rest, dark: front.dark, reasons, back: judged.filter(([p, j]) => j.verdict !== 'hide' && cut.includes(p.id) && !front.hidden.includes(p.id)).length,   // cut out, and would be shown now. One of each batch did reach the page
       front: front.handles.filter(h => !own.has(key(h))).slice(0, 3).map(h => {
         const p = [...posts.values()].findLast(p => key(p.handle) === key(h));
         return { ...describe(h, p?.userId), following: !!(p && (following.get(p.userId) ?? p.following)) };
