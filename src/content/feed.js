@@ -239,15 +239,16 @@ function drawSave(article, p) {
 // On each video, wherever X plays one: in posts, quotes and its viewer. In the upper corner, as X keeps its own buttons along the bottom.
 // A player and X's data for it share the name of the still.
 const stillOf = video => video.poster?.match(/\/([\w-]+)(?:\.\w+)?(?:[?:].*)?$/)?.[1] ?? null;
-const looked = new WeakMap();   // video -> the name last asked about
+let looked = new WeakMap();   // video -> { key: the name last asked about, known, time }
 async function drawVideoSaves() {
-  if (!settings.enabled) return document.querySelectorAll('.excise-video').forEach(b => b.remove());
-  const fresh = [...document.querySelectorAll('video')].filter(v => looked.get(v) !== stillOf(v));
+  if (!settings.enabled) { looked = new WeakMap(); return document.querySelectorAll('.excise-video').forEach(b => b.remove()); }
+  // One the background did not know is asked about again: X's data for it may come later.
+  const fresh = [...document.querySelectorAll('video')].filter(v => { const l = looked.get(v); return l?.key !== stillOf(v) || (!l.known && Date.now() - l.time > 3000); });
   if (!fresh.length) return;
   const known = new Set(await ask({ type: 'videos', keys: [...new Set(fresh.map(stillOf).filter(Boolean))] }));
   for (const video of fresh) {
     const key = stillOf(video), player = video.closest('[data-testid="videoComponent"], [data-testid="videoPlayer"], [role="group"]') ?? video.parentElement;
-    looked.set(video, key);
+    looked.set(video, { key, known: known.has(key), time: Date.now() });
     let b = player.querySelector('.excise-video');
     if (!known.has(key)) { b?.remove(); continue; }
     if (b) continue;
@@ -259,7 +260,7 @@ async function drawVideoSaves() {
     // X would take these for the video or the post: play, stop, open.
     for (const what of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'dblclick']) b.addEventListener(what, e => e.stopPropagation());
     for (const what of ['keydown', 'keyup']) b.addEventListener(what, e => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });
-    b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); ask({ type: 'saveVideo', key: stillOf(video) }).catch(sorry); });
+    b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); ask({ type: 'saveVideo', key: stillOf(player.querySelector('video')) }).catch(sorry); });   // the one that is there now
     if (getComputedStyle(player).position === 'static') player.style.position = 'relative';
     player.append(b);
   }

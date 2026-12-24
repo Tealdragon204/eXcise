@@ -290,10 +290,10 @@ async function saves() {
       canvas.width = video.width; canvas.height = video.height;
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       await w.playThrough(video, call(frame => ctx.drawImage(frame, 0, 0)), call(() => false), call(() => 0));
-      const { data } = ctx.getImageData(0, Math.floor(canvas.height * .6), canvas.width, 20);   // across the video, below all text
+      const { data } = ctx.getImageData(45, Math.floor(canvas.height * .6), canvas.width - 90, 20);   // across the video, below all text, inside the frame of the quoted post
       return Math.max(...data.filter((_, i) => i % 4 === 1));
     }, 'data:video/mp4;base64,' + fs.readFileSync(path.join(__dirname, '../fixtures/white-black.mp4')).toString('base64'));
-    assert.ok(left < 65, `earlier pictures leave no line around a video: ${left}`);   // the quote's border is 51
+    assert.ok(left < 20, `earlier pictures leave no line around a video: ${left}`);
     assert.ok(made.tall > 1.7, `a tall photo is whole and as wide as the text: ${made.tall}`);
     assert.match(made.gif[0], /^GIF89a/);
     assert.match(made.video[0], /ftyp/);

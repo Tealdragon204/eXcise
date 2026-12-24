@@ -12,8 +12,8 @@ function setup({ size = 10, wait = 5000 } = {}) {
   // Asks for a page like X does, with the cursor of the last one. Resolves to the posts given out.
   const page = async (after, tab = 1) => {
     const cursor = after ? `after${after}` : null, start = after ?? 0;
-    await P.open('Home', cursor, tab);
-    return P.take(cursor, [...P.leftovers(cursor), ...Array.from({ length: 20 }, (_, i) => ({ n: start + i + 1, posts: 1 }))], cursors(start + 20)).map(e => e.n);
+    const waited = await P.open('Home', cursor, tab);
+    return P.take(cursor, [...P.leftovers(cursor), ...Array.from({ length: 20 }, (_, i) => ({ n: start + i + 1, posts: 1 }))], cursors(start + 20), waited).map(e => e.n);
   };
   const soon = async promise => { let got; promise.then(v => { got = v; }); await tick(); await tick(); return got; };
   return { x, P, page, soon, cursors };
@@ -50,7 +50,8 @@ test('a reload and a second tab wait too, together', async () => {
   assert.equal(await soon(again), undefined);
   await x.pass(2000);
   assert.deepEqual(await again, from(1, 10));
-  assert.ok((await second).length >= 1, 'never an empty page, which X takes for the end');
+  assert.deepEqual(await second, from(1, 10), 'also when the first of the two is gone by then, as after a reload');
+  assert.equal(await soon(page(20)), undefined, 'and then the next wait');
 });
 test('asked again for the same page, as after an error: the rest of the wait, and the same posts', async () => {
   const { x, page, soon } = setup();

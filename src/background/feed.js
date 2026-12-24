@@ -174,8 +174,9 @@ function homePage(json) {
   const all = findInstructions(json);
   if (!Array.isArray(all) || !all.length) return null;
   const add = all.find(i => i.entries), old = add?.entries ?? [], cursors = old.filter(cursorIn);
+  const replaced = all.map(i => i.entry).filter(e => e && cursorIn(e));   // how X gives cursors in search; not seen in the home feed
   return {
-    entries: old.filter(e => !cursors.includes(e)), cursors: cursors.map(cursorIn),
+    entries: old.filter(e => !cursors.includes(e)), cursors: [...cursors, ...replaced].map(cursorIn),
     put(entries) { if (add) add.entries = [...entries, ...cursors]; else if (entries.length) all.push({ type: 'TimelineAddEntries', __typename: 'TimelineAddEntries', entries }); },
   };
 }
