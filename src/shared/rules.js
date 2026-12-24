@@ -42,14 +42,26 @@ const ALIASES = {
   'Bosnia & Herzegovina': 'Bosnia and Herzegovina', 'Trinidad & Tobago': 'Trinidad and Tobago', 'Myanmar (Burma)': 'Myanmar',
   'Cabo Verde': 'Cape Verde', 'Democratic Republic of the Congo': 'DR Congo', 'Congo': 'Republic of the Congo',
 };
-// X often gives only one of these instead of a country.
+// X often gives only a wide area instead of a country. The names seen so far are these 16 (the public code of the X-Posed list has collected them,
+// December 2026) and "European Union"; those that mean one of our regions are in REGIONS and ALIASES. Here are the others, with the regions they cover.
 const AREAS = {
   'Africa': ['West Africa', 'East Africa', 'North Africa', 'Southern Africa', 'Central Africa'],
   'Europe': ['Western Europe', 'Eastern Europe'],
   'Asia':   ['South Asia', 'Southeast Asia', 'East Asia', 'Central Asia', 'Middle East'],
+  // They cut across our regions, so nothing follows from what those are set to.
+  'East Asia & Pacific': [], 'Eastern Europe (Non-EU)': [], 'European Union': [],
 };
+const X_SAYS = ['Africa', 'Asia', 'Australasia', 'Caribbean', 'Central Asia', 'East Asia', 'East Asia & Pacific', 'Eastern Europe (Non-EU)', 'Europe', 'European Union', 'North Africa', 'North America', 'Oceania', 'South America', 'South Asia', 'Southeast Asia', 'West Asia'];
 // Longest first, so "Guinea-Bissau" is tried before "Guinea".
 const PLACES = [...Object.keys(COUNTRY_DATA), ...REGIONS, ...Object.keys(AREAS), ...Object.keys(ALIASES)].sort((a, b) => b.length - a.length);
+
+// Such an account has a place of its own in the settings, apart from the countries around there: "Africa" can be hidden while North Africa is shown.
+// Its key in `blocked`: a region's own name already stands for all of its countries.
+const NO_COUNTRY = ', country not given';
+const wideKey = region => REGIONS.has(region) ? region + NO_COUNTRY : region;
+const placeName = key => own(AREAS, key) ? key + NO_COUNTRY : key;
+// { key: what X says for it }
+const WIDE = Object.groupBy(X_SAYS, name => wideKey(ALIASES[name] ?? name));
 
 // Names come from outside, and "constructor" is something on every object.
 const own = (object, name) => Object.hasOwn(object, name) ? object[name] : undefined;
@@ -74,8 +86,9 @@ const STRICT = ['topics', 'all', 'mute', 'block'];
 function blockMode({ country, region, sure }, { blocked }) {
   if (!sure) return undefined;
   if (country) return own(blocked, country) ?? blocked[region];
-  if (AREAS[region] && blocked[region]) return blocked[region];
-  // The account is somewhere around there, so hide it only if everywhere around there is hidden.
+  if (!region) return undefined;
+  if (blocked[wideKey(region)]) return blocked[wideKey(region)];
+  // Nothing chosen: the account is somewhere around there, so hide it only if everywhere around there is hidden.
   const regions = AREAS[region] ?? [region];
   const exceptions = Object.keys(COUNTRY_DATA).filter(c => blocked[c] && regions.includes(COUNTRY_DATA[c].region));
   return STRICT[Math.min(...[...regions, ...exceptions].map(p => STRICT.indexOf(blocked[p])))];
@@ -161,7 +174,7 @@ function judge(post, about, settings, topics) {
   const media = settings.hiddenMedia.find(h => post.media?.some(m => m.id === h.id));
   if (media) return say('hide', `A ${media.kind} you hid`, lookup);
   if (anywhere) return say('hide', anywhere.name, about ? 0 : 2);
-  if (mode === 'topics' ? topic : STRICT.includes(mode)) return say('hide', (mode === 'topics' ? `${matches[0].name}, from ` : '') + (country ?? region), 0);
+  if (mode === 'topics' ? topic : STRICT.includes(mode)) return say('hide', (mode === 'topics' ? `${matches[0].name}, from ` : '') + (country ?? placeName(wideKey(region))), 0);
   if (settings.hideRagebait && isRagebait(post, topic)) return say('hide', 'Ragebait', lookup);
   if (post.sensitive && settings.hideSensitive) return say('hide', 'Sensitive', lookup);
   return lookup === 1 ? say('dim', matches[0].name, 1) : say('show', null, lookup);

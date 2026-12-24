@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert');
-const { usablePattern, resolveCountry, blockMode, compileTopics, judge, DEFAULT_SETTINGS } = require('./load')(
-  ['shared/countries.js', 'shared/rules.js'], ['usablePattern', 'resolveCountry', 'blockMode', 'compileTopics', 'judge', 'DEFAULT_SETTINGS']);
+const { usablePattern, resolveCountry, blockMode, compileTopics, judge, DEFAULT_SETTINGS, X_SAYS, WIDE, wideKey, REGIONS_LIST } = require('./load')(
+  ['shared/countries.js', 'shared/rules.js'], ['usablePattern', 'resolveCountry', 'blockMode', 'compileTopics', 'judge', 'DEFAULT_SETTINGS', 'X_SAYS', 'WIDE', 'wideKey', 'REGIONS_LIST: [...REGIONS]']);
 
 const about = (source, account_based_in, location_accurate = true) => ({ source, account_based_in, location_accurate });
 const where = a => { const { country, region, via, sure } = resolveCountry(a); return [country, region, via, sure]; };
@@ -128,6 +128,41 @@ test('a mix of "all" and "topics" counts as "topics"', () => {
 test('a broad area can be set by itself, and that wins', () => {
   assert.equal(inArea({ Africa: 'all' }), 'hide');
   assert.equal(inArea({ ...Object.fromEntries(AFRICA.map(r => [r, 'all'])), Africa: 'off' }), 'show');
+});
+// The user, Dec 24: "Africa" without a country may go, North Africa stays.
+test('a wide area without a country is a place of its own, apart from the regions in it', () => {
+  const blocked = { ...Object.fromEntries(AFRICA.filter(r => r !== 'North Africa').map(r => [r, 'all'])) };
+  assert.equal(inArea(blocked), 'show', 'nothing chosen for it: shown, as one of its regions is');
+  assert.equal(inArea({ ...blocked, Africa: 'all' }), 'hide');
+  assert.equal(inArea({ ...blocked, Africa: 'all' }, about('Egypt App Store')), 'show');
+  assert.equal(inArea({ ...blocked, Africa: 'all' }, about('Web', 'North Africa')), 'show', 'X may say no more than "North Africa"');
+  assert.equal(inArea({ Africa: 'all' }, about('Nigeria App Store')), 'show', 'and it says nothing about the countries');
+});
+test('so is a region X names without a country', () => {
+  const key = 'South Asia, country not given';
+  assert.equal(inArea({ [key]: 'all' }, about('Web', 'South Asia')), 'hide');
+  assert.equal(inArea({ [key]: 'all' }, IN), 'show');
+  assert.equal(inArea({ 'South Asia': 'all', [key]: 'off' }, about('Web', 'South Asia')), 'show');
+  assert.equal(inArea({ 'South Asia': 'all', [key]: 'off' }, IN), 'hide');
+  assert.equal(inArea({ 'South Asia': 'all', India: 'off', [key]: 'all' }, about('Web', 'South Asia')), 'hide');
+  assert.equal(inArea({ 'Middle East, country not given': 'all' }, about('West Asia App Store')), 'hide', "X's own word for it");
+});
+test('every wide name X gives can be chosen, and does nothing by itself unless all around there is hidden', () => {
+  const names = X_SAYS.map(n => [n, resolveCountry(about('Web', n))]), everywhere = Object.fromEntries(REGIONS_LIST.map(r => [r, 'block']));
+  assert.equal(names.length, 17);
+  for (const [n, r] of names) {
+    assert.deepEqual([r.country, !!r.region, r.sure], [null, true, true], n);
+    assert.ok(WIDE[wideKey(r.region)].includes(n), n);
+    assert.equal(blockMode(r, { blocked: {} }), undefined, n);
+    for (const mode of ['topics', 'all', 'mute', 'block', 'off']) assert.equal(blockMode(r, { blocked: { ...everywhere, [wideKey(r.region)]: mode } }), mode, n);
+    // As before there was a choice: these three were not known, and always shown.
+    assert.equal(blockMode(r, { blocked: everywhere }), /Pacific|Non-EU|Union/.test(n) ? undefined : 'block', n);
+    assert.equal(blockMode({ ...r, sure: false }, { blocked: { [wideKey(r.region)]: 'mute' } }), undefined, 'never on an unsure one');
+  }
+});
+test('the reason says that no country was given', () => {
+  assert.equal(judge(post(), about('Africa App Store'), settings({ blocked: { Africa: 'all' } }), topics).reason, 'Africa, country not given');
+  assert.equal(judge(post(), about('Web', 'West Asia'), settings({ blocked: { 'Middle East': 'all' } }), topics).reason, 'Middle East, country not given');
 });
 test('other names for our regions are understood', () => {
   assert.equal(resolveCountry(about('West Asia Android App')).region, 'Middle East');
