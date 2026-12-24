@@ -22,8 +22,11 @@ const plain = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 const NAMES = new Map(ALL_PLACES.map(p => [p, plain([placeName(p), MORE_NAMES[p], ...(WIDE[p] ?? []), ...Object.keys(ALIASES).filter(a => ALIASES[a] === p)].join(' '))]));
 
 // Which accounts a wide area means, and what becomes of them as long as nothing is chosen.
-const noneChosen = key => AREAS[key]?.length ? `shown until every region of ${key} is hidden.` : AREAS[key] ? 'always shown.' : `goes with ${key.replace(NO_COUNTRY, '')}, but stays if you show one of its countries.`;
-const wideNote = key => `X says only ${WIDE[key].map(n => `“${n}”`).join(' or ')}.${settings.blocked[key] ? '' : ` If you choose nothing: ${noneChosen(key)}`}`;
+const noneChosen = key => AREAS[key]?.length ? `shown until every region of ${key} is hidden` : AREAS[key] ? 'always shown' : `goes with ${key.replace(NO_COUNTRY, '')}, unless you show one of its countries`;
+const wideNote = key => {
+  const others = WIDE[key].filter(n => n !== key.replace(NO_COUNTRY, '')).map(n => `“${n}”`).join(' or ');
+  return [others && `X says ${others}`, !settings.blocked[key] && `If you choose nothing: ${noneChosen(key)}`].filter(Boolean).join(' · ');
+};
 // A country to keep out of a hidden region.
 function exceptFor(region) {
   const others = countriesOf(region).filter(c => settings.blocked[c] !== 'off').sort((a, b) => a.localeCompare(b));
@@ -31,7 +34,7 @@ function exceptFor(region) {
     ...options([['', 'Except…'], ...others.map(c => [c, titled(c)])], ''));
 }
 function placeRow(key) {
-  const row = el('div', { className: 'place' }, el('span', {}, titled(key), ...(WIDE[key] ? [el('small', { textContent: wideNote(key) })] : [])), ...(REGIONS.has(key) && isStrict(settings.blocked[key]) ? [exceptFor(key)] : []), placeControl(key, settings, placeSaved));
+  const row = el('div', { className: 'place' }, el('span', {}, titled(key), ...(WIDE[key] && wideNote(key) ? [el('small', { textContent: wideNote(key) })] : [])), ...(REGIONS.has(key) && isStrict(settings.blocked[key]) ? [exceptFor(key)] : []), placeControl(key, settings, placeSaved));
   row.dataset.place = key;
   return row;
 }
@@ -48,9 +51,9 @@ const halfHidden = key => !settings.blocked[key] && !unchosen(key, settings) && 
 function drawPlaces() {
   const chosen = ALL_PLACES.filter(p => settings.blocked[p]), left = Object.keys(WIDE).filter(halfHidden);
   $('chosen').replaceChildren(...(chosen.length ? chosen.map(placeRow) : [el('p', { textContent: 'No place is hidden.' })]),
-    ...(left.length ? [el('p', { id: 'left', textContent: 'For some accounts X names no country, only a wide area. They still show. Hiding them leaves every country as it is:' }), ...left.map(key => {
+    ...(left.length ? [el('p', { id: 'left', textContent: 'Still shown, because X names no country:' }), ...left.map(key => {
       const row = placeRow(key);
-      row.querySelector('small').remove();
+      row.querySelector('small')?.remove();
       return row;
     })] : []));
   const open = new Set([...document.querySelectorAll('#regions details[open]')].map(d => d.firstChild.dataset.place));
@@ -143,7 +146,7 @@ function drawTopics() {
   const open = new Set([...document.querySelectorAll('#topic-list details')].flatMap((d, i) => d.open ? [i] : []));
   $('topic-list').replaceChildren(...settings.topics.map((t, i) => {
     const bad = t.words.filter(w => { const m = w.match(/^\/(.+)\/$/); return m && !usablePattern(m[1]); });
-    return el('details', { className: 'topic', open: open.has(i) || t.name === 'New topic' }, el('summary', {}, el('span', { textContent: t.name }), el('small', { textContent: `${t.words.length} ${t.words.length === 1 ? 'word' : 'words'}, ${t.scope === 'everyone' ? 'from everyone' : 'from places set to “Hide only my topics”'}` })),
+    return el('details', { className: 'topic', open: open.has(i) || t.name === 'New topic' }, el('summary', {}, el('span', { textContent: t.name }), el('small', { textContent: `${t.words.length} ${t.words.length === 1 ? 'word' : 'words'}, ${t.scope === 'everyone' ? 'from everyone' : 'from some places'}` })),
       el('div', { className: 'row' },
         el('label', {}, 'Name ', el('input', { value: t.name, onchange: e => change(i, { name: e.target.value }) })),
         el('label', {}, 'Hide from ', el('select', { onchange: e => change(i, { scope: e.target.value }) },
@@ -208,7 +211,7 @@ let lastActivity = '';
 const wait = hours => hours < 1 ? `about ${Math.max(1, Math.ceil(hours * 60))} min` : `about ${Math.round(hours)} h`;
 
 // Saves what eXcise knows about a hidden post, for whoever repairs it, and asks for a sentence that goes into the same file.
-const notRight = id => el('button', { textContent: 'Report', title: 'Saves a file about this post on this computer, so that the mistake can be repaired', onclick: async e => {
+const notRight = id => el('button', { textContent: 'Report', title: 'Saves a file about this post on this computer', onclick: async e => {
   const button = e.target, name = await ask({ type: 'wrong', id }), said = el('input', { placeholder: 'Saved. What is wrong?', ariaLabel: 'What is wrong?', maxLength: 1000 });
   let timer = 0;
   said.oninput = () => { clearTimeout(timer); timer = setTimeout(() => ask({ type: 'said', name, said: said.value }), 600); };
@@ -219,14 +222,14 @@ async function drawStatus() {
   const s = await ask({ type: 'status' });
   const left = s.lookups.remaining === null || s.lookups.reset < Date.now() ? 50 : s.lookups.remaining;
   const facts = {
-    'Accounts known': s.accounts, 'Waiting for a country': s.lookups.waiting + (s.lookups.waiting ? `, done in ${wait(Math.max(s.lookups.waiting / 200, s.actions.queue.length / 400))} while Firefox stays open. X can be closed.` : ''),
+    'Accounts known': s.accounts, 'Waiting for a country': s.lookups.waiting + (s.lookups.waiting ? `, done in ${wait(Math.max(s.lookups.waiting / 200, s.actions.queue.length / 400))} while Firefox stays open` : ''),
     'Lookups left': `${left} of 50${left < 50 ? `, resets ${new Date(s.lookups.reset).toLocaleTimeString([], { timeStyle: 'short' })}` : ''}`,
     'Waiting to mute or block': s.actions.queue.length,
   };
   $('status').replaceChildren(...Object.entries(facts).map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v }))));
 
-  const problem = s.lookups.broken ? 'Country lookups stopped working. Open any account’s "About this account" page on X to fix it.'
-    : s.actions.paused ? 'X refused several mutes or blocks, so eXcise waits up to an hour before it goes on. Check that you are logged in to X. ' : '';
+  const problem = s.lookups.broken ? 'Country checks stopped: open any account’s “About this account” on X to repair them.'
+    : s.actions.paused ? 'X refused several mutes or blocks, so eXcise waits up to an hour: are you logged in to X? ' : '';
   if ($('problem').dataset.text !== problem) {
     $('problem').dataset.text = problem;
     $('problem').hidden = !problem;
@@ -244,7 +247,7 @@ async function drawStatus() {
   const acted = s.actions.log.toSorted((a, b) => b.time - a.time).map(e => el('li', {},
     el('div', {}, profile(e.handle), el('small', { textContent: `${e.status === 'failed' ? `Could not ${e.action}` : e.status === 'undone' ? 'Undone' : DONE[e.action]} · ${e.country ?? ''} · ${when(e.time)}` })),
     ...(e.status === 'done' ? [undo(e.handle)] : [])));
-  $('acted').replaceChildren(...(acted.length ? acted : [el('li', { textContent: 'Nobody yet. Each will have a button to undo it.' })]));
+  $('acted').replaceChildren(...(acted.length ? acted : [el('li', { textContent: 'Nobody yet. You can undo it here.' })]));
 
   const hidden = s.activity.map(a => el('li', {}, el('div', {}, profile(a.handle), ' ' + a.text,
     el('small', { textContent: `${a.verdict === 'dim' ? 'Dimmed until checked' : 'Hidden'}: ${a.reason}${a.country && !a.reason.includes(a.country) ? ` · ${a.country}` : ''} · ${when(a.time)}` })),
@@ -293,7 +296,7 @@ async function refresh() {
   $('save-report').onclick = async () => {
     const report = await ask({ type: 'report' });
     saveFile(`excise-report-${report.made.slice(0, 16).replace(/\W/g, '-')}.json`, report);
-    $('report-result').textContent = `Saved, eXcise ${report.version}.`;
+    $('report-result').textContent = 'Saved. Read it before you post it in public.';
   };
   $('load-accounts').onchange = async e => {
     try {
@@ -317,7 +320,7 @@ async function refresh() {
     if (!word) return;
     await addWord(word);
     $('word').value = '';
-    $('word-result').textContent = `Posts with “${word}” as a whole word are hidden, in big or small letters.`;
+    $('word-result').textContent = `Posts with “${word}” are hidden.`;
   };
   $('add-topic').onclick = async () => { await save({ topics: [...settings.topics, { name: 'New topic', scope: 'blocked', words: [] }] }); drawTopics(); };
   drawSettings();

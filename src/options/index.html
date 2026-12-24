@@ -20,13 +20,13 @@
     <p id="search-result" role="status" hidden></p>
     <section id="places">
       <h2>Hide</h2>
-      <p>People you follow are always shown. On X, click the country under a name to hide it, or to always show that person.</p>
+      <p>People you follow are always shown.</p>
       <h3>Places</h3>
       <div id="chosen"></div>
       <div id="found"></div>
       <details id="all-places"><summary><span>Add a country or region</span></summary><div id="regions"></div></details>
-      <div class="check-row" data-find="x-posed xposed community list faster lookup countries unknown">
-        <label class="check"><input type="checkbox" id="community"> Know most countries at once, from the X-Posed list</label>
+      <div class="check-row" data-find="x-posed xposed community list faster lookup know countries unknown">
+        <label class="check"><input type="checkbox" id="community"> Use the X-Posed list: hides posts right away</label>
         <a href="../start/index.html">What speaks for and against it</a>
       </div>
       <h3>Words and topics</h3>
@@ -34,7 +34,7 @@
       <div id="topic-list"></div>
       <button id="add-topic">New topic</button>
       <h3>Everywhere</h3>
-      <label class="check" data-find="engagement bait slop farming anger outrage replies"><input type="checkbox" id="hideRagebait"> <span>Ragebait <small>Posts about groups of people, or one of your topics, with many replies for their likes</small></span></label>
+      <label class="check" data-find="engagement bait slop farming anger outrage replies"><input type="checkbox" id="hideRagebait"> <span>Ragebait <small>Posts on groups or your topics with many replies, few likes</small></span></label>
       <label class="check" data-find="nsfw porn adult nudity violence"><input type="checkbox" id="hideSensitive"> Posts X marks as sensitive</label>
     </section>
 
@@ -72,16 +72,22 @@
       <details><summary><span>Videos, GIFs and photos you hid</span></summary><ul id="hidden-media"></ul></details>
       <details data-find="backup export import copy transfer computer friend"><summary><span>What eXcise has learned: save or load it</span></summary>
         <dl id="status"></dl>
-        <p>X allows 200 country checks an hour. A saved file spares a friend, or a new computer, from checking the same accounts again. Load files only from people you trust.</p>
+        <p>A file spares a friend, or a new computer, the same country checks. Load only files from people you trust.</p>
         <div class="row"><button id="save-accounts">Save to a file</button><label>Load a file <input type="file" id="load-accounts" accept=".json"></label><span id="accounts-result" role="status"></span></div>
       </details>
-      <details><summary><span>How eXcise decides</span></summary>
-        <p>An account counts as being from the app store country it connects through. If X shows none, its stated location is used, unless X marks that as unsure.</p>
-        <p>Muting and blocking happen on your X account, so they work on your phone too, one account every 8 seconds while the browser is open. Everyone it touches is listed under “Hidden so far”, with Undo.</p>
+      <details id="how"><summary><span>How eXcise decides</span></summary>
+        <ul>
+          <li>The country of an account’s app store counts. If X shows none, its stated place, unless X is unsure.</li>
+          <li>X allows 200 country checks an hour, also while X is closed.</li>
+          <li>Hiding “Africa, country not given” leaves every country of Africa as it is.</li>
+          <li>Words count as whole words, in big or small letters.</li>
+          <li>Muting and blocking happen on X, so also on your phone: one account every 8 seconds while the browser is open.</li>
+          <li>On X, click the country under a name to hide it, or to always show that person.</li>
+        </ul>
       </details>
       <details data-find="bug broken error problem mistake help"><summary><span>Something wrong?</span></summary>
-        <p>On X, press Alt+W with the mouse on it. Or save a report of the last 200 posts, without their texts, your login or your whitelist. Read it before you post it in public.</p>
-        <div class="row"><button id="save-report">Save a report</button> <span id="report-result" role="status"></span></div>
+        <p>On X, press Alt+W with the mouse on it.</p>
+        <div class="row"><button id="save-report">Save a report</button> <span id="report-result" role="status">The last 200 posts, without texts, your login or your whitelist</span></div>
       </details>
     </section>
     <div id="offer" class="row" hidden></div>

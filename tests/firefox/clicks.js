@@ -422,8 +422,8 @@ async function fits() {
     }
     // Everything is found by the word a stranger would try, and nothing else is in the way.
     const find = words => f.page(w => { const i = document.querySelector('#find'); i.value = w; i.dispatchEvent(new Event('input')); return new Promise(r => setTimeout(() => r([...document.querySelectorAll('main .place, main .check, main .wide, main form, main li, main button, main summary, #search-result')].filter(e => e.checkVisibility()).map(e => e.innerText.replace(/\s+/g, ' ').trim())), 60)); }, words);
-    for (const [words, wanted] of Object.entries({ africa: /^Africa, country not given X says only “Africa”/, usa: /United States/, 'hide turkey': /Turkey/, curacao: /Curaçao/, 'west asia': /Middle East, country not given/, likes: /No numbers of likes/, 'for you': /Hide the “For you” tab/, nsfw: /sensitive/, bait: /Ragebait/, trump: /Politics/, 'x-posed': /X-Posed/,
-      whitelist: /Account/, stop: /home feed slows down/, faint: /Hidden posts are/, backup: /Save to a file/, broken: /Save a report/, topic_one: /@topic_one/, muted: /undo it/, undo: /undo it/ })) {
+    for (const [words, wanted] of Object.entries({ africa: /^Africa, country not given If you choose nothing: shown until every region of Africa is hidden/, usa: /United States/, 'hide turkey': /Turkey/, curacao: /Curaçao/, 'west asia': /Middle East, country not given/, likes: /No numbers of likes/, 'for you': /Hide the “For you” tab/, nsfw: /sensitive/, bait: /Ragebait/, trump: /Politics/, 'x-posed': /X-Posed/,
+      whitelist: /Account/, stop: /home feed slows down/, faint: /Hidden posts are/, backup: /Save to a file/, broken: /Save a report/, topic_one: /@topic_one/, muted: /undo it here/, undo: /undo it here/ })) {
       const seen = await find(words);
       assert.ok(seen.some(t => wanted.test(t)), `"${words}" finds ${seen.join(' | ')}`); assert.ok(seen.length <= 25, `"${words}" leaves ${seen.length} things`);
     }
@@ -451,7 +451,7 @@ async function wide() {
       await wait(4000);   // posts were hidden meanwhile, so the page has drawn its lists anew
       assert.equal(await f.page(() => document.activeElement.id), 'in-use', 'not the one somebody is just using');
       await f.openSettings();
-      assert.match(await f.page(() => document.querySelector('#left').textContent), /only a wide area. They still show/);
+      assert.match(await f.page(() => document.querySelector('#left').textContent), /Still shown, because X names no country/);
       await f.click('#left ~ [data-place=Africa] button'); await wait(250);
     });
     assert.equal(await left(), '5002,5003,5005,5006', '"Africa" is gone; Egypt and "North Africa" stay');
@@ -522,11 +522,17 @@ async function start() {
     await f.tab();   // in front, or Firefox asks nothing
     await page();
     assert.equal(await f.page(() => document.querySelectorAll('input').length), 0, 'and nothing is ticked');
+    // Read in five seconds: at most 40 words before "Details", all of it on a phone's screen without scrolling. The rest is folded, not lost.
+    await f.size(360, 640); await wait(300);
+    const at = await f.page(() => ({ words: document.querySelector('main').innerText.split(/\s+/).filter(w => /\w/.test(w)).length, room: innerHeight - document.querySelector('summary').getBoundingClientRect().bottom, sideways: document.documentElement.scrollWidth - innerWidth, folded: !document.querySelector('details').open, rest: document.querySelector('details').textContent }));
+    assert.ok(at.words <= 40 && at.room >= 0 && at.sideways <= 0 && at.folded, JSON.stringify(at));
+    for (const fact of [/One person runs it/, /IP address/, /Never sent/, /eXcise also adds to the list/, /wrong or old/, /X has to confirm/, /Firefox asks once more/, /change your mind/]) assert.match(at.rest, fact);
+    await f.size(1280);
     await f.click('#yes'); assert.match(await f.answerPrompt(false), /website content/i); await wait(300);
-    assert.match(await f.page(() => document.querySelector('#said').textContent), /off and nothing is sent/); assert.equal(await uses(), false);
+    assert.match(await f.page(() => document.querySelector('#said').textContent), /off, and nothing is sent/); assert.equal(await uses(), false);
     await page(); await f.click('#yes'); await f.answerPrompt(true); await wait(300);
     assert.match(await f.page(() => document.querySelector('#said').textContent), /The list is on/); assert.equal(await uses(), true);
-    await page(); assert.equal(await f.page(() => document.querySelector('#yes').textContent), 'Keep using the list');
+    await page(); assert.equal(await f.page(() => document.querySelector('#yes').textContent), 'Keep using it');
     const allowed = () => f.page(async () => JSON.stringify((await (window.wrappedJSObject ?? window).browser.permissions.getAll()).data_collection ?? []));
     assert.equal(await allowed(), '["websiteContent"]');
     await f.click('#no'); await wait(300); assert.equal(await allowed(), '[]', 'the permission is given back'); assert.equal(await uses(), false);
