@@ -123,6 +123,7 @@ async function pretendX({ windowMs = 900_000, perWindow = 50, site = SITE, style
   });
   await new Promise(r => proxy.listen(0, '127.0.0.1', r));
   x.cut = on => { offline = on; if (on) for (const s of open) s.destroy(); };
+  x.close = () => { proxy.close(); server.close(); for (const s of open) s.destroy(); };
   x.firefox = { ca: certs.ca, prefs: {
     'network.proxy.type': 1, 'network.proxy.ssl': '127.0.0.1', 'network.proxy.ssl_port': proxy.address().port,
     'network.stricttransportsecurity.preloadlist': false, 'security.cert_pinning.enforcement_level': 0,

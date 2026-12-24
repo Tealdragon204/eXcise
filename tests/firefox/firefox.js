@@ -15,7 +15,7 @@ function tempDir(name) {
 }
 
 // profile: a folder from an earlier start, to continue with it. ca: a certificate to trust, PEM.
-async function startFirefox({ profile = tempDir('firefox'), prefs = {}, ca } = {}) {
+async function startFirefox({ profile = tempDir('firefox'), prefs = {}, ca, browser = FIREFOX } = {}) {
   const port = 20_000 + Math.floor(Math.random() * 9000);
   const all = {
     'marionette.port': port, 'browser.shell.checkDefaultBrowser': false, 'browser.aboutwelcome.enabled': false, 'browser.startup.page': 0,
@@ -26,7 +26,7 @@ async function startFirefox({ profile = tempDir('firefox'), prefs = {}, ca } = {
     'extensions.webextensions.keepStorageOnUninstall': true, 'extensions.webextensions.keepUuidOnUninstall': true, ...prefs,
   };
   fs.writeFileSync(path.join(profile, 'user.js'), Object.entries(all).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('\n'));
-  const firefox = spawn(FIREFOX, ['--headless', '--no-remote', '--marionette', '--remote-allow-system-access', '--profile', profile], { stdio: 'ignore', env: { ...process.env, HOME: profile, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } });
+  const firefox = spawn(browser, ['--headless', '--no-remote', '--marionette', '--remote-allow-system-access', '--profile', profile], { stdio: 'ignore', env: { ...process.env, HOME: profile, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } });
 
   let socket;
   for (let i = 0; i < 100 && !socket; i++) {
@@ -73,6 +73,33 @@ async function startFirefox({ profile = tempDir('firefox'), prefs = {}, ca } = {
       const { value } = await send('WebDriver:FindElement', { using: 'css selector', value: selector });
       await send('WebDriver:ElementClick', { id: Object.values(value)[0] });
     },
+    // The mouse rests in the middle of it, as a person's would.
+    async hover(selector) {
+      await send('Marionette:SetContext', { value: 'content' });
+      const { value } = await send('WebDriver:FindElement', { using: 'css selector', value: selector });
+      await send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', actions: [{ type: 'pointerMove', origin: value, x: 0, y: 0 }] }] });
+    },
+    // Real key presses, wherever the focus is: 'Tab', 'Enter', 'Alt+w', or text to type.
+    async keys(...keys) {
+      const CODES = { Tab: '\uE004', Enter: '\uE007', Escape: '\uE00C', Space: ' ', Backspace: '\uE003', PageDown: '\uE00F', End: '\uE010', Home: '\uE011', Left: '\uE012', Up: '\uE013', Right: '\uE014', Down: '\uE015', Shift: '\uE008', Ctrl: '\uE009', Alt: '\uE00A' };
+      await send('Marionette:SetContext', { value: 'content' });
+      const press = key => { const all = /^\w+(\+\w+)+$/.test(key) ? key.split('+') : CODES[key] ? [key] : null; const one = k => CODES[k] ?? k; return all ? [...all.map(k => ({ type: 'keyDown', value: one(k) })), ...all.toReversed().map(k => ({ type: 'keyUp', value: one(k) }))] : [...key].flatMap(c => [{ type: 'keyDown', value: c }, { type: 'keyUp', value: c }]); };
+      await send('WebDriver:PerformActions', { actions: [{ type: 'key', id: 'keys', actions: keys.flatMap(press) }] });
+    },
+    // The size of the page's part of the window. A phone is about 390 wide, narrower than Firefox lets a window be, so the page gets a strip of it.
+    async size(width, height = 900) {
+      await f.browser((width, height) => {
+        const w = Services.wm.getMostRecentWindow('navigator:browser'), box = w.document.getElementById('tabbrowser-tabbox');
+        w.resizeTo(Math.max(width, 700), height + 200);
+        w.document.documentElement.style.setProperty('--page-width', width + 'px');
+        for (const b of w.gBrowser.browsers) { b.style.maxWidth = b.style.minWidth = width + 'px'; b.style.maxHeight = b.style.minHeight = height + 'px'; }
+      }, width, height);
+      await wait(200);
+    },
+    // Dark or light, for pages that follow the system's choice. LibreWolf tells pages "light" whatever it is (resistFingerprinting).
+    dark: on => f.browser(on => { Services.prefs.setIntPref('layout.css.prefers-color-scheme.content-override', on ? 0 : 1); }, on),
+    // Loads the add-on again from the folder, as after a change.
+    async reload() { await send('Marionette:SetContext', { value: 'chrome' }); await send('Addon:Install', { path: path.join(__dirname, '../..'), temporary: true }); },
     // A picture as PNG, base64: of one thing, or of what the window shows.
     async shot(selector, full = false) {
       await send('Marionette:SetContext', { value: 'content' });
