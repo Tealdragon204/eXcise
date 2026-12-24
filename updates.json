@@ -1,7 +1,18 @@
 {
   "addons": {
     "excise@tealdragon204": {
-      "updates": []
+      "updates": [
+        {
+          "version": "2.8.0",
+          "update_link": "https://raw.githubusercontent.com/Tealdragon204/eXcise/main/beta/excise-2.8.0.xpi",
+          "update_hash": "sha256:c012b3d68e893e31d2b386f5a483b5f292f1c1e2aa435f64a8f6f7e96ab9a27e",
+          "applications": {
+            "gecko": {
+              "strict_min_version": "142.0"
+            }
+          }
+        }
+      ]
     }
   }
 }
