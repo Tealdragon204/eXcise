@@ -49,7 +49,10 @@ function drawPlaces() {
     d.dataset.region = region;
     return [d];
   }));
-  $('areas').replaceChildren(...Object.entries(AREAS).filter(([a]) => a.toLowerCase().includes(find)).map(([a, regions]) =>
+  const areas = Object.entries(AREAS).filter(([a]) => a.toLowerCase().includes(find));
+  $('broad').hidden = !areas.length;
+  $('not-found').textContent = areas.length || $('regions').children.length ? '' : 'No place with that name.';
+  $('areas').replaceChildren(...areas.map(([a, regions]) =>
     el('label', { className: 'place', title: regions.join(', ') }, el('span', { textContent: a }), placeSelect(a, 'If all its regions are hidden'))));
 }
 

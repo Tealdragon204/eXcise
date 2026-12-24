@@ -1,9 +1,11 @@
 :root { color-scheme: light dark; --line: light-dark(#d5dbe0, #2f3539); --soft: light-dark(#55606a, #98a2ab); --accent: light-dark(#0b63a8, #6cb6ee); }
 * { box-sizing: border-box; }
-html { scroll-padding-top: 4rem; }
+html { scroll-padding-top: 6rem; }
 body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: light-dark(#fff, #14171a); color: light-dark(#14171a, #e8ebed); }
 header { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; padding: .75rem 1.5rem; background: inherit; border-bottom: 1px solid var(--line); }
-nav { display: flex; flex-wrap: wrap; gap: 1rem; margin-right: auto; }
+nav { display: flex; gap: .25rem; margin: 0 auto 0 -.5rem; }
+nav a { padding: .3rem .5rem; white-space: nowrap; }
+.switch { padding: .3rem 0; }
 a { color: var(--accent); }
 h1 { font-size: 1.1rem; margin: 0; }
 h2 { font-size: 1.25rem; margin: 0 0 .25rem; }
@@ -13,7 +15,7 @@ section { padding: 1.75rem 0; border-bottom: 1px solid var(--line); }
 section:last-child { border: 0; }
 p { margin: .25rem 0 1rem; color: var(--soft); max-width: 65ch; }
 .row { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; margin-bottom: 1rem; }
-select, input, textarea, button { font: inherit; padding: .3rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: light-dark(#fff, #1d2226); color: inherit; }
+select, input, textarea, button { font: inherit; min-height: 2.4rem; padding: .3rem .6rem; border: 1px solid var(--line); border-radius: 6px; background: light-dark(#fff, #1d2226); color: inherit; }
 textarea { display: block; width: 100%; margin-top: .4rem; resize: vertical; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -30,8 +32,22 @@ summary > span, .place > span { margin-right: auto; }
 .place { padding-left: 1.6rem; }
 .set { border-color: var(--accent); }
 .topic { padding: 1rem 0; border-top: 1px solid var(--line); }
-.check { display: block; padding: .2rem 0; }
-ul { list-style: none; margin: 0; padding: 0; max-height: 28rem; overflow-y: auto; }
-li { display: flex; gap: .75rem; align-items: baseline; padding: .5rem 0; border-top: 1px solid var(--line); }
+[type=checkbox] { min-height: 0; width: 1.1rem; height: 1.1rem; margin: 0; flex: none; accent-color: var(--accent); }
+.check, .switch { display: flex; align-items: center; gap: .6rem; }
+.check { min-height: 2.4rem; width: fit-content; }
+ul { list-style: none; margin: 0; padding: 0 .6rem 0 0; max-height: 28rem; overflow-y: auto; }
+li { display: flex; gap: .25rem .75rem; align-items: center; padding: .5rem 0; border-top: 1px solid var(--line); }
 li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+li > a { padding: .5rem; }
 small { color: var(--soft); display: block; }
+
+@media (max-width: 45rem) {
+  /* Name and switch in one line, the sections in a second one that can be pushed sideways. */
+  header { padding: .5rem 1rem 0; gap: 0 1rem; }
+  .switch { margin-left: auto; }
+  nav { order: 1; flex: 0 0 calc(100% + 2rem); margin: 0 -1rem; padding: 0 .5rem; overflow-x: auto; scrollbar-width: none; }
+  main { padding: 0 1rem 4rem; }
+  /* In a list the words get the whole width, what one can do stands under them. */
+  #hidden-posts li:has(div), #hidden-media li:has(div) { flex-wrap: wrap; justify-content: flex-end; }
+  #hidden-posts li > div, #hidden-media li > div { flex-basis: 100%; }
+}

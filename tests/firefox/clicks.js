@@ -350,4 +350,28 @@ async function updated() {
   } finally { await f.stop(); }
 }
 
-module.exports = { updated, kept, wrong, settings, tidy, menus, savesAll, odd, badAnswers, acting };
+// The settings page fits: nothing sideways, the header leaves the page alone, everything is large enough for a finger, and a search says what it found.
+async function fits() {
+  const { f, home } = await both();
+  try {
+    await home(); await f.openSettings();
+    for (const width of [390, 1280]) {
+      await f.size(width); await wait(200);
+      const { header, sideways, small, cut } = await f.page(() => {
+        const seen = [...document.querySelectorAll('nav a, button, select, input:not([type=checkbox]):not([type=file]), label.check, .switch, summary, li a')].filter(e => e.checkVisibility() && e.getClientRects().length);
+        const name = e => `${e.localName}#${e.id} ${(e.ariaLabel ?? e.textContent).slice(0, 25)} ${Math.round(e.getBoundingClientRect().height)}`;
+        return { header: document.querySelector('header').offsetHeight, sideways: document.documentElement.scrollWidth - innerWidth,
+          small: seen.filter(e => e.getBoundingClientRect().height < 32).map(name), cut: [...document.querySelectorAll('ul')].filter(u => u.scrollWidth > u.clientWidth).map(u => u.id) };
+      });
+      assert.ok(header <= 96, `the header takes ${header} pixels at ${width}`);
+      assert.deepEqual([sideways > 0, small, cut], [false, [], []], `at ${width}`);
+    }
+    for (const [words, found] of [['turk', ['Places', null]], ['afr', ['Places', 'Broad areas']], ['atlantis', ['Places', 'No place with that name.']]]) {
+      await f.page(w => { const i = document.querySelector('#find'); i.value = w; i.dispatchEvent(new Event('input')); }, words);
+      const text = await f.page(() => document.querySelector('#places').innerText);
+      assert.equal(/Broad areas/.test(text), found[1] === 'Broad areas', words); assert.equal(/No place with that name/.test(text), words === 'atlantis', words);
+    }
+  } finally { await f.stop(); }
+}
+
+module.exports = { fits, updated, kept, wrong, settings, tidy, menus, savesAll, odd, badAnswers, acting };
