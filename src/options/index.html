@@ -10,37 +10,31 @@
   <header>
     <h1>eXcise</h1>
     <nav aria-label="Sections">
-      <a href="#places">Places</a><a href="#whitelisted">Whitelist</a><a href="#topics">Topics</a><a href="#accounts">Known countries</a><a href="#page">X page</a><a href="#activity">Activity</a>
+      <a href="#places">Hide</a><a href="#whitelisted">Always show</a><a href="#page">X page</a><a href="#activity">Hidden so far</a><a href="#more">More</a>
     </nav>
     <label class="switch"><input type="checkbox" id="enabled"> On</label>
   </header>
   <main>
-    <section aria-label="Status">
-      <p id="problem" role="alert" hidden></p>
-      <dl id="status"></dl>
-    </section>
-
+    <p id="problem" role="alert" hidden></p>
     <section id="places">
-      <h2>Places</h2>
-      <p>An account counts as being from the app store country it connects through. If X shows none, its stated location is used, unless X marks that as unsure.</p>
-      <p>Muting and blocking also hide the posts. They happen on your X account, so they work on your phone too, one account every 8 seconds while Firefox is open. People you follow or whitelist are left alone. Everyone it touches is listed under Activity, with Undo.</p>
-      <div class="row">
-        <label>Hidden posts are <select id="action"><option value="hide">removed</option><option value="dim">dimmed</option></select></label>
-        <label>Labels show <select id="label"><option value="both">country and region</option><option value="country">country</option><option value="region">region</option></select></label>
-        <label>Find <input type="search" id="find" placeholder="Country or region"></label>
-      </div>
+      <h2>Hide</h2>
+      <p>People you follow are always shown.</p>
+      <h3>Places</h3>
+      <div id="chosen"></div>
+      <label class="wide"><span>Add a place</span> <input type="search" id="find" placeholder="Country or region"></label>
       <div id="regions"></div>
-      <div id="broad">
-        <h3>Broad areas</h3>
-        <p>For some accounts X names only a broad area, not a country.</p>
-        <div id="areas"></div>
-      </div>
       <p id="not-found" role="status"></p>
+      <h3>Topics</h3>
+      <div id="topic-list"></div>
+      <button id="add-topic">Add topic</button>
+      <h3>Everywhere</h3>
+      <label class="check"><input type="checkbox" id="hideRagebait"> Ragebait</label>
+      <label class="check"><input type="checkbox" id="hideSensitive"> Posts X marks as sensitive</label>
     </section>
 
     <section id="whitelisted">
-      <h2>Whitelist</h2>
-      <p>These accounts are always shown, and never muted or blocked, wherever they are from. So is everyone you follow. On X, you can also click the country under a name and choose “Always show”.</p>
+      <h2>Always show</h2>
+      <p>Besides everyone you follow. On X, click the country under a name to add somebody.</p>
       <form id="whitelist-add" class="row">
         <label>Account <input id="whitelist-name" placeholder="@name" spellcheck="false" autocomplete="off"></label>
         <button>Add</button>
@@ -49,50 +43,38 @@
       <ul id="whitelist"></ul>
     </section>
 
-    <section id="topics">
-      <h2>Topics</h2>
-      <p>One word or phrase per line. Put a pattern between slashes to use a regular expression, like <code>/libs?/</code>.</p>
-      <div id="topic-list"></div>
-      <button id="add-topic">Add topic</button>
-      <label class="check"><input type="checkbox" id="hideRagebait"> Hide ragebait, except from people I follow</label>
-      <p>Ragebait here means a post about a group of people, or one of your topics, that gets many replies for its likes. Hidden ones are listed under Activity.</p>
-      <label class="check"><input type="checkbox" id="hideSensitive"> Hide posts X marks as sensitive, except from people I follow</label>
-      <h3>Hidden videos, GIFs and photos</h3>
-      <p>To hide every post with a certain video, GIF or photo, click the country under the name on a post that has it. People you follow can still show it. Copies that someone uploaded anew are not recognized.</p>
-      <ul id="hidden-media"></ul>
-    </section>
-
-    <section id="accounts">
-      <h2>Known countries</h2>
-      <label class="check"><input type="checkbox" id="community"> Use the X-Posed community list</label>
-      <p>It knows millions of accounts and answers at once, so posts from blocked places are hidden before you see them. In return, eXcise adds the countries X tells it about strangers in your feed. So the list learns which accounts turn up there, but not whom you follow. Anyone can add to it, so eXcise still has X confirm the country before it mutes or blocks. <a href="https://github.com/xaitax/x-account-location-device" target="_blank" rel="noreferrer">About X-Posed</a></p>
-      <p>X allows only 200 country checks an hour. Save what eXcise has learned as a backup, or swap files with friends so nobody checks the same account twice. The file lists the accounts eXcise has come across, but not your settings or whom you muted. Load files only from people you trust.</p>
-      <div class="row">
-        <button id="save-accounts">Save to a file</button>
-        <label>Load a file <input type="file" id="load-accounts" accept=".json"></label>
-        <span id="accounts-result" role="status"></span>
-      </div>
-    </section>
-
     <section id="page">
       <h2>X page</h2>
-      <div class="row">
-        <label>The home feed ends <select id="stopAfter"><option value="0">never</option><option value="10">after 10 posts</option><option value="20">after 20 posts</option><option value="30">after 30 posts</option><option value="50">after 50 posts</option><option value="100">after 100 posts</option></select></label>
-        <label>Loading more takes <select id="stopWait"><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="300">5 minutes</option></select></label>
-      </div>
-      <p>At the end there is a button to load more. Reloading the page does not get around it. After half an hour without new posts, the count starts again.</p>
       <div id="cleanup"></div>
+      <label class="wide"><span>The home feed ends</span> <select id="stopAfter"><option value="0">never</option><option value="10">after 10 posts</option><option value="20">after 20 posts</option><option value="30">after 30 posts</option><option value="50">after 50 posts</option><option value="100">after 100 posts</option></select></label>
     </section>
 
     <section id="activity">
-      <h2>Activity</h2>
-      <h3>Muted and blocked</h3>
-      <ul id="acted"></ul>
-      <h3>Hidden posts</h3>
+      <h2>Hidden so far</h2>
       <ul id="hidden-posts"></ul>
-      <h3>Something wrong?</h3>
-      <p>Save a report and send it along with a link to the post and what you expected. It holds recent errors, your settings, and the last 200 posts that loaded, with their authors and why each was shown or hidden. It does not hold your login, the texts of posts or your whitelist. Read it before you post it in public.</p>
-      <div class="row"><button id="save-report">Save a report</button> <span id="report-result" role="status"></span></div>
+      <h3>Muted and blocked on X</h3>
+      <ul id="acted"></ul>
+    </section>
+
+    <section id="more">
+      <h2>More</h2>
+      <details><summary><span>Videos, GIFs and photos you hid</span></summary><ul id="hidden-media"></ul></details>
+      <details><summary><span>Learn countries faster</span></summary>
+        <label class="check"><input type="checkbox" id="community"> Use the X-Posed community list</label>
+        <p>It knows millions of accounts at once. In return, eXcise adds the countries X tells it about strangers in your feed, never whom you follow. <a href="https://github.com/xaitax/x-account-location-device" target="_blank" rel="noreferrer">About X-Posed</a></p>
+        <dl id="status"></dl>
+        <p>X allows 200 country checks an hour. A saved file spares a friend, or a new computer, from checking the same accounts again. Load files only from people you trust.</p>
+        <div class="row"><button id="save-accounts">Save to a file</button><label>Load a file <input type="file" id="load-accounts" accept=".json"></label><span id="accounts-result" role="status"></span></div>
+      </details>
+      <details><summary><span>How eXcise decides</span></summary>
+        <p>An account counts as being from the app store country it connects through. If X shows none, its stated location is used, unless X marks that as unsure.</p>
+        <p>Muting and blocking happen on your X account, so they work on your phone too, one account every 8 seconds while the browser is open. Everyone it touches is listed above, with Undo.</p>
+        <p>Ragebait is a post about a group of people, or one of your topics, that gets many replies for its likes.</p>
+      </details>
+      <details><summary><span>Something wrong?</span></summary>
+        <p>On X, press Alt+W with the mouse on it. Or save a report of the last 200 posts, without their texts, your login or your whitelist. Read it before you post it in public.</p>
+        <div class="row"><button id="save-report">Save a report</button> <span id="report-result" role="status"></span></div>
+      </details>
     </section>
   </main>
   <script src="../shared/countries.js"></script>

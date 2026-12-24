@@ -22,6 +22,9 @@ const options = (pairs, value) => pairs.map(([v, text]) => el('option', { value:
 
 const MODES = [['off', 'Show'], ['topics', 'Hide my topics'], ['all', 'Hide everything'], ['mute', 'Hide and mute'], ['block', 'Hide and block']];
 
+// A country can stay visible inside a hidden region; elsewhere "Show" just takes the place off the list.
+const insideHidden = name => !!settings.blocked[COUNTRY_DATA[name]?.region];
+
 function placeSelect(name, inherits) {   // inherits: what an unset choice means, or false
   const value = settings.blocked[name] ?? (inherits ? '' : 'off');
   const s = el('select', { ariaLabel: name }, ...options(inherits ? [['', inherits], ...MODES] : MODES, value));
@@ -30,30 +33,20 @@ function placeSelect(name, inherits) {   // inherits: what an unset choice means
   s.onclick = e => e.stopPropagation();
   s.onchange = async () => {
     paint();
-    settings = await ask({ type: 'place', name, mode: s.value === '' || (!inherits && s.value === 'off') ? null : s.value });
+    settings = await ask({ type: 'place', name, mode: s.value === 'off' && !insideHidden(name) ? null : s.value });
+    drawPlaces();
   };
   return s;
 }
 
+// Shown: the places the user chose, and below them whatever the search finds.
 function drawPlaces() {
-  const find = $('find').value.trim().toLowerCase();
-  const regions = Map.groupBy(Object.entries(COUNTRY_DATA), ([, d]) => d.region);
-  const open = new Set([...document.querySelectorAll('#regions details[open]')].map(d => d.dataset.region));
-  $('regions').replaceChildren(...[...regions].flatMap(([region, countries]) => {
-    const wholeRegion = region.toLowerCase().includes(find);
-    const list = countries.filter(([c]) => wholeRegion || c.toLowerCase().includes(find));
-    if (!list.length) return [];
-    const d = el('details', { open: find ? !wholeRegion : open.has(region) || countries.some(([c]) => settings.blocked[c]) },
-      el('summary', {}, el('span', { textContent: region }), placeSelect(region, false)),
-      ...list.map(([c, { flag }]) => el('label', { className: 'place' }, el('span', { textContent: `${flag} ${c}` }), placeSelect(c, 'Same as region'))));
-    d.dataset.region = region;
-    return [d];
-  }));
-  const areas = Object.entries(AREAS).filter(([a]) => a.toLowerCase().includes(find));
-  $('broad').hidden = !areas.length;
-  $('not-found').textContent = areas.length || $('regions').children.length ? '' : 'No place with that name.';
-  $('areas').replaceChildren(...areas.map(([a, regions]) =>
-    el('label', { className: 'place', title: regions.join(', ') }, el('span', { textContent: a }), placeSelect(a, 'If all its regions are hidden'))));
+  const find = $('find').value.trim().toLowerCase(), all = [...new Set(Object.values(COUNTRY_DATA).map(d => d.region)), ...Object.keys(COUNTRY_DATA), ...Object.keys(AREAS)];
+  const row = place => el('label', { className: 'place' }, el('span', { textContent: `${COUNTRY_DATA[place]?.flag ?? ''} ${place}`.trim() }), placeSelect(place, false));
+  const chosen = Object.keys(settings.blocked).sort((a, b) => all.indexOf(a) - all.indexOf(b)), found = find ? all.filter(p => p.toLowerCase().includes(find) && !chosen.includes(p)).slice(0, 8) : [];
+  $('chosen').replaceChildren(...(chosen.length ? chosen.map(row) : [el('p', { textContent: 'No place is hidden.' })]));
+  $('regions').replaceChildren(...found.map(row));
+  $('not-found').textContent = find && !found.length ? chosen.some(p => p.toLowerCase().includes(find)) ? 'It is in the list above.' : 'No place with that name.' : '';
 }
 
 // ── Whitelist ─────────────────────────────────────────────────────
@@ -78,13 +71,14 @@ async function addToWhitelist(e) {
 
 function drawTopics() {
   const change = (i, part) => save({ topics: settings.topics.map((t, n) => n === i ? { ...t, ...part } : t) });
+  const open = new Set([...document.querySelectorAll('#topic-list details')].flatMap((d, i) => d.open ? [i] : []));
   $('topic-list').replaceChildren(...settings.topics.map((t, i) => {
     const bad = t.words.filter(w => { const m = w.match(/^\/(.+)\/$/); return m && !usablePattern(m[1]); });
-    return el('div', { className: 'topic' },
+    return el('details', { open: open.has(i) || t.name === 'New topic' }, el('summary', {}, el('span', { textContent: t.name }), el('small', { textContent: `${t.words.length} words, ${t.scope === 'everyone' ? 'from everyone' : 'from hidden places'}` })),
       el('div', { className: 'row' },
         el('label', {}, 'Name ', el('input', { value: t.name, onchange: e => change(i, { name: e.target.value }) })),
         el('label', {}, 'Hide from ', el('select', { onchange: e => change(i, { scope: e.target.value }) },
-          ...options([['blocked', 'blocked places only'], ['everyone', 'everyone I don’t follow']], t.scope))),
+          ...options([['blocked', 'the places above'], ['everyone', 'everyone I don’t follow']], t.scope))),
         el('button', { textContent: 'Delete', onclick: async () => {
           if (!confirm(`Delete the topic "${t.name}" and its ${t.words.length} words?`)) return;
           await save({ topics: settings.topics.filter((_, n) => n !== i) });
@@ -107,16 +101,18 @@ function drawMedia() {
 // ── X page ────────────────────────────────────────────────────────
 
 const CLEANUP = {
-  hideWhatsHappening: 'Hide news, trends and sports', hideWhoToFollow: 'Hide Who to follow', hidePremiumUpsell: 'Hide Premium ads',
-  hideForYouTab: 'Hide For You and open Following instead', hideExploreButton: 'Hide Explore', hideComposeArea: 'Hide the post button and post box',
-  hideNotificationBadge: 'Hide the notification count', hideEngagementCounts: 'Hide like, repost and reply counts',
-  disableLikes: 'Turn off the like button', disableRetweets: 'Turn off the repost button', disableComments: 'Turn off the reply button',
-  disableBookmarks: 'Turn off the bookmark button',
+  'No ads, news or suggestions': ['hideWhatsHappening', 'hideWhoToFollow', 'hidePremiumUpsell'],
+  'Only people I follow: no For You, no Explore': ['hideForYouTab', 'hideExploreButton'],
+  'No counts: likes, replies, notifications': ['hideEngagementCounts', 'hideNotificationBadge'],
+  'Only reading: no posting, liking or replying': ['hideComposeArea', 'disableLikes', 'disableRetweets', 'disableComments', 'disableBookmarks'],
 };
 
 function drawCleanup() {
-  $('cleanup').replaceChildren(...Object.entries(CLEANUP).map(([k, text]) => el('label', { className: 'check' },
-    el('input', { type: 'checkbox', checked: !!settings.cleanup[k], onchange: e => save({ cleanup: { ...settings.cleanup, [k]: e.target.checked } }) }), ' ' + text)));
+  $('cleanup').replaceChildren(...Object.entries(CLEANUP).map(([text, keys]) => {
+    const on = keys.filter(k => settings.cleanup[k]).length;
+    return el('label', { className: 'check' }, el('input', { type: 'checkbox', checked: on === keys.length, indeterminate: on > 0 && on < keys.length,
+      onchange: e => save({ cleanup: { ...settings.cleanup, ...Object.fromEntries(keys.map(k => [k, e.target.checked])) } }) }), text);
+  }));
 }
 
 // ── Status and activity ───────────────────────────────────────────
@@ -175,7 +171,7 @@ async function drawStatus() {
 
 function drawSettings() {
   for (const id of ['enabled', 'hideRagebait', 'hideSensitive', 'community']) $(id).checked = settings[id];
-  for (const id of ['action', 'label', 'stopAfter', 'stopWait']) $(id).value = settings[id];
+  for (const id of ['stopAfter']) $(id).value = settings[id];
   drawPlaces(); drawWhitelist(); drawTopics(); drawMedia(); drawCleanup();
 }
 
@@ -197,8 +193,7 @@ async function refresh() {
     if (!on) { e.target.checked = false; browser.permissions.remove(CONSENT); }
     await save({ community: on });
   };
-  for (const id of ['action', 'label']) $(id).onchange = e => save({ [id]: e.target.value });
-  for (const id of ['stopAfter', 'stopWait']) $(id).onchange = e => save({ [id]: Number(e.target.value) });
+  for (const id of ['stopAfter']) $(id).onchange = e => save({ [id]: Number(e.target.value) });
   $('whitelist-add').onsubmit = addToWhitelist;
   $('save-accounts').onclick = async () => {
     const accounts = await ask({ type: 'exportAccounts' });

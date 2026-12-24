@@ -40,6 +40,16 @@ li { display: flex; gap: .25rem .75rem; align-items: center; padding: .5rem 0; b
 li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 li > a { padding: .5rem; }
 small { color: var(--soft); display: block; }
+.wide { display: flex; align-items: center; gap: .75rem; padding: .6rem 0; }
+.wide input { flex: 1; min-width: 0; }
+#places .place { padding-left: 0; border-top: 1px solid var(--line); }
+#places button, #chosen + .wide { margin-top: .25rem; }
+summary { min-height: 2.8rem; }
+summary small { display: inline; }
+details #status { margin-left: 1.4rem; }
+details > .row, details > textarea, details > p, details > dl, details > .check { margin-left: 1.4rem; }
+details > textarea { width: calc(100% - 1.4rem); margin-bottom: 1rem; }
+#regions .place:first-child { border-top-style: dashed; }
 
 @media (max-width: 45rem) {
   /* Name and switch in one line, the sections in a second one that can be pushed sideways. */

@@ -30,8 +30,8 @@ const SCENES = {
   async 'settings-places'({ f, settings }) { await settings(); await f.page(() => { document.querySelectorAll('#regions details').forEach((d, i) => { d.open = i === 1; }); }); return '#places'; },
   async 'settings-find'({ f, settings }) { await settings(); await f.page(() => { const i = document.querySelector('#find'); i.value = 'turk'; i.dispatchEvent(new Event('input')); }); return '#places'; },
   async 'settings-whitelist'({ settings }) { await settings(); return '#whitelisted'; },
-  async 'settings-topics'({ settings }) { await settings(); return '#topics'; },
-  async 'settings-countries'({ settings }) { await settings(); return '#accounts'; },
+  async 'settings-topics'({ settings }) { await settings(); return '#places'; },
+  async 'settings-countries'({ f, settings }) { await settings(); await f.page(() => document.querySelectorAll('#more details').forEach((d, i) => { d.open = i === 1; })); return '#more'; },
   async 'settings-page'({ settings }) { await settings(); return '#page'; },
   async 'settings-activity'({ settings }) { await settings(); return '#activity'; },
 };
