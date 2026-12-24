@@ -7,14 +7,14 @@
 
 const BREAK = 30 * 60_000;      // after so long without new posts, start afresh
 const PATIENCE = 5 * 60_000;    // X asks for more long before its reader gets there. Whoever reads for so long needs no slowing down
-const CURSORS_MAX = 100;
+const CURSORS_MAX = 100, LEFTOVERS_MAX = 20;   // pages; X only ever asks for the latest ones
 
 function createPortions({ now, sleep, size, wait, atEnd }) {
   let left = 0, last = -Infinity, portion = 0;
   const kinds = new Map();      // X's cursor -> 'Top' or 'Bottom': what a request with it asks for
   const over = new Map();       // Bottom cursor -> the entries that were too many when it was given out; they come first next time
   const waits = new Map();      // what is waited for -> the promise. A page asked for again, after an error or a reload, does not wait again from the start
-  const keep = (map, key, value) => { map.delete(key); map.set(key, value); if (map.size > CURSORS_MAX) map.delete(map.keys().next().value); };
+  const keep = (map, key, value, most = CURSORS_MAX) => { map.delete(key); map.set(key, value); if (map.size > most) map.delete(map.keys().next().value); };
   const fresh = () => { if (portion !== size() || now() - last >= BREAK) { portion = left = size(); last = now(); } };
   const log = [];               // for the report
   const note = what => { log.push({ time: now(), ...what }); if (log.length > 30) log.shift(); };
@@ -56,7 +56,7 @@ function createPortions({ now, sleep, size, wait, atEnd }) {
       left = Math.max(0, left);
       last = now();
       note({ what, given: n, posts: shown, kept: entries.length - n });
-      if (n < entries.length) keep(over, bottom, entries.slice(n)); else over.delete(bottom);
+      if (n < entries.length) keep(over, bottom, entries.slice(n), LEFTOVERS_MAX); else over.delete(bottom);
       return entries.slice(0, n);
     },
     state: () => ({ left, portion, waiting: waits.size, log: [...log] }),
