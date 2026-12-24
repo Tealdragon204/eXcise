@@ -438,12 +438,16 @@ function savesFor(post) {
   const thread = post.card ? threadOf(post, posts) : [], name = `${post.handle}-${post.id}`;
   const picture = (text, cards, filename) => ({ text, cards, filename: `${filename}.${hasImages(cards) ? 'jpg' : 'png'}` });
   const nth = f => (f.of > 1 ? ' ' + f.nth : '') + (f.id === post.id ? '' : ` from @${f.handle}`);
+  // One entry for each thing one can want, in the best quality; the smaller sizes and the MP4 of a GIF are left to `saveChoices`.
+  const what = f => (f.gif ? 'GIF' : 'Video') + nth(f), best = new Set();
+  const alone = saveChoices(post).filter(c => { const name = c.filename; return !best.has(name) && best.add(name); });
   return [
-    ...(post.card ? post.files.filter(canCombine) : []).map((file, i) => ({ text: `Save ${file.gif ? 'GIF' : 'video'}${nth(file)} with post${file.ms ? `, up to ${combinedMegabytes(file)} MB` : ''}`, file, card: post.card, filename: `${name}-post${i ? '-' + (i + 1) : ''}.mp4` })),
-    ...saveChoices(post),
-    ...post.files.filter(f => f.gif && canCombine(f)).map(file => ({ text: `Save GIF${nth(file)} as .gif`, file, gif: true, filename: `${file.handle}-${file.id}${file.nth > 1 ? '-' + file.nth : ''}.gif` })),
-    ...(post.card ? [picture('Save post as picture', [post.card], name)] : []),
-    ...(thread.length > 1 ? [picture(`Save thread as picture, ${thread.length} posts`, thread, `${name}-thread`)] : []),
+    ...post.files.flatMap((file, i) => [
+      ...(post.card && canCombine(file) ? [{ text: `${what(file)} with the post`, file, card: post.card, filename: `${name}-post${i ? '-' + (i + 1) : ''}.mp4` }] : []),
+      ...(file.gif && canCombine(file) ? [{ text: `${what(file)} alone`, file, gif: true, filename: `${file.handle}-${file.id}${file.nth > 1 ? '-' + file.nth : ''}.gif` }] : alone[i] ? [{ ...alone[i], text: `${what(file)} alone` }] : []),
+    ]),
+    ...(post.card ? [picture('Picture of the post', [post.card], name)] : []),
+    ...(thread.length > 1 ? [picture(`Picture of the thread, ${thread.length} posts`, thread, `${name}-thread`)] : []),
     ...(making ? [{ text: `Stop making ${making.filename}, ${making.percent}% done`, stop: true }] : []),
   ];
 }
