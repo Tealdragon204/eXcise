@@ -1,0 +1,184 @@
+{
+ "said": "",
+ "site": "old",
+ "post": {
+  "id": "9000"
+ },
+ "fromX": {
+  "op": "HomeTimeline",
+  "item": {
+   "tweet_results": {
+    "result": {
+     "rest_id": "9000",
+     "core": {
+      "user_results": {
+       "result": {
+        "rest_id": "9001",
+        "avatar": {
+         "image_url": "https://pbs.twimg.com/media/x.png"
+        },
+        "core": {
+         "screen_name": "person1",
+         "name": "xxx"
+        },
+        "location": {
+         "location": ""
+        },
+        "relationship_perspectives": {
+         "following": false
+        },
+        "is_blue_verified": true
+       }
+      }
+     },
+     "legacy": {
+      "full_text": "xxxx xxxxxxx! x xxxxx xxxx xxxx x xxxxx xxxxx.",
+      "created_at": "Tue Dec 22 12:00:00 +0000 2026",
+      "possibly_sensitive": false,
+      "reply_count": 3,
+      "favorite_count": 41,
+      "retweet_count": 2
+     }
+    }
+   }
+  }
+ },
+ "accounts": {
+  "person1": {
+   "known": true,
+   "source": "Canada App Store",
+   "account_based_in": "Canada",
+   "shared": false,
+   "at": 1
+  }
+ },
+ "settings": {
+  "enabled": true,
+  "action": "hide",
+  "label": "both",
+  "hideRagebait": true,
+  "hideSensitive": true,
+  "blocked": {},
+  "topics": [
+   {
+    "name": "Politics",
+    "scope": "blocked",
+    "words": [
+     "trump",
+     "biden",
+     "kamala",
+     "vance",
+     "maga",
+     "republican",
+     "republicans",
+     "gop",
+     "democrat",
+     "democrats",
+     "liberal",
+     "liberals",
+     "leftist",
+     "leftists",
+     "conservatives",
+     "right wing",
+     "left wing",
+     "far right",
+     "far left",
+     "congress",
+     "senate",
+     "election",
+     "elections",
+     "immigrant",
+     "immigrants",
+     "immigration",
+     "deport",
+     "deported",
+     "deportation",
+     "fascist",
+     "fascism",
+     "communist",
+     "communism",
+     "socialism",
+     "woke",
+     "antifa",
+     "white people",
+     "black people",
+     "the west",
+     "western civilization",
+     "islam",
+     "muslims",
+     "christians",
+     "jews",
+     "zionist",
+     "zionists",
+     "israel",
+     "palestine",
+     "gaza",
+     "abortion",
+     "gun control",
+     "racist",
+     "racism"
+    ]
+   },
+   {
+    "name": "Gender war",
+    "scope": "blocked",
+    "words": [
+     "men are",
+     "all men",
+     "women are",
+     "all women",
+     "modern women",
+     "modern men",
+     "western women",
+     "western men",
+     "white women",
+     "white men",
+     "feminist",
+     "feminists",
+     "feminism",
+     "misogyny",
+     "misogynist",
+     "misogynistic",
+     "misandry",
+     "patriarchy",
+     "toxic masculinity",
+     "red pill",
+     "redpill",
+     "incel",
+     "incels",
+     "body count",
+     "high value man",
+     "high value men",
+     "high value woman",
+     "high value women",
+     "alpha male",
+     "simp",
+     "simps",
+     "gold digger",
+     "gold diggers",
+     "male loneliness",
+     "trad wife",
+     "tradwife",
+     "50/50",
+     "split the bill"
+    ]
+   }
+  ],
+  "whitelist": [
+   "person1"
+  ],
+  "hiddenMedia": []
+ },
+ "page": {
+  "width": 1200,
+  "dark": false
+ },
+ "expect": {
+  "verdict": "show",
+  "reason": null,
+  "labels": [
+   "🇨🇦 Canada · North America"
+  ],
+  "saveButton": true
+ }
+}

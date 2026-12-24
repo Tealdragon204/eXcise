@@ -112,7 +112,7 @@ async function pretendX({ windowMs = 900_000, perWindow = 50, site = SITE, style
       if (q.method === 'POST') x.sent.push([url.pathname, body]);
       if (is('/i/api/')) return say({});
       r.writeHead(200, { 'content-type': 'text/html', 'set-cookie': ['ct0=abc; Path=/; Secure; Max-Age=99999', 'twid=u%3D42; Path=/; Secure; Max-Age=99999'] });
-      r.end(pageHtml({ NEW, auto, feed, style: style && Object.keys(style).find(a => a.endsWith('.css')) }));
+      r.end(pageHtml({ NEW, auto, feed, markup: x.markup, style: style && Object.keys(style).find(a => a.endsWith('.css')) }));
     });
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));

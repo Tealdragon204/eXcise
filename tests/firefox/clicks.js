@@ -308,6 +308,7 @@ async function wrong() {
     await wait(400);
     await f.keys('Tab', 'Tab', 'Enter');   // "Throw away"
     await until('it to be gone', () => reports().length === 1);
+    if (process.env.KEEP_REPORTS) fs.cpSync(dir, process.env.KEEP_REPORTS, { recursive: true });
     // A post that was hidden, from the list under Activity.
     await inSettings(async () => {
       await f.openSettings(); await wait(400);
@@ -321,4 +322,15 @@ async function wrong() {
   } finally { await f.stop(); }
 }
 
-module.exports = { wrong, settings, tidy, menus, savesAll, odd, badAnswers, acting };
+// Reports that became tests (tools/report.js --keep): each is judged and drawn as it should be.
+async function kept() {
+  const dir = path.join(__dirname, '../reports'), { replay } = require('../../tools/report');
+  for (const n of fs.existsSync(dir) ? fs.readdirSync(dir).filter(n => n.endsWith('.json')) : []) {
+    const r = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'));
+    if (r.site !== (NEW ? 'new' : 'old')) continue;
+    const { verdict, reason, labels, saveButton } = await replay(r, { browser: process.env.FIREFOX });
+    assert.deepEqual({ verdict, reason, labels, saveButton }, r.expect, n);
+  }
+}
+
+module.exports = { kept, wrong, settings, tidy, menus, savesAll, odd, badAnswers, acting };

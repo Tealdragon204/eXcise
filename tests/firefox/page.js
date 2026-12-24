@@ -17,6 +17,7 @@ function drawing(NEW, ICONS) {
   const icon = (name, size = '') => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="${name === 'more' ? 4 : 1.8}" stroke-linecap="round" ${size}><path d="${ICONS[name]}"/></svg>`;
   const short = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'K' : String(n);
   const read = t => {
+    t = t.tweet ?? t;
     const user = t.core?.user_results?.result ?? {}, d = t.details ?? t.legacy ?? {}, c = t.counts ?? t.legacy ?? {};
     const card = t.card?.legacy, values = Object.fromEntries((Array.isArray(card?.binding_values) ? card.binding_values : []).map(b => [b.key, b.value.string_value ?? b.value.image_value?.url]));
     return {
@@ -101,7 +102,8 @@ const OLD_CSS = `
   .o-card { border: 1px solid var(--line); border-radius: 16px; margin-top: 12px; padding: 12px 16px; } .o-card h2 { font-size: 20px; margin: 0 0 12px; } @media (max-width: 1100px) { [data-testid=sidebarColumn] { display: none; } } @media (max-width: 500px) { .o-nav { display: none; } }`;
 
 // NEW: X's stylesheet address, or null to do without. auto: loads the feed by itself, as X does; the tests call load() when they want.
-function pageHtml({ NEW, style, auto, feed }) {
+// markup: X's own, of single posts, from a report: { id: html }. It is drawn instead of ours.
+function pageHtml({ NEW, style, auto, feed, markup = {} }) {
   const icon = name => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8"><path d="${ICONS[name]}"/></svg>`;
   const tab = (name, id, on) => NEW ? `<button role="tab" data-pinned-timeline="${id}" aria-selected="${on}" class="relative flex flex-1 cursor-pointer items-center justify-center whitespace-nowrap py-4 text-center text-body px-4 ${on ? 'font-bold text-primary' : 'font-medium text-secondary'}">${name}</button>` : `<div role="presentation"><a role="tab" href="#${id}" aria-selected="${on}">${name}</a></div>`;
   const trends = ['Something people talk about', 'Another trend', 'A third one'].map(t => `<p>${t}</p>`).join('');
@@ -128,12 +130,14 @@ function pageHtml({ NEW, style, auto, feed }) {
   const find = json => { for (const v of Object.values(json)) if (v && typeof v === 'object') { const f = Array.isArray(v.instructions) ? v.instructions : find(v); if (f) return f; } };
   const postsIn = json => find(json).flatMap(i => i.entries ?? []).flatMap(e => e.content.items?.map(i => i.item) ?? [e.content]).filter(c => c.itemContent?.tweet_results).map(c => c.itemContent.tweet_results.result);
   // A repost comes as a post of whoever shared it, with the real one inside.
-  const row = (t, n) => { const inner = (t.legacy?.retweeted_status_result ?? t.legacy?.retweeted_status_results)?.result, cell = draw(inner ?? t, n, { opened: (inner ?? t).rest_id === opened, repostedBy: inner && (t.core.user_results.result.core.name ?? t.core.user_results.result.core.screen_name) }); return cell; };
+  const MARKUP = ${JSON.stringify(markup).replace(/</g, '\\u003c')};
+  const reported = id => { const t = document.createElement('template'); t.innerHTML = MARKUP[id]; const cell = t.content.firstElementChild; cell.removeAttribute('style'); for (const e of [cell, ...cell.querySelectorAll('*')]) e.removeAttribute('data-excise'); cell.querySelectorAll('[class^=excise]').forEach(e => e.remove()); return document.adoptNode(cell); };
+  const row = (t, n) => { if (MARKUP[(t.tweet ?? t).rest_id]) return reported((t.tweet ?? t).rest_id); const inner = (t.legacy?.retweeted_status_result ?? t.legacy?.retweeted_status_results)?.result, cell = draw(inner ?? t, n, { opened: (inner ?? t).rest_id === opened, repostedBy: inner && (t.core.user_results.result.core.name ?? t.core.user_results.result.core.screen_name) }); return cell; };
   window.load = async () => {
     const start = performance.now(), posts = postsIn(await get(''));
     const took = Math.round(performance.now() - start);
     for (const p of posts) feed.append(row(p, feed.children.length));
-    return { took, handles: posts.map(p => p.core.user_results.result.core.screen_name) };
+    return { took, handles: posts.map(p => (p.tweet ?? p).core.user_results.result.core.screen_name) };
   };
   // Like X's own list: only posts near the screen exist, each at a fixed place, and more are fetched near the end.
   // uneven: X takes a post for 250 pixels until it has drawn it, then moves everything below and scrolls along.
