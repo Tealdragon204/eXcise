@@ -7,7 +7,7 @@ const OUT_WIDTH = 1080, OUT_HEIGHT_MAX = 2048;   // the most that phones of any 
 const PHONE_TALL = Math.floor(OUT_HEIGHT_MAX * PHONE_WIDTH / OUT_WIDTH);
 const LARGE_ENOUGH = .7;   // of the full width: a video this wide may stay next to its post
 const COMBINE_MAX = 10 * 60_000;   // longer ones take many minutes and are too large for chat apps
-const VIDEO_BITS = 3, BITRATE_MAX = 12e6, BITS_MAX = 3.2e9;   // bits a second for each pixel at least; a second at most; for all of it at most
+const BITRATE_MIN = 1.5e6, BITRATE_MAX = 12e6, BITS_MAX = 3.2e9;   // a second at least and at most, and for all of it at most
 const OUT_CODEC = 'avc1.42e02a';   // baseline H.264: plays everywhere, and never reorders frames, which writeMp4 counts on
 let hasEncoder = false;
 if (typeof VideoEncoder === 'function' && typeof VideoDecoder === 'function')
@@ -190,9 +190,9 @@ async function combineVideo(card, file, dark, onProgress, stopped = () => false,
     try { encoder.encode(out, { keyFrame }); } finally { out.close(); }
   };
   try {
-    // Twice the source's own rate: what is encoded a second time needs more to look the same.
+    // Three times the source's own rate: what is encoded a second time, larger and in a simpler way, needs more to look the same.
     encoder.configure({ codec: OUT_CODEC, width, height, framerate: total / seconds, avc: { format: 'avc' },
-      bitrate: Math.round(Math.min(Math.max(width * height * VIDEO_BITS, 2 * bitrate), BITRATE_MAX, BITS_MAX / (seconds + wait))) });
+      bitrate: Math.round(Math.min(Math.max(BITRATE_MIN, 3 * bitrate), BITRATE_MAX, BITS_MAX / (seconds + wait))) });
 
     const STEP = 1e5;   // ten pictures a second while nothing moves
     let start = 0;
