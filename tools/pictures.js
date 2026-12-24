@@ -27,11 +27,14 @@ const SCENES = {
   async 'end-waiting'({ f }) { await f.click('.excise-end button'); await wait(500); },
   async opened({ f, x }) { x.replies = POSTS.slice(0, 4).map((p, i) => ({ ...p, id: `90${i}` })); await f.open('https://x.com/video_maker/status/1005'); await wait(1500); },
   async 'settings-top'({ settings }) { await settings(); },
-  async 'settings-places'({ f, settings }) { await settings(); await f.page(() => { document.querySelectorAll('#regions details').forEach((d, i) => { d.open = i === 1; }); }); return '#places'; },
-  async 'settings-find'({ f, settings }) { await settings(); await f.page(() => { const i = document.querySelector('#find'); i.value = 'turk'; i.dispatchEvent(new Event('input')); }); return '#places'; },
+  async 'settings-all-places'({ f, settings }) { await settings(); await f.page(async () => { document.querySelector('#all-places').open = true; await new Promise(r => setTimeout(r, 200)); document.querySelectorAll('#regions details')[1].open = true; }); return '#places'; },
+  async 'settings-find-place'({ settings, find }) { await settings(); await find('africa'); },
+  async 'settings-find-word'({ settings, find }) { await settings(); await find('crypto'); },
+  async 'settings-find-setting'({ settings, find }) { await settings(); await find('for you'); },
   async 'settings-whitelist'({ settings }) { await settings(); return '#whitelisted'; },
-  async 'settings-topics'({ settings }) { await settings(); return '#places'; },
-  async 'settings-countries'({ f, settings }) { await settings(); await f.page(() => document.querySelectorAll('#more details').forEach((d, i) => { d.open = i === 1; })); return '#more'; },
+  async 'settings-more'({ f, settings }) { await settings(); await f.page(() => document.querySelectorAll('#more details').forEach(d => { d.open = true; })); return '#more'; },
+  async start({ own }) { await own('start'); },
+  async panel({ f, own, home, x }) { x.posts = [...POSTS, ...HIDDEN]; await home(); await own('panel'); await f.size(352, 640); },
   async 'settings-page'({ settings }) { await settings(); return '#page'; },
   async 'settings-activity'({ settings }) { await settings(); return '#activity'; },
 };
@@ -60,6 +63,8 @@ async function takeSet({ dir, browser, site, only, style, looks = ['light', 'dar
             async home() { await f.open(X); await f.size(w); for (let i = 0; i < 30 && await f.page(() => !document.querySelector('.excise-save, .excise-label')); i++) await wait(100); await wait(500); },
             to: id => f.page(s => { document.querySelector(s).scrollIntoView({ block: 'center' }); return new Promise(r => setTimeout(r, 250)); }, post(id)),
             async settings() { await f.openSettings(); await f.size(w); },
+            find: words => f.page(w => { const i = document.querySelector('#find'); i.value = w; i.dispatchEvent(new Event('input')); }, words),
+            async own(page) { await f.openSettings(); await f.page(p => { location.href = `../${p}/index.html`; }, page).catch(() => {}); await wait(700); await f.size(w); },
           };
           const what = await prepare(how);
           await wait(250);

@@ -2,11 +2,11 @@
 
 A Firefox extension for a calmer X feed.
 
-- Hides posts by where the account really connects from, by country, region or broad area.
+- Hides posts by where the account really connects from, by country or region. Where X names only a wide area such as “Africa”, that is a choice of its own.
 - Checks quoted and reposted accounts too, not only who shares them.
 - Hides posts on topics you choose, from everyone or only from places you blocked.
 - Keeps checking and muting on its own while Firefox is open, also with X closed, and goes on after a restart.
-- Can ask the [X-Posed](https://github.com/xaitax/x-account-location-device) community list, which knows millions of accounts. eXcise also adds what X tells it about strangers in your feed. Off by default, because the list learns which accounts turn up there. Muting and blocking still wait for X's own answer.
+- Can ask the [X-Posed](https://github.com/xaitax/x-account-location-device) community list, which knows millions of accounts. eXcise also adds what X tells it about strangers in your feed. eXcise asks once, at the start, whether you want that, because the list learns which accounts turn up there. Muting and blocking still wait for X's own answer.
 - Remembers every answer, and can save them to a file for friends to load, so nobody checks the same account twice.
 - Hides ragebait: posts about groups of people, or your topics, that get many replies for their likes. No word list to keep up.
 - Can hide posts X marks as sensitive.
@@ -23,7 +23,7 @@ People you follow are never hidden, muted or blocked.
 
 1. Open `about:debugging#/runtime/this-firefox`.
 2. Choose **Load Temporary Add-on** and pick `manifest.json`.
-3. Click the eXcise toolbar button to choose places and topics.
+3. A page asks whether to use the X-Posed list. After that, the eXcise toolbar button shows what was hidden on the page and lets you hide the places in front of you; **All settings** has the rest, with one search over everything.
 
 Firefox removes temporary add-ons when it closes. To keep eXcise installed, Mozilla has to sign it.
 
@@ -39,7 +39,7 @@ Install a newer file the same way; settings and known accounts are kept. LibreWo
 
 On X, press **Alt+W** with the mouse on what is wrong, or right-click it and choose **Something is wrong here**. A small box takes a sentence about it. The file goes to `Downloads/eXcise` on your computer and nowhere else. It holds the post with its picture, what X said about it, and why eXcise decided as it did, but no login.
 
-For anything that is not about one post, open the settings and choose **Save a report** under Activity. Send it with a link to the post and what you expected. It holds no login and no post texts, but it does name accounts from your feed, so read it before posting it in public.
+For anything that is not about one post, open the settings and choose **Save a report** under More, “Something wrong?”. Send it with a link to the post and what you expected. It holds no login and no post texts, but it does name accounts from your feed, so read it before posting it in public.
 
 ## Install for good
 

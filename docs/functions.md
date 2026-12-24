@@ -5,12 +5,13 @@ Keep this current: a new function gets a line, and a line without a test is a ga
 
 | Function | Real | Rules | Live | Open |
 |---|---|---|---|---|
-| Hide by country, region, broad area | list, settings | rules, feed, background | – | real answers of X in the signed-in feed |
+| Hide by country, region | list, settings | rules, feed, background | – | real answers of X in the signed-in feed |
+| Hide accounts X names only a wide area for (“Africa”) | wide, menus | rules, background | – | all 17 names: 5 were seen on X, the others come from X-Posed's public code |
 | Hide my topics; words and patterns | settings, kept | rules | – | – |
 | Ragebait, sensitive posts | list, settings | rules | – | whether the numbers fit real feeds (taste) |
 | Hide a video, GIF or photo everywhere | menus | rules, background | – | – |
 | Quoted and reposted accounts | list, menus | background | – | – |
-| Dimmed instead of removed | settings, pictures | content | – | – |
+| Faint instead of gone | settings, pictures | content | – | – |
 | Label under the name, seven kinds | badAnswers, odd, pictures | background | feed, community, post | home feed |
 | Menu under the label, mouse and keyboard | menus | – | opened | home feed |
 | Whitelist: add, several at once, remove | settings, menus, consent | background | – | – |
@@ -24,6 +25,9 @@ Keep this current: a new function gets a line, and a line without a test is a ga
 | End of the feed, wait, load more | end, rounds, edges | portions | – | **the real home feed, both tabs** |
 | Twelve switches for X's page | tidy | content | trends card | **sidebar, tabs, post box, menu of the signed-in new X** |
 | Settings page: every control | settings (fails if a control has no test), fits | – | – | – |
+| Search over all settings, places, words, accounts | settings, fits (18 words a stranger would try) | – | – | – |
+| Panel under the toolbar button | panel (opens the real one; clicks in a tab) | background | – | the signed-in feed |
+| First page: one question about the X-Posed list, asked once | start, consent | background | – | – |
 | Activity: reasons, Undo, Not right | acting, wrong | rules, background | – | – |
 | Accounts saved to and loaded from a file | settings | background | – | – |
 | Save a report (settings) | settings | background | – | – |
