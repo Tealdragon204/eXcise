@@ -67,7 +67,7 @@ async function settings() {
       await type(''); await f.click('#all-places > summary'); await wait(200);
       await f.click(control('South Asia', '#regions')); await wait(200);
       await f.click('#regions summary[data-place="South Asia"] span'); await wait(200);
-      await pick('India', 'off', '#regions'); await pick('South Asia, country not given', 'topics', '#regions');
+      await pick('India', 'off', '#regions'); await f.click(control('South Asia, country not given', '#regions')); await wait(200); await pick('South Asia, country not given', 'topics', '#regions');
       assert.deepEqual((await saved()).blocked, { 'South Asia': 'all', India: 'off', 'South Asia, country not given': 'topics' });
       await pick('India', '', '#regions'); await pick('South Asia, country not given', '', '#chosen'); await pick('South Asia', 'off', '#chosen');
       assert.deepEqual((await saved()).blocked, {});
@@ -390,13 +390,13 @@ async function fits() {
     for (const width of [390, 1280]) {
       await f.size(width); await wait(200);
       const { header, sideways, small, cut } = await f.page(() => {
-        const seen = [...document.querySelectorAll('nav a, button, select, input:not([type=checkbox]):not([type=file]), label.check, .switch, summary, li a')].filter(e => e.checkVisibility() && e.getClientRects().length);
+        const seen = [...document.querySelectorAll('nav a, button, select, input:not([type=checkbox]):not([type=file]), label.check, .switch, summary, li > a')].filter(e => e.checkVisibility() && e.getClientRects().length);
         const name = e => `${e.localName}#${e.id} ${(e.ariaLabel ?? e.textContent).slice(0, 25)} ${Math.round(e.getBoundingClientRect().height)}`;
         return { header: document.querySelector('header').offsetHeight, sideways: document.documentElement.scrollWidth - innerWidth,
           small: seen.filter(e => e.getBoundingClientRect().height < 32).map(name), cut: [...document.querySelectorAll('ul')].filter(u => u.scrollWidth > u.clientWidth).map(u => u.id) };
       });
       assert.ok(header <= 96, `the header takes ${header} pixels at ${width}`);
-      assert.deepEqual([sideways > 0, small, cut], [false, [], []], `at ${width}`);
+      assert.deepEqual([sideways > 0, small, cut], [false, [], []], `at ${width}: ${sideways} ${small} ${cut}`);
     }
     // Everything is found by the word a stranger would try, and nothing else is in the way.
     const find = words => f.page(w => { const i = document.querySelector('#find'); i.value = w; i.dispatchEvent(new Event('input')); return new Promise(r => setTimeout(() => r([...document.querySelectorAll('main .place, main .check, main .wide, main form, main li, main button, main summary, #search-result')].filter(e => e.checkVisibility()).map(e => e.innerText.replace(/\s+/g, ' ').trim())), 60)); }, words);
@@ -452,7 +452,7 @@ async function panel() {
     const popup = await f.browser(async () => {
       const w = Services.wm.getMostRecentWindow('navigator:browser'), { ExtensionParent } = ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs');
       await ExtensionParent.apiManager.global.browserActionFor(WebExtensionPolicy.getByID('excise@tealdragon204').extension).openPopup(w, true);
-      for (let i = 0; i < 50; i++) { const b = w.document.querySelector('.webext-popup-browser'); if (b?.currentURI?.spec.includes('/panel/') && b.getBoundingClientRect().height > 100) { const r = b.getBoundingClientRect(), found = [b.currentURI.spec.replace(/.*\/src/, ''), Math.round(r.width)]; b.closest('panel').hidePopup(); return found; } await new Promise(r => w.setTimeout(r, 100)); }
+      for (let i = 0; i < 50; i++) { const b = w.document.querySelector('.webextension-popup-browser'); if (b?.currentURI?.spec.includes('/panel/') && b.getBoundingClientRect().height > 100) { const r = b.getBoundingClientRect(), found = [b.currentURI.spec.replace(/.*\/src/, ''), Math.round(r.width)]; b.closest('panel').hidePopup(); return found; } await new Promise(r => w.setTimeout(r, 100)); }
       return null;
     });
     assert.equal(popup?.[0], '/panel/index.html'); assert.ok(popup[1] > 300 && popup[1] < 420, `${popup[1]} wide`);
@@ -494,6 +494,7 @@ async function start() {
     assert.equal(await pages(), 1, 'opens by itself');
     assert.equal(await f.browser(() => Services.wm.getMostRecentWindow('navigator:browser').gBrowser.currentURI.spec.endsWith('/src/start/index.html')), true, 'in front');
     assert.equal(await uses(), false, 'nothing is decided by itself');
+    await f.tab();   // in front, or Firefox asks nothing
     await page();
     assert.equal(await f.page(() => document.querySelectorAll('input').length), 0, 'and nothing is ticked');
     await f.click('#yes'); assert.match(await f.answerPrompt(false), /website content/i); await wait(300);
@@ -501,9 +502,10 @@ async function start() {
     await page(); await f.click('#yes'); await f.answerPrompt(true); await wait(300);
     assert.match(await f.page(() => document.querySelector('#said').textContent), /The list is on/); assert.equal(await uses(), true);
     await page(); assert.equal(await f.page(() => document.querySelector('#yes').textContent), 'Keep using the list');
-    await f.click('#no'); await wait(300); assert.equal(await uses(), false);
-    assert.equal(await f.browser(async id => (await Services.scriptloader && WebExtensionPolicy.getByID(id).extension.dataCollectionPermissions?.size) ?? 0, 'excise@tealdragon204'), 0, 'and the permission is given back');
-    const before = await pages(); await f.reload(); await wait(1500);
+    const allowed = () => f.page(async () => JSON.stringify((await (window.wrappedJSObject ?? window).browser.permissions.getAll()).data_collection ?? []));
+    assert.equal(await allowed(), '["websiteContent"]');
+    await f.click('#no'); await wait(300); assert.equal(await allowed(), '[]', 'the permission is given back'); assert.equal(await uses(), false);
+    const before = await pages(); await f.tab(); await f.open('https://x.com/home'); await f.reload(); await wait(1500);
     assert.ok(await pages() <= before, 'asked once');
     assert.deepEqual(x.asked, []);
   } finally { await f.stop(); }

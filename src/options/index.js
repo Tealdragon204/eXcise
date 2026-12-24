@@ -287,8 +287,10 @@ async function refresh() {
     drawStatus();
   };
   $('find').oninput = search;
-  $('find').onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); endSearch(); } };
-  addEventListener('keydown', e => { if (e.key === '/' && !e.target.closest('input, textarea, select')) { e.preventDefault(); $('find').focus(); } });
+  addEventListener('keydown', e => {
+    if (e.key === 'Escape' && $('find').value) { e.preventDefault(); endSearch(); $('find').focus(); }
+    if (e.key === '/' && !e.target.closest('input, textarea, select')) { e.preventDefault(); $('find').focus(); }
+  });
   document.querySelector('nav').onclick = endSearch;   // before the page goes there
   $('all-places').ontoggle = drawPlaces;
   $('add-word').onsubmit = async e => {
