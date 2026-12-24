@@ -26,7 +26,8 @@ const SCENES = {
   async dimmed({ f, home, set, x }) { x.posts = [...HIDDEN, ...POSTS]; await set({ action: 'dim' }); await home(); },
   // The end of the feed: only X's own loading sign, nothing of eXcise's. Another number each time, or the portion of the last scene would go on.
   async 'end-of-feed'({ f, home, set, x }) {
-    x.posts = Array.from({ length: 60 }, (_, i) => ({ ...POSTS[i % 4], id: String(3000 + i) }));
+    const short = POSTS.filter(p => !p.media && !p.quotes && !p.card && !p.article && (p.text ?? '').length < 90);   // the endless list has rows of 300 pixels
+    x.posts = Array.from({ length: 60 }, (_, i) => ({ ...short[i % short.length], id: String(3000 + i) }));
     await set({ stopAfter: 0 }); await f.open('about:blank'); await set({ stopAfter: 10 + ends++, stopWait: 300, stopAround: 0 }); await home();
     await f.page(() => { (window.wrappedJSObject ?? window).eval('endless()'); }); await wait(600);
     for (let i = 0; i < 4; i++) { await f.page(() => scrollTo(0, 1e7)); await wait(250); }
