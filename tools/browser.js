@@ -131,7 +131,7 @@ async function signin() {
   const dir = folder(`${how.firefox ? 'firefox' : 'librewolf'}-live`);
   writePrefs(dir, { 'marionette.port': 0 });
   console.log('A window opens. Sign in the TEST account there and close the window. Nothing controls it, and Claude does not see what is typed.');
-  spawn(program(how.firefox ? 'firefox' : 'librewolf'), ['--no-remote', '--profile', dir, 'https://x.com/i/flow/login'], { stdio: 'ignore', env: { ...process.env, HOME: dir } }).on('exit', () => console.log('Closed. The sign-in is kept in this profile.'));
+  spawn(program(how.firefox ? 'firefox' : 'librewolf'), ['--no-remote', '--profile', dir, 'https://x.com/i/flow/login'], { stdio: 'ignore', env: { ...process.env, HOME: dir } }).on('exit', () => console.log('Closed. If the account was signed in, it stays so in this profile.'));
 }
 
 async function run() {
