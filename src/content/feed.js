@@ -70,8 +70,8 @@ const myProfile = () => document.querySelector('a[data-testid="AppTabBar_Profile
 // ── Labels ────────────────────────────────────────────────────────
 
 function labelText(a) {
-  if (!a.known) return '· ?';
-  if (!a.country && !a.region) return '· no country listed';
+  if (!a.known) return a.whitelisted ? 'On your whitelist' : 'Country not known yet';   // those are not asked about
+  if (!a.country && !a.region) return 'No country listed';
   const flag = COUNTRY_DATA[a.country]?.flag ?? '';
   const place = settings.label === 'region' ? a.region ?? a.country
     : settings.label === 'country' || !a.region || !a.country ? a.country ?? a.region

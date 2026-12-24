@@ -54,7 +54,7 @@ For an update, raise `version` in `manifest.json` and repeat. Known accounts and
 
 eXcise talks to X with the login already in your browser, and never stores or shows it. Nothing goes anywhere else unless you turn on the community list; Firefox asks you first. That list then gets the handles of strangers in your feed, the countries X gives for them, and your IP address. It never gets your cookies, your own handle, or people eXcise knows you follow or whitelisted. You can take it back in `about:addons`.
 
-X allows about 200 country lookups an hour, so it learns accounts gradually and remembers every answer. `?` next to a name means that account has not been checked yet.
+X allows about 200 country lookups an hour, so it learns accounts gradually and remembers every answer. “Country not known yet” under a name means that account's turn has not come.
 
 ## Tests
 
