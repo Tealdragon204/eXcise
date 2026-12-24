@@ -126,6 +126,7 @@ function xList(NEW, address, row) {
     const cursors = {}, held = [], x = window.xSays = { count: 0, fetches: 0, state: 'loading', pill: null, asked: [] };
     let fetching = false;
     list.style.cssText = 'position:relative; margin:0; padding:0; list-style:none';
+    foot.style.cssText = 'position:relative; z-index:5';
     feed.replaceChildren(list, foot);
     const own = e => /-(\d+)$/.exec(e.entryId ?? e.entry_id)[1], sort = e => BigInt(e.sortIndex ?? e.sort_index), cursor = e => e.content.cursorType ?? e.content.cursor_type;
     const join = entries => {
