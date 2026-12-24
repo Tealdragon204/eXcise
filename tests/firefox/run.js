@@ -266,7 +266,7 @@ async function photos() {
   const x = await pretendX({}), f = await startFirefox(x.firefox);
   try {
     const other = await f.tab().then(async first => f.tab(first));
-    await f.open('https://x.com/home');
+    await f.open('https://x.com/home'); await wait(1500);   // until eXcise has started on the page
     await f.page(() => {
       const src = c => `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='100'><rect width='200' height='100' fill='${c}'/><!--pbs.twimg.com/media/--></svg>`;
       const box = (id, inside) => `<div id="${id}" style="position:relative; z-index:0; width:200px; height:100px; margin:8px">${inside}</div>`, over = 'position:absolute; inset:0';

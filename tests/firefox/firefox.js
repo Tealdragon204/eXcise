@@ -73,6 +73,12 @@ async function startFirefox({ profile = tempDir('firefox'), prefs = {}, ca } = {
       const { value } = await send('WebDriver:FindElement', { using: 'css selector', value: selector });
       await send('WebDriver:ElementClick', { id: Object.values(value)[0] });
     },
+    // A picture as PNG, base64: of one thing, or of what the window shows.
+    async shot(selector, full = false) {
+      await send('Marionette:SetContext', { value: 'content' });
+      const id = selector && Object.values((await send('WebDriver:FindElement', { using: 'css selector', value: selector })).value)[0];
+      return (await send('WebDriver:TakeScreenshot', { ...(id && { id }), full, hash: false })).value;
+    },
     // Right-clicks the middle of it like a person, and tells what Firefox's own menu is about, or null if that stayed closed.
     async rightClick(selector) {
       await send('Marionette:SetContext', { value: 'content' });
@@ -95,7 +101,7 @@ async function startFirefox({ profile = tempDir('firefox'), prefs = {}, ca } = {
     async openSettings() {
       const host = await f.browser(id => WebExtensionPolicy.getByID(id).mozExtensionHostname, ID);
       await f.open(`moz-extension://${host}/src/options/index.html`);
-      await wait(500);
+      for (let i = 0; i < 100 && !await f.page(() => !!document.querySelector('#status dd')); i++) await wait(100);   // drawn last
     },
     // Sends the background a message from the settings page, which this opens.
     async ask(message) {
