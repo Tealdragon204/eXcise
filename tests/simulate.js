@@ -58,8 +58,8 @@ async function startFirefox(x, storage) {
   const browser = {
     storage: { local: { get: async () => structuredClone(storage), set: async o => { if (alive) Object.assign(storage, structuredClone(o)); } } },
     cookies: { getAll: async ({ name }) => [{ value: { ct0: 'C', twid: 'u%3D42' }[name] }] },
-    tabs: { query: async () => tabs, sendMessage: async () => {}, get: async () => ({ active: false }), create: async o => { opened.push(o); return { id: 99 }; }, remove: async id => { opened.push(id); } },
-    permissions: { onRemoved: { addListener() {} } }, runtime: { getURL: () => 'moz-extension://me/', onMessage: event('message') }, menus: { create() {}, onClicked: { addListener() {} } }, commands: { onCommand: { addListener() {} } },
+    tabs: { onRemoved: { addListener() {} }, query: async () => tabs, sendMessage: async () => {}, get: async () => ({ active: false }), create: async o => { opened.push(o); return { id: 99 }; }, remove: async id => { opened.push(id); } },
+    permissions: { onRemoved: { addListener() {} } }, runtime: { onUpdateAvailable: { addListener() {} }, getURL: () => 'moz-extension://me/', onMessage: event('message') }, menus: { create() {}, onClicked: { addListener() {} } }, commands: { onCommand: { addListener() {} } },
     browserAction: { onClicked: event('click'), setBadgeText() {} },
     webRequest: { onBeforeRequest: event('request'), onBeforeSendHeaders: event('headers'), filterResponseData: () => browser.filter = { write(b) { this.out = b; }, close() {} } },
   };

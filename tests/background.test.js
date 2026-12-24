@@ -6,13 +6,14 @@ const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', '
 // A fake Firefox. X answers lookups from `abouts`; everything sent to X is recorded in `calls`.
 async function start({ draw = () => {}, combine = null, gif = null, refuses = () => null, cancels = false, webCodecs = false, settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
   const storage = { ...stored, ...(settings && { settings }) }, calls = [], hooks = {}, told = [], errors = [], badges = [];
+  const tabs = [{ id: 1 }];
   const event = name => ({ addListener: f => { hooks[name] = f; } });
   const browser = {
     storage: { local: { get: async () => structuredClone(storage), set: async o => { Object.assign(storage, structuredClone(o)); } } },
     cookies: { getAll: async ({ name }) => [{ value: { ct0: 'CSRF', twid: 'u%3D42' }[name] }] },
-    tabs: { query: async () => [{ id: 1 }], sendMessage: async (_, m) => { told.push(m); } },
+    tabs: { onRemoved: event('tabClosed'), query: async () => tabs, sendMessage: async (_, m) => { told.push(m); } },
     permissions: { onRemoved: event('permissionGone'), getAll: async () => ({ origins: ['https://x.com/*'] }) },
-    runtime: { getURL: () => 'moz-extension://me/', onMessage: event('message'), openOptionsPage() {}, getManifest: () => ({ version: '9.9' }), getBrowserInfo: async () => ({ name: 'LibreWolf', version: '162' }) },
+    runtime: { onUpdateAvailable: { addListener: f => { hooks.newVersion = f; } }, reload() { hooks.reloaded = true; }, getURL: () => 'moz-extension://me/', onMessage: event('message'), openOptionsPage() {}, getManifest: () => ({ version: '9.9' }), getBrowserInfo: async () => ({ name: 'LibreWolf', version: '162' }) },
     menus: { create() {}, onClicked: event('menu') }, commands: { onCommand: event('command') },
     browserAction: { onClicked: event('click'), setBadgeText: ({ text }) => badges.push(text) },
     downloads: { download: async o => { calls.push({ download: { ...o } }); if (cancels) throw new Error('Download canceled by the user'); return calls.length; }, cancel: async () => {}, search: async ({ id }) => { const error = refuses(calls[id - 1].download.url); return [{ id, state: error ? 'interrupted' : 'complete', error }]; }, erase: async ({ id }) => { calls[id - 1].erased = true; }, onChanged: { addListener() {}, removeListener() {} } },
@@ -46,7 +47,7 @@ async function start({ draw = () => {}, combine = null, gif = null, refuses = ()
     assert.ok(f.closed);
     return new TextDecoder().decode(f.written[0]);
   };
-  return { filter: () => browser.filter, badges, send, respond, calls, storage, told, hooks, errors };
+  return { filter: () => browser.filter, badges, send, respond, calls, storage, told, hooks, errors, tabs };
 }
 const tick = (ms = 30) => new Promise(r => setTimeout(r, ms));
 const entry = (id, handle, text, following = false, uid = 'u' + handle) => ({ entryId: 'tweet-' + id, content: { itemContent: { tweet_results: { result: { __typename: 'Tweet', rest_id: id, core: { user_results: { result: { rest_id: uid, core: { screen_name: handle }, relationship_perspectives: { following } } } }, legacy: { full_text: text } } } } } });
@@ -588,4 +589,24 @@ test('a post whose data never came by still gets a label from the name on it', a
   assert.deepEqual([fresh.known, odd], [false, undefined]);
   await tick();
   assert.equal(b.storage['a:new'].source, 'India App Store');
+});
+
+test('a new version waits until no X tab is open', async () => {
+  const b = await start();
+  b.hooks.newVersion({ version: '10' });
+  await tick();
+  assert.equal(b.hooks.reloaded, undefined);
+  b.tabs.pop();
+  b.hooks.tabClosed(1);
+  await tick(1100);
+  assert.equal(b.hooks.reloaded, true);
+});
+
+test('the report of one post holds what X sent for it and of the settings only what concerns it', async () => {
+  const b = await start({ settings: { blocked: { India: 'all' }, whitelist: ['friend', 'bad'], hiddenMedia: [{ id: '5' }] }, stored: { 'a:bad': IN } });
+  await b.respond('HomeTimeline', home(entry('1', 'Bad', 'x'), entry('2', 'Other', 'y')));
+  const sent = await b.send({ type: 'answer', id: '1' });
+  assert.equal(sent.item.tweet_results.result.rest_id, '1');
+  assert.doesNotMatch(JSON.stringify(sent), /Other/);
+  assert.equal(await b.send({ type: 'answer', id: '99' }), null);
 });

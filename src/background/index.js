@@ -608,6 +608,12 @@ const MESSAGES = {
   status: () => ({ lookups: lookups.status(), accounts: store.accounts.size, actions: actions.state(), activity: store.activity }),
 };
 
+// A new version waits until no X tab is open, or Firefox starts anew: the posts on the screen would lose their save buttons and what is known about them.
+let newVersion = false;
+const updateIfClosed = async () => { if (newVersion && !(await xTabs()).length) browser.runtime.reload(); };
+browser.runtime.onUpdateAvailable.addListener(() => { newVersion = true; updateIfClosed(); });
+browser.tabs.onRemoved.addListener(() => { setTimeout(updateIfClosed, 1000); });
+
 browser.runtime.onMessage.addListener(async (m, from) => { if (m.type === 'settings' && from?.tab && !from.url?.startsWith(EXTENSION)) pages++; await ready; return MESSAGES[m.type]?.(m); });
 // The consent the settings page asked for can be taken back in about:addons.
 browser.permissions.onRemoved.addListener(async p => { await ready; if (p.data_collection?.includes('websiteContent')) await changeSettings({ community: false }); });

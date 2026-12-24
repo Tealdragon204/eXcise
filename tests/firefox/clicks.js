@@ -333,4 +333,21 @@ async function kept() {
   }
 }
 
-module.exports = { kept, wrong, settings, tidy, menus, savesAll, odd, badAnswers, acting };
+// eXcise loaded again while X is open: the page goes on with the new one, and nothing is double or dead. (Without its save buttons, as what X sent is
+// forgotten. An update therefore waits for X to be closed: tests/background.test.js.)
+async function updated() {
+  const { f, home, buttons, choose } = await both();
+  try {
+    await home();
+    await f.click(`${postAt('1001')} .excise-label`);
+    await f.reload(); await wait(2500);
+    const count = () => f.page(() => { const all = [...document.querySelectorAll('article')].filter(a => !a.parentElement.closest('article')); return [all.length, all.filter(a => a.querySelectorAll('.excise-label').length === 1).length, document.querySelectorAll('.excise-menu').length]; });
+    assert.deepEqual(await count(), [POSTS.length, POSTS.length, 0]);
+    await f.click(`${postAt('1001')} .excise-label`); await wait(200);
+    assert.equal((await buttons()).length, 3);
+    await choose('Always show @maple_ann'); await wait(300);
+    assert.ok(await f.page(s => document.querySelector(s).querySelector('.excise-ok') !== null, postAt('1001')), 'and does what it says');
+  } finally { await f.stop(); }
+}
+
+module.exports = { updated, kept, wrong, settings, tidy, menus, savesAll, odd, badAnswers, acting };

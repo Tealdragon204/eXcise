@@ -386,6 +386,7 @@ async function redraw(all = false) {
 async function start() {
   // Right after Firefox starts, the background may not be listening yet.
   while (!settings) settings = await ask({ type: 'settings' }).catch(() => new Promise(r => setTimeout(r, 500)));
+  document.querySelectorAll('.excise-menu, .excise-end').forEach(e => e.remove());   // left by an earlier version, and dead
   const style = document.createElement('style');
   style.textContent = CSS;
   document.head.append(style);
