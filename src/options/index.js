@@ -234,7 +234,8 @@ async function drawStatus() {
   }
 
   const fingerprint = JSON.stringify([s.actions, s.activity.length, s.activity[0]]);
-  if (fingerprint === lastActivity) return;   // leave scrolling and focus alone when nothing changed
+  // Scrolling and focus are left alone when nothing changed, and what somebody is choosing or writing just now is not drawn anew under their hands.
+  if (fingerprint === lastActivity || document.activeElement?.matches('#found *, #hidden-posts input')) return;
   lastActivity = fingerprint;
 
   const undoing = new Set(s.actions.queue.filter(e => e.undo).map(e => e.handle));
@@ -304,7 +305,8 @@ async function refresh() {
   };
   $('find').oninput = search;
   addEventListener('keydown', e => {
-    if (e.key === 'Escape' && $('find').value) { e.preventDefault(); endSearch(); $('find').focus(); }
+    if (e.key === 'Escape' && $('find').value && !e.target.closest('select')) {   // there it closes the list
+      e.preventDefault(); endSearch(); $('find').focus(); }
     if (e.key === '/' && !e.target.closest('input, textarea, select')) { e.preventDefault(); $('find').focus(); }
   });
   document.querySelector('nav').onclick = endSearch;   // before the page goes there

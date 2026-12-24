@@ -43,7 +43,7 @@ async function settings() {
     await inSettings(async () => {
       await f.openSettings();
       for (const [id, values] of Object.entries({ action: ['dim', 'hide'], label: ['country', 'region', 'both'], stopAfter: ['10', '100'] })) for (const v of values) { await choose(id, v); assert.equal(String((await saved())[id]), v, `${id} ${v}`); }
-      const pause = async (...typed) => { for (const [id, v] of typed) { used.add(id); await f.click('#' + id); await f.keys('Ctrl+a', v, 'Tab'); await wait(200); } const s = await saved(); return [s.stopWait, s.stopAround]; };
+      const pause = async (...typed) => { for (const [id, v] of typed) { used.add(id); await f.page(id => document.getElementById(id).scrollIntoView({ block: 'center' }), id); await f.click('#' + id); await f.keys('Ctrl+a', v, 'Tab'); await wait(200); } const s = await saved(); return [s.stopWait, s.stopAround]; };
       assert.deepEqual(await pause(['stopWait', '40'], ['stopAround', '15']), [40, 15]);
       assert.deepEqual(await pause(['stopAround', '0']), [40, 0]);
       assert.deepEqual(await pause(['stopWait', '99999'], ['stopAround', '20']), [600, 20], 'not endless');
@@ -68,6 +68,8 @@ async function settings() {
       await f.click(control('Turkey')); await wait(200);
       assert.equal((await saved()).blocked.Turkey, 'all', 'one click');
       assert.equal(await f.page(() => document.activeElement.ariaLabel), 'Turkey', 'the keyboard stays there');
+      await f.keys('Escape'); await wait(150);
+      assert.deepEqual(await f.page(() => [document.querySelector('#find').value, document.activeElement.ariaLabel]), ['turk', 'Turkey'], 'Escape in a list only closes the list');
       for (const mode of ['topics', 'mute', 'block', 'all', 'off']) { await pick('Turkey', mode); assert.equal((await saved()).blocked.Turkey, mode === 'off' ? undefined : mode, `Turkey ${mode}`); }
       // From the list, without knowing a name: a region, a country in it that stays, the accounts without a country.
       await type(''); await f.click('#all-places > summary'); await wait(200);
@@ -430,10 +432,12 @@ async function wide() {
     await inSettings(async () => {
       await f.openSettings(); await f.click('#find'); await f.keys('africa'); await wait(250);
       for (const place of ['West Africa', 'East Africa', 'Southern Africa', 'Central Africa']) { await f.click(`#found [data-place="${place}"] button`); await wait(200); }
-      await f.keys('Escape');
+      await f.page(() => { document.activeElement.id = 'in-use'; });
     });
     assert.equal(await left(), '5001,5002,5003,5005,5006', 'nothing chosen for "Africa": shown, as before');
     await inSettings(async () => {
+      await wait(4000);   // posts were hidden meanwhile, so the page has drawn its lists anew
+      assert.equal(await f.page(() => document.activeElement.id), 'in-use', 'not the one somebody is just using');
       await f.openSettings();
       assert.match(await f.page(() => document.querySelector('#left').textContent), /only a wide area. They still show/);
       await f.click('#left ~ [data-place=Africa] button'); await wait(250);
