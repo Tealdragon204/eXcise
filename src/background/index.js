@@ -508,6 +508,7 @@ browser.menus.onClicked.addListener((info, tab) => { pointOut(tab).catch(fail('p
 browser.commands.onCommand.addListener((name, tab) => { if (/^https:\/\/(x|twitter)\.com\//.test(tab?.url ?? '')) pointOut(tab).catch(fail('pointing out')); });
 
 const MESSAGES = {
+  answer: m => fromX(m.id),
   wrong: m => reportWrong(m.id),
   async said({ name, said }) {
     const w = wrongs.get(name);

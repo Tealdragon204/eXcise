@@ -14,11 +14,9 @@ function tempDir(name) {
   return dir;
 }
 
-// profile: a folder from an earlier start, to continue with it. ca: a certificate to trust, PEM.
-async function startFirefox({ profile = tempDir('firefox'), prefs = {}, ca, browser = FIREFOX } = {}) {
-  const port = 20_000 + Math.floor(Math.random() * 9000);
+function writePrefs(profile, prefs) {
   const all = {
-    'marionette.port': port, 'browser.shell.checkDefaultBrowser': false, 'browser.aboutwelcome.enabled': false, 'browser.startup.page': 0,
+    'browser.shell.checkDefaultBrowser': false, 'browser.aboutwelcome.enabled': false, 'browser.startup.page': 0,
     'datareporting.policy.dataSubmissionEnabled': false, 'toolkit.telemetry.enabled': false, 'app.update.enabled': false,
     // LibreWolf logs out of every site when it closes, and asks where to save each file, which an invisible browser cannot.
     'privacy.sanitize.sanitizeOnShutdown': false, 'browser.download.useDownloadDir': true,
@@ -26,6 +24,12 @@ async function startFirefox({ profile = tempDir('firefox'), prefs = {}, ca, brow
     'extensions.webextensions.keepStorageOnUninstall': true, 'extensions.webextensions.keepUuidOnUninstall': true, ...prefs,
   };
   fs.writeFileSync(path.join(profile, 'user.js'), Object.entries(all).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('\n'));
+}
+
+// profile: a folder from an earlier start, to continue with it. ca: a certificate to trust, PEM.
+async function startFirefox({ profile = tempDir('firefox'), prefs = {}, ca, browser = FIREFOX } = {}) {
+  const port = 20_000 + Math.floor(Math.random() * 9000);
+  writePrefs(profile, { 'marionette.port': port, ...prefs });
   const firefox = spawn(browser, ['--headless', '--no-remote', '--marionette', '--remote-allow-system-access', '--profile', profile], { stdio: 'ignore', env: { ...process.env, HOME: profile, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } });
 
   let socket;
@@ -176,4 +180,4 @@ async function startFirefox({ profile = tempDir('firefox'), prefs = {}, ca, brow
   await send('Addon:Install', { path: path.join(__dirname, '../..'), temporary: true });
   return f;
 }
-module.exports = { startFirefox, tempDir, wait };
+module.exports = { startFirefox, writePrefs, tempDir, wait };
