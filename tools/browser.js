@@ -38,13 +38,13 @@ function allowed(address) {
 // Runs inside Firefox. Decides for each request; also keeps the list for `net`.
 function guard(act) {
   const list = globalThis.exciseNet = [], refused = globalThis.exciseRefused = [];
-  const HOSTS = /^(([\w-]+\.)?x\.com|([\w-]+\.)?twitter\.com|[\w-]+\.twimg\.com)$/, READ = /Timeline|Query$|Tweets|Replies|Media|Likes|Bookmarks|Search|Detail|ById|ByRestId|ByScreenName|Viewer|Sidebar|Explore|Recommend/;
+  const WRITE = /Create|Delete|Remove|Clear|Add|Favorite|Update|Edit|Send|Vote|Pin|Mute|Block|Join|Leave|Subscribe|Follow(?!ing|er)|Set[A-Z]|Put|Schedule|Report/, HOSTS = /^(([\w-]+\.)?x\.com|([\w-]+\.)?twitter\.com|[\w-]+\.twimg\.com)$/, READ = /Timeline|Query$|Tweets|Replies|Media|Likes|Bookmarks|Search|Detail|ById|ByRestId|ByScreenName|Viewer|Sidebar|Explore|Recommend/;
   const observer = { observe(subject, topic) {
     const c = subject.QueryInterface(Ci.nsIHttpChannel), u = c.URI, op = u.filePath.match(/\/graphql\/[^/]+\/(\w+)/)?.[1];
     if (topic === 'http-on-examine-response') { if (op || /\/1\.1\//.test(u.filePath)) { list.push([new Date().toISOString().slice(11, 19), c.responseStatus, c.requestMethod, op ?? u.filePath, Number(c.contentLength)]); if (list.length > 300) list.shift(); } return; }
     const api = /^api\./.test(u.host) || u.filePath.startsWith('/i/api/'), person = /\/1\.1\/(mutes|blocks|friendships)\//.test(u.filePath);
     const why = !HOSTS.test(u.host) ? 'not X' : /\/(dm|direct_messages)\b|\/Dm|DirectMessage/i.test(u.filePath) ? 'private messages'
-      : api && !['GET', 'HEAD', 'OPTIONS'].includes(c.requestMethod) && !(op && READ.test(op) && !/^(Create|Delete|Favorite|Unfavorite)/.test(op)) && !/jot|client_event|guest\/activate|live_pipeline/.test(u.filePath) && !(act && person) ? 'would change something' : null;
+      : api && !['GET', 'HEAD', 'OPTIONS'].includes(c.requestMethod) && !(op && READ.test(op) && !WRITE.test(op)) && !/jot|client_event|guest\/activate|live_pipeline/.test(u.filePath) && !(act && person) ? 'would change something' : null;
     if (why) { refused.push(`${why}: ${c.requestMethod} ${u.host}${u.filePath}`); if (refused.length > 100) refused.shift(); c.cancel(Cr.NS_ERROR_ABORT); }
   } };
   globalThis.exciseGuard = observer;   // or it would be collected
