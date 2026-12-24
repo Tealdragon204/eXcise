@@ -81,7 +81,7 @@ function labelText(a) {
 
 function labelTitle(a) {
   return [
-    !a.known && 'Country not checked yet',
+    !a.known && !a.whitelisted && 'eXcise has not asked X about this account yet',
     a.basedIn && `Based in: ${a.basedIn}`,
     a.source && `Connected via: ${a.source}`,
     a.renamed && `Changed username ${a.renamed} times`,
@@ -109,6 +109,9 @@ function drawLabel(parent, a, below, old = (parent.closest('article') ?? parent)
 
 // ── Click menu ────────────────────────────────────────────────────
 
+// X's page says for itself whether it is dark. The browser's word for it is another matter: LibreWolf always says "light".
+const isDark = () => { const [r, g, b, seen = 1] = getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g).map(Number); return seen > 0 && r + g + b < 384; };
+
 let menu = null, menuFor = null;
 const closeMenu = () => { menu?.remove(); menu = null; };
 
@@ -118,9 +121,12 @@ function showMenu(anchor, items) {
   menuFor = anchor;
   menu = document.createElement('div');
   menu.className = 'excise-menu';
+  menu.role = 'menu';
+  menu.style.colorScheme = isDark() ? 'dark' : 'light';
   for (const [text, action] of items) {
     const b = document.createElement('button');
     b.textContent = text;
+    b.role = 'menuitem';
     b.onclick = e => { e.stopPropagation(); closeMenu(); action(); };
     menu.append(b);
   }
@@ -146,7 +152,14 @@ function openMenu(anchor, a) {
   showMenu(anchor, items.map(([text, msg]) => [text, () => ask(msg)]));
 }
 addEventListener('click', e => { if (menu && !menu.contains(e.target)) closeMenu(); }, true);
-addEventListener('keydown', e => { if (e.key === 'Escape' && menu) { closeMenu(); menuFor.focus(); } }, true);
+addEventListener('keydown', e => {
+  if (!menu) return;
+  if (e.key === 'Escape') { closeMenu(); menuFor.focus(); }
+  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key], all = [...menu.children];
+  if (!step) return;
+  e.preventDefault(); e.stopImmediatePropagation();   // X scrolls the page on these, which would close the menu
+  all.at((all.indexOf(document.activeElement) + step) % all.length).focus();
+}, true);
 addEventListener('scroll', closeMenu, { passive: true });
 
 // ── Right-clicking a photo ────────────────────────────────────────
@@ -207,9 +220,8 @@ function drawSave(article, p) {
     b.append(svg);
     bar.append(b);
   }
-  const dark = !/rgb\(255, 255, 255\)/.test(getComputedStyle(document.body).backgroundColor);
   const sorry = e => alert(`eXcise could not save this: ${e.message}`);
-  const save = (text, n) => ask({ type: 'save', id: p.id, n, text, dark }).catch(sorry);
+  const save = (text, n) => ask({ type: 'save', id: p.id, n, text, dark: isDark() }).catch(sorry);
   b.onclick = async e => {
     e.preventDefault();
     e.stopPropagation();
@@ -227,10 +239,11 @@ const CSS = `
   .excise-line { margin-left: 0; }
   :is(.excise-label, .excise-quoted):is(:hover, :focus-visible) { text-decoration: underline; }
   .excise-ok { color: rgb(0,150,100); }
-  .excise-save { all: unset; display: flex; align-items: center; margin-left: 12px; cursor: pointer; }
+  .excise-save { all: unset; display: flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; margin: -8px 0; border-radius: 99px; cursor: pointer; }
+  :is(.excise-label, .excise-quoted, .excise-save):focus-visible { outline: 2px solid rgb(29,155,240); outline-offset: 1px; }
   .excise-save svg { width: 18.75px; height: 18.75px; fill: rgb(113,118,123); }
   .excise-save:hover svg, .excise-save:focus-visible svg { fill: rgb(29,155,240); }
-  .excise-menu { position: fixed; box-sizing: border-box; max-height: calc(100vh - 16px); overflow: auto; z-index: 100000; display: flex; flex-direction: column; min-width: 220px; padding: 4px 0; border-radius: 12px; background: Canvas; color: CanvasText; color-scheme: light dark; box-shadow: 0 2px 16px rgba(128,128,128,.5); }
+  .excise-menu { position: fixed; box-sizing: border-box; max-height: calc(100vh - 16px); overflow: auto; z-index: 100000; display: flex; flex-direction: column; min-width: 220px; padding: 4px 0; border-radius: 12px; background: Canvas; color: CanvasText; border: 1px solid rgba(128,128,128,.35); box-shadow: 0 2px 16px rgba(0,0,0,.25); }
   .excise-menu button { all: unset; padding: 10px 16px; cursor: pointer; font: 14px system-ui, sans-serif; }
   .excise-menu button:hover, .excise-menu button:focus-visible { background: rgba(128,128,128,.2); }
   [data-excise-cut] { min-height: 0 !important; height: var(--excise-cut) !important; overflow: clip !important; }
