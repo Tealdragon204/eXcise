@@ -62,7 +62,7 @@ function postData(p, x) {
 // style: X's stylesheet and fonts, { address: Buffer }, to make it look like X; the tests do without.
 // x.slow: how long it takes to answer, x.broken: 'status' or 'text' instead of the feed.
 async function pretendX({ windowMs = 900_000, perWindow = 50, site = SITE, style = null, auto = false } = {}) {
-  const x = { site, posts: [], replies: [], follows: new Set(), about: {}, lookups: [], refused: 0, mutes: [], sent: [], list: 'ok', asked: [], given: [], slow: 0, broken: null }, certs = certificates(), NEW = site === 'new';
+  const x = { site, posts: [], replies: [], follows: new Set(), about: {}, lookups: [], refused: 0, mutes: [], sent: [], list: 'ok', asked: [], given: [], slow: 0, broken: null, pages: [] }, certs = certificates(), NEW = site === 'new';
   let used = 0, reset = 0;
   const feed = NEW ? { home: 'https://api.x.com/graphql/AAA/HomeTimeline', detail: 'https://api.x.com/graphql/AAA/TweetDetail', user: 'https://api.x.com/graphql/AAA/UserTweets' } : { home: '/i/api/graphql/AAA/HomeTimeline', detail: '/i/api/graphql/AAA/TweetDetail', user: '/i/api/graphql/AAA/UserTweets' };
   const content = p => ({ itemContent: { tweet_results: { result: x.raw?.[p.id] ?? postData(p, x) } } });
@@ -71,6 +71,18 @@ async function pretendX({ windowMs = 900_000, perWindow = 50, site = SITE, style
     ...posts.map(p => ({ [NEW ? 'entry_id' : 'entryId']: `tweet-${p.id}`, content: content(p) })),
     ...answers.map(p => ({ [NEW ? 'entry_id' : 'entryId']: `conversationthread-${p.id}`, content: { items: [{ item: content(p) }] } })),
   ] }] } } } });
+  // One page of the home feed, 20 posts, as X gives it: a cursor leads on from the last post, or to the ones above the first.
+  const sorts = new Map(), CURSOR = (type, value, sort) => NEW ? { entry_id: `cursor-${type.toLowerCase()}-${sort}`, sort_index: String(sort), content: { __typename: 'TimelineTimelineCursor', cursor_type: type, value } }
+    : { entryId: `cursor-${type.toLowerCase()}-${sort}`, sortIndex: String(sort), content: { entryType: 'TimelineTimelineCursor', __typename: 'TimelineTimelineCursor', cursorType: type, value } };
+  function homePage(cursor) {
+    const [, type, id] = cursor?.match(/^(\w+):(.+)$/) ?? [], known = x.posts.findIndex(p => sorts.has(p.id)), start = known < 0 ? 10n ** 18n : sorts.get(x.posts[known].id) + BigInt(known) * 1000n;
+    x.posts.forEach((p, i) => { if (!sorts.has(p.id)) sorts.set(p.id, start - BigInt(i) * 1000n); });
+    const at = x.posts.findIndex(p => p.id === id), some = type === 'top' ? x.posts.slice(0, at) : type === 'bottom' ? x.posts.slice(at + 1, at + 21) : x.posts.slice(0, 20), first = some[0]?.id ?? id, last = some.at(-1)?.id ?? id;
+    x.pages.push([type ?? 'first', some.length]);
+    const entries = some.map(p => ({ [NEW ? 'entry_id' : 'entryId']: `tweet-${p.id}`, [NEW ? 'sort_index' : 'sortIndex']: String(sorts.get(p.id)), content: content(p) }));
+    entries.push(CURSOR('Top', `top:${first}`, sorts.get(first) + 1n), ...(type === 'top' ? [] : [CURSOR('Bottom', `bottom:${last}`, sorts.get(last) - 1n)]));
+    return { data: { home: { home_timeline_urt: { instructions: [{ type: 'TimelineAddEntries', entries }] } } } };
+  }
   const aboutOf = handle => x.about[handle] ?? { source: `${countryOf(handle)} App Store`, account_based_in: countryOf(handle) };
   const server = https.createServer(certs, (q, r) => {
     let body = '';
@@ -89,9 +101,10 @@ async function pretendX({ windowMs = 900_000, perWindow = 50, site = SITE, style
         return say({ results: Object.fromEntries(handles.map(h => [h, { l: countryOf(h), d: `${countryOf(h)} App Store`, a: true, t: Math.floor(Date.now() / 1000) - 60, id: idOf(h) }])) });
       }
       if (is('HomeTimeline') || is('TweetDetail') || is('UserTweets')) {
-        const from = url.searchParams.has('from') ? Number(url.searchParams.get('from')) : null, opened = is('TweetDetail') && JSON.parse(url.searchParams.get('variables')).focalTweetId;
+        const opened = is('TweetDetail') && JSON.parse(url.searchParams.get('variables')).focalTweetId;
         const who = is('UserTweets') && JSON.parse(url.searchParams.get('variables')).who;
-        const json = who ? answer('user', x.posts.filter(p => p.handle === who)) : opened ? answer('threaded_conversation_with_injections_v2', x.posts.filter(p => p.id === opened), x.replies) : answer('home', from === null ? x.posts : x.posts.slice(from, from + 20));
+        const page = is('HomeTimeline') && (q.method === 'POST' ? JSON.parse(body).variables : JSON.parse(url.searchParams.get('variables')));
+        const json = page ? homePage(page.cursor) : who ? answer('user', x.posts.filter(p => p.handle === who)) : opened ? answer('threaded_conversation_with_injections_v2', x.posts.filter(p => p.id === opened), x.replies) : answer('home', x.posts);
         return setTimeout(() => {
           if (x.broken === 'status') return say({ errors: [{ message: 'Over capacity' }] }, 503);
           if (x.broken === 'text') { r.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': q.headers.origin ?? '*' }); return r.end('<html>Something went wrong'); }

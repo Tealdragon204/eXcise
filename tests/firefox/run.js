@@ -117,147 +117,113 @@ async function unattended() {
   } finally { await f.stop(); }
 }
 
-// The feed ends after the chosen number of posts, survives a reload, and goes on after the wait.
+// The end of the feed: X's own loading sign for a while, and nothing else that X would not show itself.
+async function slowFeed() {
+  const x = await pretendX({ windowMs: 900_000, perWindow: 200 }), f = await startFirefox(x.firefox), other = await f.tab().then(async first => f.tab(first)), NEW = process.env.SITE === 'new';
+  return {
+    x, f, set: async changes => { const tab = await f.tab(other); await f.ask({ type: 'set', changes }); await f.tab(tab); await wait(300); },
+    ask: async m => { const tab = await f.tab(other); try { return await f.ask(m); } finally { await f.tab(tab); } },
+    open: async (how = {}) => { await f.open('https://x.com/home'); await f.page(how => { const w = window.wrappedJSObject ?? window; w.eval(`endless(${JSON.stringify(how)})`); }, how); await wait(300); },
+    view: () => f.page(NEW => {
+      const w = window.wrappedJSObject ?? window, all = [...document.querySelectorAll('[data-n]')], sign = document.querySelector(NEW ? '[role=status][aria-label=Loading] svg' : '[role=progressbar] svg')?.getBoundingClientRect(), says = JSON.parse(w.eval('JSON.stringify(xSays)'));
+      const ids = all.map(c => [Number(c.dataset.n), (c.querySelector('[data-href]')?.dataset.href ?? c.querySelector('a[href*="/status/"]').getAttribute('href')).split('/').at(-1)]).sort((a, b) => a[0] - b[0]);
+      return { y: Math.round(scrollY), high: parseFloat(document.querySelector('#feed').firstElementChild.style.minHeight), first: ids[0], last: ids.at(-1), sign: !!sign && sign.top < innerHeight && sign.bottom > 0, ...says,
+        ours: [...document.querySelectorAll('[class*=excise]')].filter(e => !e.closest('article')).map(e => e.className), said: document.querySelector('#feed').lastElementChild.innerText.trim() };
+    }, NEW),
+    // Goes down like somebody holding End, and tells how long the loading sign stood there once the reader was at the end.
+    async down() {
+      for (let y = -1, i = 0; i < 30; i++) { const now = await f.page(() => { scrollTo(0, 1e7); return scrollY; }); if (now === y) break; y = now; await wait(60); }
+    },
+  };
+}
 async function end() {
-  const x = await pretendX({ windowMs: 900_000, perWindow: 50 }), f = await startFirefox(x.firefox);
-  const view = () => f.page(() => {
-    const list = document.querySelector('#feed'), bottom = list.getBoundingClientRect().bottom, wall = document.querySelector('.excise-end');
-    return { seen: [...list.children].filter(c => c.getBoundingClientRect().top < bottom - 1).length, wall: wall?.innerText.replace(/\s+/g, ' ') ?? null, ends: getComputedStyle(list).overflowY === 'clip' };
-  });
+  const { x, f, set, ask, open, view, down } = await slowFeed(), until = async (test, most = 80) => { for (let i = 0; i < most; i++) { const v = await view(); if (test(v)) return v; await wait(50); } throw new Error(`waited in vain: ${test} ${JSON.stringify(await view())}`); };
   try {
-    await f.openSettings();
-    await f.page(() => { const s = document.querySelector('#stopAfter'); s.value = '10'; s.dispatchEvent(new Event('change')); });
-    await wait(300);
-    assert.equal((await f.ask({ type: 'settings' })).stopAfter, 10);
-    await f.ask({ type: 'set', changes: { stopWait: 3 } });
-    x.posts = people(40, 1);
-    await f.open('https://x.com/home');
-    await load(f); await wait(600);
-    const first = await view();
-    assert.deepEqual([first.seen, first.ends], [10, true]);
-    assert.match(first.wall, /Load 10 more/);
-    await f.open('https://x.com/home'); x.posts = people(40, 100);
-    await load(f); await wait(600);
-    assert.equal((await view()).seen, 0, 'a reload brings nothing new');
-    await f.click('.excise-end button'); await wait(1000);
-    const waiting = await view();
-    assert.equal(waiting.seen, 0);
-    assert.match(waiting.wall, /in \d s/);
-    await wait(3000);
-    assert.equal((await view()).seen, 10);
-    await f.ask({ type: 'set', changes: { stopAfter: 0 } });
-    await f.open('https://x.com/home'); await load(f); await wait(600);
-    assert.deepEqual(await view(), { seen: 40, wall: null, ends: false });
+    x.posts = people(400, 1);
+    await set({ stopAfter: 10, stopWait: 2, stopAround: 1 });
+    await open();
+    let v = await view();
+    assert.deepEqual([v.first[0], v.count, v.said, v.ours], [0, 10, '', []], 'the first ten come at once');
+    const took = [];
+    for (const count of [20, 30, 40]) {
+      await down();
+      v = await view();
+      const start = Date.now();
+      assert.deepEqual([v.count, v.last[0], v.sign, v.state, v.said, v.ours], [count - 10, count - 11, true, 'loading', '', []], "X's own sign, without a word or anything of ours");
+      const { y } = v; v = await until(v => v.count === count);
+      took.push(Date.now() - start);
+      assert.equal(v.y, y, 'the page does not jump');
+    }
+    assert.ok(took.every(t => t > 400 && t < 3900) && new Set(took.map(t => Math.round(t / 25))).size > 1, `never the same: ${took}`);
+
+    // New posts while it loads: on top, with everything else still there, and the loading goes on.
+    await set({ stopWait: 5, stopAround: 0 });
+    await open(); v = await until(v => v.count, 150); await down(); v = await view();
+    x.posts = [{ id: '9001', handle: 'u70' }, { id: '9002', handle: 'u71' }, ...x.posts];
+    assert.equal(await f.page(() => (window.wrappedJSObject ?? window).eval('poll()')), 2, 'new ones are not held back');
+    await f.click('#pill'); await wait(200);
+    const top = await view();
+    assert.deepEqual([top.first, top.state], [[0, '9001'], 'loading']);
+    assert.deepEqual([top.count, top.high - v.high], [v.count + 2, 600], 'all posts stay, two are added');
+
+    // A reload and a second tab: X's sign where the first posts come, then posts again.
+    await set({ stopWait: 3 }); await until(v => v.count > top.count, 150);
+    let start = Date.now();
+    await open(); v = await view();
+    assert.deepEqual([v.count, v.sign, v.said], [0, true, ''], 'a reload is as slow');
+    v = await until(v => v.count);
+    assert.ok(Date.now() - start > 2500 && v.count === 10);
+    const first = await f.tab();
+    await open(); assert.deepEqual([(await view()).count, (await view()).sign], [0, true], 'so is a second tab');
+    await until(v => v.count);
+    await f.tab(first);
+
+    // X itself in trouble: its own error at once, and its own button works.
+    await down(); v = await until(v => v.count === 20, 120);
+    x.broken = 'status'; await down();
+    v = await until(v => v.state === 'error');
+    assert.match(v.said, /Something went wrong/);
+    x.broken = null; const before = v.count; await f.click('#retry');
+    v = await until(v => v.count > before, 120);
+    // Far less patience than the wait: the old site gives up after nine seconds, but not here.
+    await open({ impatience: 1000 }); v = await until(v => v.count, 120); await down(); await wait(2000);
+    assert.equal((await view()).state, 'loading', 'no error while it waits');
+    // Switched off meanwhile: all there at once.
+    await set({ stopWait: 60 }); await until(v => v.state === '', 120); await down(); await wait(300); assert.equal((await view()).state, 'loading');
+    start = Date.now(); const here = (await view()).count; await set({ stopAfter: 0 });
+    await until(v => v.count > here); assert.ok(Date.now() - start < 2500, 'switched off: no more waiting');
+    await down(); await down(); await until(v => v.count > here + 40);
+    const { portions } = await ask({ type: 'report' });
+    assert.ok(portions.log.some(l => l.what === 'waited') && portions.waiting === 0);
   } finally { await f.stop(); }
 }
 
-// Several rounds on a list that works like X's: scrolls as far as allowed, never past it, and never makes X load on and on.
+// Several rounds, reading slowly and jumping about: every post once, in order, none lost, no needless requests, and the clock starts only at the end.
 async function rounds() {
-  const x = await pretendX({ windowMs: 900_000, perWindow: 50 }), f = await startFirefox(x.firefox);
-  // Scrolls to the end like a person holding Page Down, and notes every post that came on the screen.
-  const scroll = () => f.page(async () => {
-    const w = window.wrappedJSObject ?? window, seen = new Set(), pause = ms => new Promise(r => setTimeout(r, ms));
-    for (let still = 0, last = -1; still < 5; still = scrollY === last ? still + 1 : 0, last = scrollY, scrollBy(0, innerHeight * .8), await pause(60)) {
-      const cut = document.querySelector('[data-excise-cut]')?.getBoundingClientRect().bottom ?? Infinity;
-      for (const c of document.querySelectorAll('[data-n]')) { const r = c.getBoundingClientRect(); if (r.top < Math.min(innerHeight, cut) - 1 && r.bottom > 0) seen.add(Number(c.dataset.n)); }
-    }
-    return { last: Math.max(...seen), seen: seen.size, y: scrollY, fetches: w.fetches, wall: document.querySelector('.excise-end button')?.textContent ?? null };
-  });
+  const { x, f, set, open, view, down } = await slowFeed();
   try {
-    await f.ask({ type: 'set', changes: { stopAfter: 30, stopWait: 1 } });
-    x.posts = people(400, 1);
-    await f.open('https://x.com/home');
-    await f.page(() => (window.wrappedJSObject ?? window).endless());
-    let before = null;
-    for (const end of [30, 60, 90]) {
-      const r = await scroll();
-      assert.equal(r.last, end - 1);
-      assert.equal(r.wall, 'Load 30 more');
-      const idle = await f.page(async () => { const w = window.wrappedJSObject ?? window, n = w.fetches; await new Promise(r => setTimeout(r, 700)); return w.fetches - n; });
-      assert.equal(idle, 0, 'nothing loads while it waits');
-      await f.page(() => scrollTo(0, 0)); await wait(200);   // up to the top and back: the end stays where it is
-      assert.equal((await scroll()).last, end - 1);
-      // "Show more" makes a post taller: X moves those below, and the end moves along.
-      const moved = await f.page(async () => {
-        const cut = () => document.querySelector('[data-excise-cut]').getBoundingClientRect().height, old = cut();
-        const move = by => { for (const c of document.querySelectorAll('[data-n]')) c.style.transform = `translateY(${c.dataset.n * 300 + by}px)`; };
-        move(120); await new Promise(r => setTimeout(r, 300));
-        const now = cut();
-        move(0); await new Promise(r => setTimeout(r, 300));
-        return [now - old, cut() - old];
-      });
-      assert.deepEqual(moved.map(Math.round), [120, 0], 'the end moves along');
-      before = await f.page(() => scrollY);
-      await f.click('.excise-end button'); await wait(1500);
-      assert.ok(Math.abs(await f.page(() => scrollY) - before) < 2, 'the page does not jump');
+    x.posts = people(300, 1).map((p, i) => ({ ...p, handle: `u${i * 3 + 1}` }));   // nobody from India here
+    await set({ stopAfter: 30, stopWait: 1, stopAround: 0, blocked: { India: 'all' } });
+    await open({ uneven: true });
+    const seen = new Set(), look = async () => { for (const id of await f.page(() => [...document.querySelectorAll('[data-n]')].map(c => (c.querySelector('[data-href]')?.dataset.href ?? c.querySelector('a[href*="/status/"]').getAttribute('href')).split('/').at(-1)))) seen.add(id); };
+    for (const end of [30, 60, 90, 120]) {
+      let v;
+      for (let i = 0; i < 200; i++) { await look(); const y = await f.page(() => { scrollBy(0, innerHeight * .8); return Math.round(scrollY); }); await wait(40); v = await view(); if (v.sign && v.y === y && v.state === 'loading') break; }
+      await look();
+      assert.equal(v.last[0], end - 1);
+      const fetches = v.fetches;
+      if (end === 60) {   // up and down again while it waits: nothing moves or goes
+        await set({ stopWait: 3 }); const { y } = await view(); await f.page(() => scrollTo(0, 0)); await wait(200); assert.equal((await view()).first[0], 0); await f.page(y => scrollTo(0, y), y); await wait(200); assert.equal((await view()).last[0] >= end - 1, true); await set({ stopWait: 1 });
+      }
+      for (let i = 0; i < 100 && (await view()).last[0] < end; i++) await wait(50);
+      assert.ok((await view()).fetches - fetches <= 1, 'X is not made to ask on and on');
     }
-  } finally { await f.stop(); }
-}
-
-// The end of the feed never takes away what the user is reading, and other tabs and new posts do not get around it.
-async function edges() {
-  const x = await pretendX({ windowMs: 900_000, perWindow: 50 }), f = await startFirefox(x.firefox);
-  const other = await f.tab().then(async first => f.tab(first));   // the settings stay in a tab of their own
-  const set = async changes => { const tab = await f.tab(other); await f.ask({ type: 'set', changes }); await f.tab(tab); await wait(400); };
-  const open = async uneven => { await f.open('https://x.com/home'); await f.page(u => (window.wrappedJSObject ?? window).endless(u), uneven ?? false); await wait(500); };
-  const call = async (name, ...args) => { await f.page((name, args) => { (window.wrappedJSObject ?? window)[name](...args); }, name, args); await wait(500); };
-  const view = () => f.page(() => {
-    const bottom = Math.min(innerHeight, document.querySelector('[data-excise-cut]')?.getBoundingClientRect().bottom ?? Infinity);
-    return { y: Math.round(scrollY), wall: !!document.querySelector('.excise-end'), posts: [...document.querySelectorAll('[data-n]')].filter(c => { const r = c.getBoundingClientRect(); return r.top < bottom - 1 && r.bottom > 1; }).map(c => Number(c.dataset.n)) };
-  });
-  const to = async y => { await f.page(y => scrollTo(0, y), y); await wait(200); return view(); };
-  const by = async dy => { await f.page(dy => scrollBy(0, dy), dy); await wait(150); return view(); };
-  const down = async () => { let v = await view(); for (let y = -1; y !== v.y;) { y = v.y; v = await by(500); } return v; };
-  const up = async (steps, why) => { let { y } = await view(); for (let i = 0; i < steps; i++) { const v = await by(-600); assert.deepEqual([v.y, v.posts.length > 1], [y - 600, true], why); y = v.y; } };
-  try {
-    x.posts = people(400, 1);
-    await open();
-    for (let i = 0; i < 20; i++) await by(600);
-    const deep = Math.max(...(await view()).posts);
-    await set({ stopAfter: 10, stopWait: 1 });
-    await up(8, 'switched on far down, then back up');
-    assert.equal((await to(0)).posts[0], 0);
-    const end = await down();
-    assert.ok(end.wall && Math.max(...end.posts) >= deep, 'what was shown stays');
-
-    await set({ stopAfter: 20 });
-    await open(); await to(1e7); await to(1e7);
-    await up(6, 'End key, then back up');
-
-    // Posts far down move a lot once X knows how tall those above are.
-    await set({ stopAfter: 13 });
-    await open(true); for (let i = 0; i < 4; i++) await to(1e7);
-    for (let i = 0, at = (await view()).posts[0]; i < 40 && at > 0; i++) {
-      const [now] = (await by(-500)).posts;
-      assert.ok(now <= at && now >= at - 3, `from post ${at} to ${now}`);
-      at = now;
-    }
-
-    await set({ stopAfter: 11 });
-    await open(); await down();
-    const top = await to(0);
-    await call('insert', 0, '9001', 'me');
-    assert.deepEqual((await view()).posts, top.posts, 'an own post');
-    await call('insert', 3, '9002', 'me');
-    assert.deepEqual((await view()).posts, top.posts, 'an own reply');
-    assert.ok((await down()).wall, 'the end is still there');
-    await to(0);
-    await call('insert', 0, '9003', 'stranger');
-    assert.deepEqual((await view()).posts, [], 'new posts on top wait for the button');
-    await call('drop', 0);
-    assert.deepEqual((await view()).posts, top.posts, 'the feed is back when the new post is gone');
-
-    await set({ stopAfter: 12 });
-    await open();
-    const a = Math.max(...(await down()).posts), first = await f.tab();
-    x.posts = people(400, 1001);
-    await open();
-    assert.deepEqual((await view()).posts, []);
-    const second = await f.tab(first);
-    await f.click('.excise-end button'); await wait(1500);
-    assert.equal(Math.max(...(await down()).posts), a + 12, 'a second tab takes nothing');
-    await f.tab(second); await wait(400);
-    assert.deepEqual((await view()).posts, [], 'and gets nothing');
+    assert.deepEqual([...seen].slice(0, 120), x.posts.slice(0, 120).map(p => p.id), 'every post, once and in order');
+    // Who reads slowly does not use up the wait before getting there.
+    await set({ stopWait: 2 }); await open(); await down(); await wait(100);
+    for (let i = 0; i < 100 && (await view()).state === 'loading'; i++) await wait(50);
+    await f.page(() => scrollBy(0, 1200)); await wait(2600);   // X has asked for more, the reader is not at the end
+    if ((await view()).state === 'loading') { await down(); assert.equal((await view()).state, 'loading', 'the clock starts at the end'); await wait(2600); assert.notEqual((await view()).last[0], undefined); }
   } finally { await f.stop(); }
 }
 
@@ -344,13 +310,13 @@ async function saves() {
 
 // Three at a time: each is a whole Firefox, and too many at once make each other fail.
 (async () => {
-  const start = Date.now(), wanted = process.argv.slice(2), waiting = Object.entries({ unattended, edges, rounds, ...require('./clicks'), consent, saves, photos, list, end }).filter(([name]) => !wanted.length || wanted.includes(name));
+  const start = Date.now(), wanted = process.argv.slice(2), waiting = Object.entries({ unattended, rounds, ...require('./clicks'), consent, saves, photos, list, end }).filter(([name]) => !wanted.length || wanted.includes(name));
   let failed = 0;
   await Promise.all([1, 2, 3].map(async () => {
     for (let next; (next = waiting.shift());) {
       const [name, test] = next, start = Date.now(), took = () => `${Math.round((Date.now() - start) / 1000)} s`;
       try { await test(); console.log(`ok      ${name} (${took()})`); }
-      catch (e) { failed++; console.log(`FAILED  ${name} (${took()}): ${e.message}`); }
+      catch (e) { failed++; console.log(`FAILED  ${name} (${took()}): ${e.message}${e.code === 'ERR_ASSERTION' ? `\n        ${JSON.stringify(e.actual)?.slice(0, 600)} instead of ${JSON.stringify(e.expected)?.slice(0, 300)} (${e.stack.match(/run\.js:\d+|clicks\.js:\d+/)?.[0]})` : ''}`); }
     }
   }));
   console.log(failed ? `${failed} FAILED` : `all passed, ${Math.round((Date.now() - start) / 1000)} s`);

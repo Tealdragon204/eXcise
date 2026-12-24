@@ -99,7 +99,94 @@ const OLD_CSS = `
   .o-head, .by { display: flex; gap: 4px; align-items: center; min-width: 0; } .o-name { display: flex; gap: 4px; min-width: 0; } .o-who { display: flex; gap: 2px; min-width: 0; flex-shrink: 1; } .o-who > a, .o-who > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .o-who svg { flex: none; } .o-at, .o-time, .o-social { color: var(--grey); white-space: nowrap; } .o-at { overflow: hidden; text-overflow: ellipsis; } .o-social { font-size: 13px; font-weight: 700; padding: 0 0 2px 24px; } .o-head [data-testid=caret] { color: var(--grey); }
   .text { white-space: pre-wrap; overflow-wrap: anywhere; } .o-big { font-size: 17px; line-height: 24px; margin-top: 12px; } .o-media { margin-top: 12px; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); display: grid; gap: 2px; } .o-quote, .o-box { margin-top: 12px; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; } .o-quote { padding: 12px; } .o-box img { width: 100%; aspect-ratio: 1.91; object-fit: cover; } .o-box p { margin: 12px; } .o-choice { margin-top: 6px; border: 1px solid rgb(29,155,240); border-radius: 99px; padding: 6px; text-align: center; color: rgb(29,155,240); font-weight: 700; }
   .o-bar { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; color: var(--grey); font-size: 13px; } .o-bar > * { display: flex; align-items: center; gap: 4px; } .o-bar span { padding: 0 4px; }
+  .o-spin { animation: o-spin .75s linear infinite; } @keyframes o-spin { to { transform: rotate(360deg); } }
   .o-card { border: 1px solid var(--line); border-radius: 16px; margin-top: 12px; padding: 12px 16px; } .o-card h2 { font-size: 20px; margin: 0 0 12px; } @media (max-width: 1100px) { [data-testid=sidebarColumn] { display: none; } } @media (max-width: 500px) { .o-nav { display: none; } }`;
+
+// Runs in the page. The home feed as X's own code does it, after its scripts and the signed-in old site (December 24, 2026): pages join by their ids and
+// are sorted by X's number, the next page is asked for long before the reader is there, its loading sign stands at the end meanwhile, a page without
+// posts ends the feed, and new posts wait behind "Show N posts". The old site gives up after nine seconds (impatience, in ms) and shows an error.
+// Only posts near the screen exist, each at a fixed place. uneven: X takes a post for 250 pixels until it has drawn it, then moves everything below and
+// scrolls along.
+function xList(NEW, address, row) {
+  const LOADING = NEW
+    ? `<div aria-label="Loading" class="flex min-h-12 w-full cursor-default items-center justify-center bg-transparent font-chirp" role="status" style="display:flex; min-height:48px; align-items:center; justify-content:center"><svg aria-hidden="true" class="animate-spin [animation-duration:0.75s] size-[18px] text-primary" fill="none" viewBox="0 0 24 24" width="18" height="18"><circle class="opacity-20" opacity=".2" cx="12" cy="12" r="10.75" stroke="currentColor" stroke-width="2.5"></circle><circle cx="12" cy="12" pathLength="100" r="10.75" stroke="currentColor" stroke-dasharray="25 75" stroke-linecap="round" stroke-width="2.5"></circle></svg></div>`
+    : `<div style="height:200px; display:flex; align-items:center; justify-content:center"><div role="progressbar" aria-valuemin="0" aria-valuemax="1"><div class="o-spin" style="width:26px; height:26px"><svg height="100%" viewBox="0 0 32 32" width="100%"><circle cx="16" cy="16" fill="none" r="14" stroke-width="4" style="stroke:rgb(29,155,240); opacity:.2"></circle><circle cx="16" cy="16" fill="none" r="14" stroke-width="4" style="stroke:rgb(29,155,240); stroke-dasharray:80px; stroke-dashoffset:60px"></circle></svg></div></div></div>`;
+  const find = json => { for (const v of Object.values(json)) if (v && typeof v === 'object') { const f = Array.isArray(v.instructions) ? v.instructions : find(v); if (f) return f; } };
+  const ask = (cursor, impatience) => new Promise((done, failed) => {
+    const q = new XMLHttpRequest(), variables = { count: 20, cursor, requestContext: cursor ? undefined : 'launch' };
+    q.open(NEW ? 'GET' : 'POST', NEW ? `${address}?variables=${encodeURIComponent(JSON.stringify(variables))}` : address);
+    if (!NEW) { q.timeout = impatience; q.setRequestHeader('content-type', 'application/json'); }
+    q.ontimeout = q.onerror = () => failed(new Error('X did not answer'));
+    q.onload = () => { try { done(find(JSON.parse(q.responseText)).flatMap(i => i.entries ?? [])); } catch (e) { failed(e); } };
+    q.send(NEW ? undefined : JSON.stringify({ variables, queryId: 'AAA' }));
+  });
+  return async ({ uneven = false, impatience = 9000 } = {}) => {
+    const all = [], high = new Map(), drawn = new Map(), list = document.createElement(NEW ? 'ul' : 'div'), foot = document.createElement('div');
+    const guess = uneven ? 250 : 300, tall = id => uneven ? 300 + Number(id.replace(/\D/g, '').slice(-6)) * 137 % 400 : 300;
+    const cursors = {}, held = [], x = window.xSays = { count: 0, fetches: 0, state: 'loading', pill: null, asked: [] };
+    let fetching = false;
+    list.style.cssText = 'position:relative; margin:0; padding:0; list-style:none';
+    foot.style.cssText = 'position:relative; z-index:5';
+    feed.replaceChildren(list, foot);
+    const own = e => /-(\d+)$/.exec(e.entryId ?? e.entry_id)[1], sort = e => BigInt(e.sortIndex ?? e.sort_index), cursor = e => e.content.cursorType ?? e.content.cursor_type;
+    const join = entries => {
+      for (const e of entries) { const i = all.findIndex(a => own(a) === own(e)); if (i >= 0) all[i] = e; else all.push(e); }
+      all.sort((a, b) => sort(b) > sort(a) ? 1 : -1); x.count = all.length;
+    };
+    const say = state => { x.state = state; foot.innerHTML = state === 'loading' ? LOADING : state === 'error' ? '<div style="padding:32px; text-align:center">Something went wrong. Try reloading.<br><button id="retry">Retry</button></div>' : ''; foot.querySelector('#retry')?.addEventListener('click', more); };
+    async function more() {
+      if (fetching || (x.state === 'end')) return;
+      fetching = true; x.fetches++; say('loading');
+      try {
+        x.asked.push([cursors.Bottom ? 'more' : 'first', Date.now()]);
+        const page = await ask(cursors.Bottom, impatience), posts = page.filter(e => !cursor(e));
+        x.asked.push(['got ' + posts.length, Date.now()]);
+        for (const e of page) if (cursor(e) && (cursor(e) !== 'Top' || !cursors.Top)) cursors[cursor(e)] = e.content.value;
+        join(posts); place();   // first the posts, then the sign goes: the page must not get shorter in between
+        fetching = false; say(posts.length ? '' : 'end');
+      } catch (e) { fetching = false; say('error'); }
+      place();
+    }
+    // What X does by itself every now and then: asks for newer posts and keeps them behind a button on top.
+    window.poll = async () => {
+      const page = await ask(cursors.Top, impatience);
+      for (const e of page) if (cursor(e) === 'Top') cursors.Top = e.content.value;
+      held.unshift(...page.filter(e => !cursor(e)));
+      x.pill = held.length;
+      if (!held.length) return 0;
+      let b = document.querySelector('#pill');
+      if (!b) { b = document.createElement('button'); b.id = 'pill'; b.style.cssText = 'position:sticky; top:60px; z-index:30; display:block; margin:auto; padding:8px 16px; border-radius:99px; background:rgb(29,155,240); color:#fff'; feed.before(b); }
+      b.textContent = `Show ${held.length} posts`;
+      b.onclick = () => { join(held.splice(0)); x.pill = null; b.remove(); for (const [id, c] of drawn) { c.remove(); drawn.delete(id); } scrollTo(0, 0); place(); };
+      return held.length;
+    };
+    const place = () => {
+      for (;;) {
+        const places = [0];
+        for (let i = 0; i < all.length; i++) places.push(places[i] + (high.get(own(all[i])) ?? guess));
+        const top = scrollY - list.offsetTop, total = places[all.length], after = y => { const i = places.findIndex((p, i) => i && p > y); return i < 0 ? all.length : i - 1; };
+        const from = after(top - innerHeight), to = Math.min(all.length, after(top + 2 * innerHeight) + 1), wanted = new Map(all.slice(from, to).map((e, i) => [own(e), from + i]));
+        list.style.minHeight = total + 'px';
+        for (const [id, cell] of drawn) if (!wanted.has(id)) { cell.remove(); drawn.delete(id); }
+        for (const [id, i] of wanted) {
+          if (!drawn.has(id)) { const cell = row(all[i].content.itemContent.tweet_results.result, i); drawn.set(id, cell); list.append(cell); }
+          const cell = drawn.get(id);
+          cell.dataset.n = i;
+          cell.style.cssText = `position:absolute;width:100%;height:${uneven ? tall(id) : 300}px;transform:translateY(${places[i]}px)`;
+        }
+        const fresh = [...drawn.keys()].filter(id => !high.has(id)), reading = after(top);
+        if (!fresh.length) { if (all.length && total - (top + innerHeight) < 2 * innerHeight && x.state !== 'error') more(); return; }
+        let grown = 0;
+        for (const id of fresh) { high.set(id, tall(id)); if (wanted.get(id) < reading) grown += tall(id) - guess; }
+        list.style.minHeight = all.reduce((n, e) => n + (high.get(own(e)) ?? guess), 0) + 'px';
+        if (grown) scrollBy(0, grown);
+      }
+    };
+    addEventListener('scroll', place);
+    window.say = say;
+    await more();
+  };
+}
 
 // NEW: X's stylesheet address, or null to do without. auto: loads the feed by itself, as X does; the tests call load() when they want.
 // markup: X's own, of single posts, from a report: { id: html }. It is drawn instead of ours.
@@ -139,52 +226,7 @@ function pageHtml({ NEW, style, auto, feed, markup = {} }) {
     for (const p of posts) feed.append(row(p, feed.children.length));
     return { took, handles: posts.map(p => (p.tweet ?? p).core.user_results.result.core.screen_name) };
   };
-  // Like X's own list: only posts near the screen exist, each at a fixed place, and more are fetched near the end.
-  // uneven: X takes a post for 250 pixels until it has drawn it, then moves everything below and scrolls along.
-  window.endless = async uneven => {
-    const all = [], high = [], drawn = new Map(), list = document.createElement(NEW ? 'ul' : 'div');
-    const guess = uneven ? 250 : 300, real = i => uneven ? 300 + i * 137 % 400 : 300;
-    let fetching = false;
-    window.fetches = 0;
-    list.style.position = 'relative';
-    feed.append(list);
-    const more = async () => {
-      if (fetching) return;
-      fetching = true; window.fetches++;
-      all.push(...postsIn(await get('?from=' + all.length)));
-      fetching = false; place();
-    };
-    const place = () => {
-      for (;;) {
-        const places = [0];
-        for (let i = 0; i < all.length; i++) places.push(places[i] + (high[i] ?? guess));
-        const top = scrollY - list.offsetTop, total = places[all.length], after = y => { const i = places.findIndex((p, i) => i && p > y); return i < 0 ? all.length : i - 1; };
-        const from = after(top - innerHeight), to = Math.min(all.length, after(top + 2 * innerHeight) + 1);
-        list.style.minHeight = total + 'px';
-        for (const [i, cell] of drawn) if (i < from || i >= to) { cell.remove(); drawn.delete(i); }
-        for (let i = from; i < to; i++) {
-          if (!drawn.has(i)) {
-            const cell = row(all[i], i);
-            cell.dataset.n = i;
-            const next = [...drawn.keys()].filter(j => j > i);
-            list.insertBefore(cell, next.length ? drawn.get(Math.min(...next)) : null);
-            drawn.set(i, cell);
-          }
-          drawn.get(i).style.cssText = 'position:absolute;width:100%;height:' + real(i) + 'px;transform:translateY(' + places[i] + 'px)';
-        }
-        const fresh = [...drawn.keys()].filter(i => high[i] === undefined), reading = after(top);
-        if (!fresh.length) { if (total - (top + innerHeight) < 2 * innerHeight) more(); return; }
-        let grown = 0;
-        for (const i of fresh) { high[i] = real(i); list.style.minHeight = parseFloat(list.style.minHeight) + real(i) - guess + 'px'; if (i < reading) grown += real(i) - guess; }
-        if (grown) scrollBy(0, grown);
-      }
-    };
-    addEventListener('scroll', place);
-    const change = (at, ...how) => { all.splice(at, ...how); high.length = 0; for (const c of drawn.values()) c.remove(); drawn.clear(); place(); };
-    window.insert = (at, id, handle) => change(at, 0, { rest_id: id, core: { user_results: { result: { core: { screen_name: handle } } } } });
-    window.drop = at => change(at, 1);
-    await more();
-  };
+  window.endless = (${xList})(NEW, address, row);
   ${auto ? 'load();' : ''}
 </script></body></html>`;
 }

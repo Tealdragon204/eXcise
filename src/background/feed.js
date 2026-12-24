@@ -174,6 +174,21 @@ function readPosts(json) {
   return posts;
 }
 
+// X's own address for the next or newest page of a feed, and what else a page of the home feed is made of.
+const HOME_OPS = new Set(['HomeTimeline', 'HomeLatestTimeline', 'HomeLatestTimelineQuery']);
+const cursorIn = e => /TimelineCursor$/.test(e.content?.entryType ?? e.content?.__typename) ? { type: e.content.cursorType ?? e.content.cursor_type, value: e.content.value } : null;
+// { entries, cursors }: without the cursors, and only them. put(entries) changes the page to those, followed by its cursors.
+function homePage(json) {
+  const all = findInstructions(json);
+  if (!Array.isArray(all) || !all.length) return null;
+  const add = all.find(i => i.entries), old = add?.entries ?? [], cursors = old.filter(cursorIn);
+  return {
+    entries: old.filter(e => !cursors.includes(e)), cursors: cursors.map(cursorIn),
+    put(entries) { if (add) add.entries = [...entries, ...cursors]; else if (entries.length) all.push({ type: 'TimelineAddEntries', __typename: 'TimelineAddEntries', entries }); },
+  };
+}
+const postsOf = entry => [entry.content?.itemContent, ...(entry.content?.items ?? []).map(i => i.item?.itemContent)].filter(toPost).length;
+
 // X's "Who to follow" block between posts. Returns whether there was one.
 function dropWhoToFollow(json) {
   let dropped = false;

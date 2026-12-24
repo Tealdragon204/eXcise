@@ -60,7 +60,7 @@ async function server() {
     x.posts = [...POSTS, ...HIDDEN]; x.about = ABOUT; x.replies = POSTS.slice(0, 3).map((p, i) => ({ ...p, id: `90${i}` }));
     f = await startFirefox({ ...x.firefox, browser: program(how.firefox ? 'firefox' : 'librewolf') });
   }
-  const main = await f.tab(), settings = await f.tab(main);
+  const main = await f.tab(); let settings = await f.tab(main);
   await f.browser(guard, how.act);
   if (x) { await f.tab(settings); await f.ask({ type: 'set', changes: SETTINGS }); await f.ask(known()); await f.tab(main); }
   await f.size(1280);
@@ -114,7 +114,7 @@ async function server() {
     const [command, ...rest] = words;
     if (!Object.hasOwn(DO, command)) throw new Error(`commands: ${Object.keys(DO).join(', ')}, signin`);
     let note = '';
-    if (newest() > loaded && command !== 'stop') { loaded = newest(); await f.reload(); await wait(700); if (command !== 'open') await show(); note = '(eXcise loaded again, as files changed)\n'; }
+    if (newest() > loaded && command !== 'stop') { loaded = newest(); await f.tab(main); await f.reload(); await wait(700); await f.tab(); settings = await f.tab(main);   /* Firefox closes the add-on's own tab */ if (command !== 'open') await show(); note = '(eXcise loaded again, as files changed)\n'; }
     return note + await clean(String(await DO[command](rest, full, text)));
   };
   net.createServer({ allowHalfOpen: true }, s => {
