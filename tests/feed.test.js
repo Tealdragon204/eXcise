@@ -1,6 +1,6 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert');
-const { readPosts, filterFeed, saveChoices, toPost } = require('./load')(['background/feed.js'], ['readPosts', 'filterFeed', 'saveChoices', 'toPost']);
+const { readPosts, filterFeed, videoAlone, toPost } = require('./load')(['background/feed.js'], ['readPosts', 'filterFeed', 'videoAlone', 'toPost']);
 
 // Shapes copied from live X on 2026-12-22.
 const user = (handle, following = false) => ({ result: { __typename: 'User', rest_id: 'u-' + handle, core: { screen_name: handle }, relationship_perspectives: { following } } });
@@ -93,24 +93,27 @@ const mp4 = (size, bitrate) => ({ content_type: 'video/mp4', bitrate, url: `http
 const video = (...variants) => ({ type: 'video', video_info: { duration_millis: 30_000, variants: [{ content_type: 'application/x-mpegURL', url: 'https://cdn.example/x.m3u8' }, ...variants] } });
 const gif = { type: 'animated_gif', video_info: { variants: [{ content_type: 'video/mp4', bitrate: 0, url: 'https://cdn.example/tweet_video/G.mp4' }] } };
 const withMedia = (id, handle, media, fields) => tweet(id, handle, 'x', { fields }, { extended_entities: { media } });
-const choices = t => saveChoices(readPosts(home(entry(t)))[0]).map(c => ({ ...c }));
+const files = t => readPosts(home(entry(t)))[0].files, alone = t => files(t).map(f => ({ ...videoAlone(f) }));
 
-test('lists every quality of a video, best first, with its largest possible size', () =>
-  assert.deepEqual(choices(withMedia('7', 'Ann', [video(mp4('480x270', 256_000), mp4('720x1280', 2_176_000))])), [
-    { text: 'Save video, 720p, up to 8.2 MB', urls: ['https://cdn.example/vid/avc1/720x1280/x.mp4?tag=29', 'https://cdn.example/vid/avc1/480x270/x.mp4?tag=29'], filename: 'Ann-7.mp4' },
-    { text: 'Save video, 270p, up to 1 MB', urls: ['https://cdn.example/vid/avc1/480x270/x.mp4?tag=29', 'https://cdn.example/vid/avc1/720x1280/x.mp4?tag=29'], filename: 'Ann-7.mp4' },
+test('a video by itself is the best there is; the others are only for when the server refuses it', () =>
+  assert.deepEqual(alone(withMedia('7', 'Ann', [video(mp4('480x270', 256_000), mp4('720x1280', 2_176_000))])), [
+    { text: 'Video', urls: ['https://cdn.example/vid/avc1/720x1280/x.mp4?tag=29', 'https://cdn.example/vid/avc1/480x270/x.mp4?tag=29'], filename: 'Ann-7.mp4' },
   ]));
-test('a GIF has one choice and no made-up size', () =>
-  assert.deepEqual(choices(withMedia('8', 'Ann', [{ type: 'photo' }, gif])), [{ text: 'Save GIF as MP4', urls: ['https://cdn.example/tweet_video/G.mp4'], filename: 'Ann-8.mp4' }]));
-test('several videos in one post, and one in a quoted post, are told apart', () => {
+test('several videos in one post, and one in a quoted post, get names of their own', () => {
   const quoted = withMedia('5', 'Bob', [gif]);
-  assert.deepEqual(choices(withMedia('9', 'Ann', [gif, gif], { quoted_status_result: { result: quoted } })).map(c => [c.text, c.filename]),
-    [['Save GIF 1 as MP4', 'Ann-9.mp4'], ['Save GIF 2 as MP4', 'Ann-9-2.mp4'], ['Save GIF from @Bob as MP4', 'Bob-5.mp4']]);
+  assert.deepEqual(alone(withMedia('9', 'Ann', [{ type: 'photo' }, gif, gif], { quoted_status_result: { result: quoted } })).map(c => [c.text, c.filename]),
+    [['GIF', 'Ann-9.mp4'], ['GIF', 'Ann-9-2.mp4'], ['GIF', 'Bob-5.mp4']]);
+});
+test('a video is known by the name of its still, as its player on the page shows it', () => {
+  const key = url => files(withMedia('1', 'A', [{ ...video(mp4('1x1', 1)), media_url_https: url }]))[0].key;
+  assert.equal(key('https://pbs.twimg.com/amplify_video_thumb/2135/img/3AazZT0u9Zks_-q0.jpg'), '3AazZT0u9Zks_-q0');
+  assert.equal(key('https://pbs.twimg.com/amplify_video_thumb/2135/img/3AazZT0u9Zks_-q0?format=jpg&name=small'), '3AazZT0u9Zks_-q0');
+  assert.equal(key(undefined), null);
 });
 test('anything that is not an https MP4 link is left out', () => {
-  assert.deepEqual(choices(withMedia('1', 'A', [video()])), []);
-  assert.deepEqual(choices(withMedia('1', 'A', [video({ content_type: 'video/mp4', bitrate: 1, url: 'http://cdn.example/x.mp4' })])), []);
-  assert.deepEqual(choices(withMedia('1', 'A', [{ type: 'video' }])), []);
+  assert.deepEqual(alone(withMedia('1', 'A', [video()])), []);
+  assert.deepEqual(alone(withMedia('1', 'A', [video({ content_type: 'video/mp4', bitrate: 1, url: 'http://cdn.example/x.mp4' })])), []);
+  assert.deepEqual(alone(withMedia('1', 'A', [{ type: 'video' }])), []);
 });
 test('finds videos that X keeps in a card instead of the post, as in ads', () => {
   const m = { type: 'video', media_url_https: 'https://pbs.twimg.com/a.jpg', video_info: { duration_millis: 5, variants: [{ content_type: 'video/mp4', bitrate: 1, url: 'https://cdn.example/a.mp4' }] } };

@@ -30,8 +30,8 @@ test('long posts use their full text', () => {
 test('photos and video stills with their shape', () => {
   const media = type => ({ type, media_url_https: `https://pbs.twimg.com/media/${type}.jpg`, original_info: { width: 800, height: 600 } });
   assert.deepEqual(plain(toCard(raw('x', { extended_entities: { media: [media('photo'), media('video')] } })).images), [
-    { url: 'https://pbs.twimg.com/media/photo.jpg?name=medium', width: 800, height: 600, video: false },
-    { url: 'https://pbs.twimg.com/media/video.jpg?name=medium', width: 800, height: 600, video: true },
+    { url: 'https://pbs.twimg.com/media/photo.jpg?name=large', width: 800, height: 600, video: false },
+    { url: 'https://pbs.twimg.com/media/video.jpg', width: 800, height: 600, video: true },
   ]);
 });
 test('a quoted post comes along once, and the link to it goes', () => {
@@ -113,18 +113,20 @@ test('threads stop at 20 posts each way', () => {
   assert.equal(threadOf(all.get('50'), all).length, 41);
 });
 
-const { cardWithHole, versionFor } = require('./load')(['background/feed.js', 'background/cards.js', 'background/combine.js'], ['cardWithHole', 'versionFor']);
-test('the video takes the place of its own still, in the post or the quoted one', () => {
-  const card = { id: '1', images: ['a', 'b', 'c'].map(url => ({ url })), quote: { id: '2', images: [{ url: 'q' }], quote: null } };
-  assert.deepEqual(plain(cardWithHole(card, { id: '1', media: 1 })).images, [{ url: 'b', hole: true }]);
-  const q = plain(cardWithHole(card, { id: '2', media: 0 }));
-  assert.deepEqual([q.images.length, q.quote.images], [3, [{ url: 'q', hole: true }]]);
-});
-test('picks the best version up to 720p, or the smallest there is', () => {
+const { versionFor, photoRows } = require('./load')(['background/feed.js', 'background/cards.js', 'background/combine.js'], ['versionFor', 'photoRows']);
+test('picks the best version up to 1080p, or the smallest there is', () => {
   const file = (...sizes) => ({ versions: sizes.map(s => ({ url: `https://x/${s}/v.mp4` })) });
-  assert.match(versionFor(file('1920x1080', '720x1280', '320x568')).url, /720x1280/);
-  assert.match(versionFor(file('3840x2160', '1920x1080')).url, /1920x1080/);
+  assert.match(versionFor(file('3840x2160', '1920x1080', '1280x720')).url, /1920x1080/);
+  assert.match(versionFor(file('1080x1920', '320x568')).url, /1080x1920/);
+  assert.match(versionFor(file('3840x2160', '2560x1440')).url, /2560x1440/);
   assert.equal(versionFor({ versions: [{ url: 'https://x/G.mp4' }] }).url, 'https://x/G.mp4');
+});
+test('photos are laid out whole, in the order of the post, so that the smallest is as large as can be', () => {
+  const rows = (...ratios) => plain(photoRows(ratios));
+  assert.deepEqual(rows(1.5), [[0]]);
+  assert.deepEqual(rows(16 / 9, 16 / 9), [[0], [1]], 'wide ones below each other');
+  assert.deepEqual(rows(.5, .5), [[0, 1]], 'tall ones beside each other');
+  for (const four of [[.75, 1.33, 1, 1.78], [.46, .46, .46, .46], [3, 3, 3, 3]]) assert.deepEqual(rows(...four).flat(), [0, 1, 2, 3]);
 });
 
 test('threads are split into pictures of a readable height, whole posts only', () => {

@@ -13,8 +13,8 @@ A Firefox extension for a calmer X feed.
 - Hides a video, GIF or photo you are tired of, in every post that shares it. Copies uploaded anew are not recognized.
 - Can mute or block accounts from the places you choose, so your phone feed improves too. Off by default, with a log and Undo. A whitelist keeps the accounts you name out of it.
 - Can slow the home feed down: after 10 to 100 posts, loading more takes as long as you choose, give or take a few seconds.
-- Saves videos as MP4 files in the quality you pick, and GIFs as MP4 or real `.gif` files, to share with people who don't have X.
-- Saves a post or a whole thread as a picture, or a video together with its post as one MP4. Articles, link previews and polls are part of the picture. Live broadcasts can't be saved as video: X has no file for them.
+- Puts a save button on every video, also in quoted posts: one click saves it in the best quality X has, GIFs as real `.gif` files, to share with people who don't have X.
+- Saves a post or a whole thread as a picture, photos whole, or a video together with its post as one MP4 that can be read on a phone. Articles, link previews and polls are part of the picture. Live broadcasts can't be saved as video: X has no file for them.
 - Hides trends, Who to follow, Premium ads and other parts of the page.
 
 People you follow are never hidden, muted or blocked.

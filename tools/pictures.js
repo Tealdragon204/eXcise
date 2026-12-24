@@ -20,11 +20,17 @@ const SCENES = {
   async 'label-menu'({ f, home }) { await home(); await f.click(`:is(${post('1001')}) .excise-label`); },
   async 'label-menu-media'({ f, home, to }) { await home(); await to('1007'); await f.click(`:is(${post('1007')}) .excise-label`); },
   async 'quoted-menu'({ f, home, to }) { await home(); await to('1004'); await f.click(`:is(${post('1004')}) .excise-quoted`); },
+  async 'video-save'({ f, home, to }) { await home(); await to('1005'); await f.hover(`:is(${post('1005')}) .excise-video`); await wait(300); },
   async 'save-menu'({ f, home, to }) { await home(); await to('1005'); await f.click(`:is(${post('1005')}) .excise-save`); },
   async 'save-menu-many'({ f, home, to }) { await home(); await to('1007'); await f.click(`:is(${post('1007')}) .excise-save`); },
   async dimmed({ f, home, set, x }) { x.posts = [...HIDDEN, ...POSTS]; await set({ action: 'dim' }); await home(); },
-  async 'end-of-feed'({ f, home, set }) { await set({ stopAfter: 0 }); await f.open('about:blank'); await set({ stopAfter: 10 + ends++, stopWait: 60 }); await home(); await f.page(() => document.querySelector('.excise-end')?.scrollIntoView({ block: 'center' })); await wait(300); },
-  async 'end-waiting'({ f }) { await f.click('.excise-end button'); await wait(500); },
+  // The end of the feed: only X's own loading sign, nothing of eXcise's. Another number each time, or the portion of the last scene would go on.
+  async 'end-of-feed'({ f, home, set, x }) {
+    x.posts = Array.from({ length: 60 }, (_, i) => ({ ...POSTS[i % 4], id: String(3000 + i) }));
+    await set({ stopAfter: 0 }); await f.open('about:blank'); await set({ stopAfter: 10 + ends++, stopWait: 300, stopAround: 0 }); await home();
+    await f.page(() => { (window.wrappedJSObject ?? window).eval('endless()'); }); await wait(600);
+    for (let i = 0; i < 4; i++) { await f.page(() => scrollTo(0, 1e7)); await wait(250); }
+  },
   async opened({ f, x }) { x.replies = POSTS.slice(0, 4).map((p, i) => ({ ...p, id: `90${i}` })); await f.open('https://x.com/video_maker/status/1005'); await wait(1500); },
   async 'settings-top'({ settings }) { await settings(); },
   async 'settings-all-places'({ f, settings }) { await settings(); await f.page(async () => { document.querySelector('#all-places').open = true; await new Promise(r => setTimeout(r, 200)); document.querySelectorAll('#regions details')[1].open = true; }); return '#places'; },
@@ -72,7 +78,7 @@ async function takeSet({ dir, browser, site, only, style, looks = ['light', 'dar
           fs.writeFileSync(path.join(dir, `${name}.png`), Buffer.from(await f.shot(what || undefined), 'base64'));
           made.push(name);
         } catch (e) { console.log(`  no picture of ${name}: ${e.message.split('\n')[0]}`); }
-        if (['dimmed', 'opened', 'end-waiting'].includes(scene)) { x.posts = POSTS; x.replies = []; await inSettings(() => f.ask({ type: 'set', changes: { action: 'hide', stopAfter: 0 } })); }
+        if (['dimmed', 'opened', 'end-of-feed'].includes(scene)) { x.posts = POSTS; x.replies = []; await inSettings(() => f.ask({ type: 'set', changes: { action: 'hide', stopAfter: 0 } })); }
         else x.posts = POSTS;
       }
     }

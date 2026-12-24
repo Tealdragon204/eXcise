@@ -259,26 +259,28 @@ test('Activity lists posts hidden after a place is blocked, and drops posts that
   assert.deepEqual((await b.send({ type: 'status' })).activity.map(a => [a.handle, a.verdict]), [['Late', 'hide']]);
 });
 
-test('saves the chosen file of a post under a readable name', async () => {
+test('the button on a video saves that one, the best there is, under a readable name; the post has only its picture left', async () => {
   const b = await start({});
   const e = entry('1', 'Ann', 'x');
-  e.content.itemContent.tweet_results.result.legacy.extended_entities = { media: [{ type: 'video', video_info: { duration_millis: 1000, variants: [
+  e.content.itemContent.tweet_results.result.legacy.extended_entities = { media: [{ type: 'video', media_url_https: 'https://pbs.twimg.com/amplify_video_thumb/5/img/Still.jpg', video_info: { duration_millis: 1000, variants: [
     { content_type: 'video/mp4', bitrate: 800, url: 'https://cdn.example/480x270/low.mp4' }, { content_type: 'video/mp4', bitrate: 900, url: 'https://cdn.example/1280x720/high.mp4' }] } }] };
   await b.respond('UserTweets', home(e));
-  assert.deepEqual([...await b.send({ type: 'saves', id: '1' })], ['Save video, 720p, up to 0 MB', 'Save video, 270p, up to 0 MB', 'Save post as picture'].map(t => t.replace(', up to 0 MB', '')));
-  await b.send({ type: 'save', id: '1', n: 1 });
-  assert.deepEqual(b.calls.filter(c => c.download).map(c => c.download), [{ url: 'https://cdn.example/480x270/low.mp4', filename: 'Ann-1.mp4', conflictAction: 'uniquify' }]);
+  assert.deepEqual([...await b.send({ type: 'saves', id: '1' })], ['Picture of the post']);
+  assert.deepEqual([...await b.send({ type: 'videos', keys: ['Still', 'an ad'] })], ['Still']);
+  await b.send({ type: 'saveVideo', key: 'Still' });
+  assert.deepEqual(b.calls.filter(c => c.download).map(c => c.download), [{ url: 'https://cdn.example/1280x720/high.mp4', filename: 'Ann-1.mp4', conflictAction: 'uniquify' }]);
+  await assert.rejects(b.send({ type: 'saveVideo', key: 'an ad' }), /reload/);
 });
 
 test('a video the server refuses is tried in its other sizes, and if none comes the user hears about it', async () => {
-  const video = { type: 'video', video_info: { variants: [1, 2, 3].map(n => ({ content_type: 'video/mp4', bitrate: n, url: `https://cdn.example/${n}.mp4` })) } };
-  const run = async refuses => { const b = await start({ refuses }); await b.respond('HomeTimeline', home(withMedia('1', [video]))); const error = await b.send({ type: 'save', id: '1', n: 1 }).then(() => null, e => e.message); return [b.calls.filter(c => c.download).map(c => c.download.url.at(-5) + (c.erased ? ' erased' : '')).join(), error]; };
-  assert.deepEqual(await run(url => url.includes('2.mp4') ? 'SERVER_FORBIDDEN' : null), ['2 erased,3', null]);
+  const video = { type: 'video', media_url_https: 'https://pbs.twimg.com/Still.jpg', video_info: { variants: [1, 2, 3].map(n => ({ content_type: 'video/mp4', bitrate: n, url: `https://cdn.example/${n}.mp4` })) } };
+  const run = async refuses => { const b = await start({ refuses }); await b.respond('HomeTimeline', home(withMedia('1', [video]))); const error = await b.send({ type: 'saveVideo', key: 'Still' }).then(() => null, e => e.message); return [b.calls.filter(c => c.download).map(c => c.download.url.at(-5) + (c.erased ? ' erased' : '')).join(), error]; };
+  assert.deepEqual(await run(url => url.includes('3.mp4') ? 'SERVER_FORBIDDEN' : null), ['3 erased,2', null]);
   const [tried, error] = await run(() => 'SERVER_FORBIDDEN');
-  assert.equal(tried, '2 erased,3 erased,1');
+  assert.equal(tried, '3 erased,2 erased,1');
   assert.match(error, /SERVER_FORBIDDEN/);
-  assert.deepEqual(await run(() => 'USER_CANCELED'), ['2', null]);
-  assert.match((await run(() => 'FILE_NO_SPACE')).join(), /^2,.*FILE_NO_SPACE/);
+  assert.deepEqual(await run(() => 'USER_CANCELED'), ['3', null]);
+  assert.match((await run(() => 'FILE_NO_SPACE')).join(), /^3,.*FILE_NO_SPACE/);
 });
 
 test('"Who to follow" inside the feed goes when it is switched off, and stays otherwise', async () => {
@@ -293,9 +295,9 @@ test('offers the whole thread once X has loaded more of it', async () => {
   const reply = entry('2', 'Ann', 'more');
   reply.content.itemContent.tweet_results.result.legacy.in_reply_to_status_id_str = '1';
   await b.respond('HomeTimeline', home(reply));
-  assert.deepEqual([...await b.send({ type: 'saves', id: '2' })], ['Save post as picture']);
+  assert.deepEqual([...await b.send({ type: 'saves', id: '2' })], ['Picture of the post']);
   await b.respond('TweetDetail', home(entry('1', 'Bob', 'first'), reply));
-  assert.deepEqual([...await b.send({ type: 'saves', id: '2' })], ['Save post as picture', 'Save thread as picture, 2 posts']);
+  assert.deepEqual([...await b.send({ type: 'saves', id: '2' })], ['Picture of the post', 'Picture of the thread, 2 posts']);
 });
 
 test('pictures with photos are saved as JPEG, text alone as PNG', async () => {
@@ -315,8 +317,8 @@ test('offers each video together with its post, and shows progress', async () =>
   e.content.itemContent.tweet_results.result.legacy.extended_entities = { media: [gifMedia('a'), gifMedia('b')] };
   q.content.itemContent.tweet_results.result.quoted_status_result = { result: e.content.itemContent.tweet_results.result };
   await b.respond('HomeTimeline', home(e, q));
-  assert.deepEqual([...await b.send({ type: 'saves', id: '1' })].slice(0, 2), ['Save GIF 1 with post', 'Save GIF 2 with post']);
-  assert.equal([...await b.send({ type: 'saves', id: '2' })][1], 'Save GIF 2 from @Ann with post');
+  assert.deepEqual([...await b.send({ type: 'saves', id: '1' })].slice(0, 2), ['GIF 1 with the post', 'GIF 2 with the post']);
+  assert.equal([...await b.send({ type: 'saves', id: '2' })][1], 'GIF 2 from @Ann with the post');
   await b.send({ type: 'save', id: '1', n: 1 });
   assert.equal(b.calls.find(c => c.download).download.filename, 'Ann-1-post-2.mp4');
   assert.deepEqual(b.badges, ['50%', '']);
@@ -359,11 +361,11 @@ test('posts X marks as sensitive can be hidden, but not from people the user fol
 
 const videoOf = ms => ({ ...gifMedia('v'), type: 'video', video_info: { ...gifMedia('v').video_info, duration_millis: ms } });
 const withMedia = (id, media, more) => { const e = entry(id, 'Ann', 'x'); Object.assign(e.content.itemContent.tweet_results.result.legacy, { extended_entities: { media } }, more); return e; };
-test('video with post: says how large it gets, and is not offered for long videos or without H.264', async () => {
+test('a video with its post is not offered for long videos or without H.264', async () => {
   const first = async (ms, webCodecs = true) => { const b = await start({ webCodecs }); await b.respond('HomeTimeline', home(withMedia('1', [videoOf(ms)]))); return (await b.send({ type: 'saves', id: '1' }))[0]; };
-  assert.equal(await first(60_000), 'Save video with post, up to 13 MB');
-  assert.equal(await first(11 * 60_000), 'Save video');
-  assert.equal(await first(60_000, 'no H.264'), 'Save video');
+  assert.equal(await first(60_000), 'Video with the post');
+  assert.equal(await first(11 * 60_000), 'Picture of the post');
+  assert.equal(await first(60_000, 'no H.264'), 'Picture of the post');
 });
 test('a thread too long for one picture becomes several', async () => {
   const b = await start({});
@@ -500,20 +502,18 @@ test('a GIF can be saved as a real .gif, and stopped like a video', async () => 
   let stopped = null;
   const b = await start({ webCodecs: true, gif: async (file, progress, stop) => { stopped = stop; progress(.3); assert.equal(file.gif, true); return new Blob([]); } });
   await b.respond('HomeTimeline', home(withMedia('1', [gifMedia('a')]), withMedia('2', [videoOf(4000)])));
-  const saves = [...await b.send({ type: 'saves', id: '1' })];
-  assert.deepEqual(saves, ['Save GIF with post', 'Save GIF as MP4', 'Save GIF as .gif', 'Save post as picture']);
-  await b.send({ type: 'save', id: '1', n: 2 });
+  assert.deepEqual([...await b.send({ type: 'saves', id: '1' })], ['GIF with the post', 'Picture of the post']);
+  await b.send({ type: 'saveVideo', key: 'a' });
   assert.equal(b.calls.find(c => c.download).download.filename, 'Ann-1.gif');
   assert.equal(stopped(), false);
   assert.deepEqual(b.badges, ['30%', '']);
-  assert.ok(!(await b.send({ type: 'saves', id: '2' })).some(t => t.includes('.gif')));
 });
 
 test('a report tells what went wrong and why each post was shown or hidden, without logins or the whitelist', async () => {
   const b = await start({ settings: { ...blockIndia, whitelist: ['friend'] }, stored: { 'a:bad': IN }, refuses: () => 'SERVER_FORBIDDEN', reply: url => url.includes('AboutAccountQuery') && { refused: 503 } });
   await b.respond('HomeTimeline', home(entry('1', 'Bad', 'x'), withMedia('2', [videoOf(4000)])));
   await tick();
-  await b.send({ type: 'save', id: '2', n: 0 }).catch(() => {});
+  await b.send({ type: 'saveVideo', key: 'a' }).catch(() => {});
   await b.send({ type: 'note', what: 'the page', detail: 'TypeError: x' });
   await b.send({ type: 'note', what: 'the page', detail: 'TypeError: x' });
   const r = await b.send({ type: 'report' }), said = r.notes.map(n => `${n.what}: ${n.detail}`).join('\n');

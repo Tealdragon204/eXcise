@@ -48,29 +48,21 @@ const mediaOf = t => t?.legacy?.extended_entities?.media
 const KINDS = { video: 'video', animated_gif: 'GIF', photo: 'photo' };
 const mediaIds = t => mediaOf(t).filter(m => m.id_str && Object.hasOwn(KINDS, m.type)).map(m => ({ id: m.id_str, kind: KINDS[m.type] }));
 
-// Videos and GIFs of one post: { media: its place among the post's images, gif, handle, id, nth, of, ms, versions: [{ url, bitrate }] }, best version first.
+// The name of a video's still, which its player on the page carries too.
+const stillName = url => url?.match(/\/([\w-]+)(?:\.\w+)?(?:[?:].*)?$/)?.[1] ?? null;
+// Videos and GIFs of one post: { key, media: its place among the post's images, gif, handle, id, nth, of, ms, versions: [{ url, bitrate }] }, best version first.
 function ownFiles(t) {
   const files = mediaOf(t).map((m, media) => ({
-    media, gif: m.type === 'animated_gif', ms: m.video_info?.duration_millis ?? 0,
+    key: stillName(m.media_url_https), media, gif: m.type === 'animated_gif', ms: m.video_info?.duration_millis ?? 0,
     versions: (m.video_info?.variants ?? []).filter(v => v.content_type === 'video/mp4' && v.url?.startsWith('https://'))
       .map(v => ({ url: v.url, bitrate: v.bitrate ?? 0 })).sort((a, b) => b.bitrate - a.bitrate),
   })).filter(f => f.versions.length);
   return files.map((f, i) => ({ ...f, handle: handleOf(t), id: t.rest_id, nth: i + 1, of: files.length }));
 }
 
-// What the save menu offers for a post.
-function saveChoices(post) {
-  return post.files.flatMap(f => f.versions.map(({ url, bitrate }, i) => {
-    const size = url.match(/\/(\d+)x(\d+)\//);
-    const what = `Save ${f.gif ? 'GIF' : 'video'}${f.of > 1 ? ' ' + f.nth : ''}${f.id === post.id ? '' : ` from @${f.handle}`}${f.gif ? ' as MP4' : ''}`;
-    const megabytes = Number((bitrate * f.ms / 8e9).toFixed(1));
-    return {
-      text: [what, size && !f.gif && `${Math.min(size[1], size[2])}p`, megabytes && `up to ${megabytes} MB`].filter(Boolean).join(', '),
-      urls: [url, ...f.versions.toSpliced(i, 1).map(v => v.url)],   // the others in case the server refuses this one
-      filename: `${f.handle}-${f.id}${f.nth > 1 ? '-' + f.nth : ''}`.replace(/[^\w-]/g, '') + '.mp4',
-    };
-  }));
-}
+// A video by itself, as X has it. The smaller versions are only for when the server refuses the best one.
+const fileName = f => `${f.handle}-${f.id}${f.nth > 1 ? '-' + f.nth : ''}`.replace(/[^\w-]/g, '');
+const videoAlone = f => ({ text: f.gif ? 'GIF' : 'Video', urls: f.versions.map(v => v.url), filename: `${fileName(f)}.mp4` });
 
 const PREVIEW_IMAGES = ['photo_image_full_size_large', 'summary_photo_image_large', 'player_image_large', 'broadcast_thumbnail_large', 'image_large', 'thumbnail_image_large'];
 // What X shows below the text, other than photos and videos: { title, text, site, image, video }, or null.
@@ -119,7 +111,7 @@ function toCard(t, isQuoted = false) {
     time: Date.parse(t.legacy?.created_at) || null,
     text: shownText(t, quoted, attached), whole: !!longText(t),
     images: mediaOf(t).filter(m => m.media_url_https).map(m => ({
-      url: m.media_url_https + '?name=medium', width: m.original_info?.width ?? 16, height: m.original_info?.height ?? 9, video: m.type !== 'photo',
+      url: m.media_url_https + (m.type === 'photo' ? '?name=large' : ''), width: m.original_info?.width ?? 16, height: m.original_info?.height ?? 9, video: m.type !== 'photo',
     })),
     replyTo: t.legacy?.in_reply_to_status_id_str ?? null, replyingTo: t.legacy?.in_reply_to_screen_name ?? null,
     attached,
