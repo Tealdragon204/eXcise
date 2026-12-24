@@ -241,6 +241,9 @@ async function savesAll() {
     assert.match(swapped, /1018/);
     // Switched off and on again, every button is back.
     const shown = () => f.page(() => document.querySelectorAll('.excise-video').length), all = await shown();
+    // X moves a video that is playing into another player: the button comes along.
+    await f.page(() => { const old = document.querySelector('.excise-video').parentElement, copy = document.createElement('div'); copy.dataset.testid = 'videoPlayer'; old.after(copy); copy.append(old.querySelector('video')); old.querySelector('.excise-video').remove(); });
+    await until('the button on the moved video', async () => await shown() === all);
     await set({ enabled: false }); await until('no buttons', async () => !(await shown()));
     await set({ enabled: true }); await until('all buttons again', async () => (await shown()) === all);
     assert.equal(await f.page(() => window.said ?? null), null, 'no error message');
@@ -406,7 +409,10 @@ async function updated() {
   try {
     await home();
     await f.click(`${postAt('1001')} .excise-label`);
+    // As 2.7.2 left it, which cut the feed off at its end.
+    await f.page(() => { const list = document.querySelector('article').parentElement.parentElement; list.dataset.exciseCut = ''; list.style.setProperty('--excise-cut', '300px'); const s = document.createElement('style'); s.textContent = '[data-excise-cut] { height: var(--excise-cut) !important; overflow: clip !important; }'; document.head.append(s); });
     await f.reload(); await wait(2500);
+    assert.equal(await f.page(() => document.querySelector('[data-excise-cut]')), null, 'the feed goes on');
     const count = () => f.page(() => { const all = [...document.querySelectorAll('article')].filter(a => !a.parentElement.closest('article')); return [all.length, all.filter(a => a.querySelectorAll('.excise-label').length === 1).length, document.querySelectorAll('.excise-menu').length]; });
     assert.deepEqual(await count(), [POSTS.length, POSTS.length, 0]);
     await f.click(`${postAt('1001')} .excise-label`); await wait(200);

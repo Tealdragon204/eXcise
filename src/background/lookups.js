@@ -72,13 +72,16 @@ function createLookups({ fetchAbout, save, now, sleep, onChange, on = () => true
   }
 
   return {
-    add(handle, priority, marks) {
+    // again: a post that has been counted.
+    add(handle, priority, marks, again = false) {
       const h = handle.toLowerCase(), w = waiting.get(h);
-      if (w) Object.assign(w, { seen: w.seen + 1, last: ++clock, priority: Math.min(w.priority, priority), marks: { ...w.marks, ...marks } });
+      if (w) Object.assign(w, { seen: w.seen + !again, last: ++clock, priority: Math.min(w.priority, priority), marks: { ...w.marks, ...marks } });
       else {
-        if (priority >= 2 && waiting.size >= WAITING_MAX) {   // full: the oldest that was seen only once makes room
-          for (const [old, o] of waiting) if (o.priority >= 3 && o.seen === 1) { waiting.delete(old); break; }
-          if (waiting.size >= WAITING_MAX) return;
+        if (priority >= 2 && waiting.size >= WAITING_MAX) {   // full: the oldest that was seen only once makes room, or else the one not seen for longest
+          let out = null;
+          for (const [old, o] of waiting) if (o.priority >= Math.max(3, priority) && (!out || ((o.seen > 1) - (out.seen > 1) || o.last - out.last) < 0)) out = { old, ...o };
+          if (!out) return;
+          waiting.delete(out.old);
         }
         waiting.set(h, { priority, seen: 1, last: ++clock, marks, fails: 0 });
       }

@@ -160,7 +160,7 @@ async function portion(op, json, cursor, tab) {
   if (rest.length) before.put([...rest.map(e => e.entry), ...before.entries]);
   let changed = await processFeed(op, json) || rest.length > 0;   // before the wait, so that unknown accounts are looked up meanwhile
   const waited = await portions.open(op, cursor, tab);
-  if (waited) changed = !!filterFeed(json, op, p => { if (hides(p)) cutOut.get(json).push(p.id); return !hides(p); }) || changed;
+  if (waited) changed = !!filterFeed(json, op, p => passes(json, p)) || changed;
   const page = homePage(json), all = page.entries, given = portions.take(cursor, all.map(entry => ({ entry, posts: postsOf(entry) })), page.cursors, waited).map(e => e.entry);
   ends.set(tab, false);   // until the page says so again
   if (given.length === all.length) return changed;
@@ -208,7 +208,7 @@ const withQuoted = post => post.quoted ? [post, post.quoted] : [post];
 function remember(post) {
   const old = posts.get(post.id);
   posts.delete(post.id);
-  posts.set(post.id, { ...post, inFeed: old?.inFeed ?? false });
+  posts.set(post.id, { ...post, inFeed: old?.inFeed ?? false, counted: old?.counted });
   if (posts.size > POSTS_MAX) posts.delete(posts.keys().next().value);
   following.set(post.userId, post.following);
   if (post.quoted && post.quoted.following !== undefined) following.set(post.quoted.userId, post.quoted.following);
@@ -224,18 +224,20 @@ function befriend(h) {
 }
 
 // For authors in a filtered feed, also quoted ones: look them up, mute or block them.
-function queue(post, j) {
+function queue(post, j, again) {
   const h = key(post.handle), about = aboutFor(post.handle, post.userId);
   const marks = j.stranger && { feed: true };
   // An answer that is about someone else, though it is new: the post is from before the handle changed hands.
   const saved = store.accounts.get(h);
-  if (j.lookup && (saved?.shared || !(Date.now() - saved?.at < DAY))) lookups.add(h, j.lookup, marks || undefined);
-  if (marks && about) { mark(h, marks); consider(h, true); }
+  if (j.lookup && (saved?.shared || !(Date.now() - saved?.at < DAY))) lookups.add(h, j.lookup, marks || undefined, again);
+  if (marks && about) { mark(h, marks); consider(h, !again); }
 }
 
-// For posts in a filtered feed: queue what the verdict asks for and note it in the activity list.
+// For posts in a filtered feed: queue what the verdict asks for and note it in the activity list. Judged many times, a post counts once for its author.
 function handle(post) {
-  for (const p of withQuoted(post)) queue(p, lookAlone(p));
+  const kept = posts.get(post.id), again = !!kept?.counted;
+  if (kept) kept.counted = true;
+  for (const p of withQuoted(post)) queue(p, lookAlone(p), again);
   const j = look(post), { country, region } = resolveCountry(aboutFor(post.handle, post.userId));
   if (j.verdict === 'show') store.dropDimmed(post.id);
   else store.addActivity({ id: post.id, handle: post.handle, reason: j.reason, country: country ?? region, verdict: j.verdict, text: post.text.slice(0, 200), time: Date.now() });
@@ -301,7 +303,12 @@ function learnAccount(handleName, about, marks) {
 // ── X's data on its way to the page ───────────────────────────────
 
 const cutOut = new WeakMap();   // X's answer -> the ids of the posts cut out of it
-const hides = post => handle(post).verdict === 'hide' && store.settings.action === 'hide';
+// Whether the page gets the post; notes it if not.
+const passes = (json, post) => {
+  const gone = handle(post).verdict === 'hide' && store.settings.action === 'hide';
+  if (gone) cutOut.get(json).push(post.id);
+  return !gone;
+};
 
 // Returns true when the data was changed.
 async function processFeed(op, json) {
@@ -315,8 +322,7 @@ async function processFeed(op, json) {
   const removed = filtered && filterFeed(json, op, p => {
     posts.get(p.id).inFeed = true;
     inFeed.add(p.id);
-    if (hides(p)) cutOut.get(json).push(p.id);
-    return !hides(p);
+    return passes(json, p);
   });
   const tidied = filtered && store.settings.enabled && store.settings.cleanup.hideWhoToFollow && dropWhoToFollow(json);
   for (const p of found) {
@@ -349,11 +355,12 @@ function learnFrom(url, json) {
   work();
 }
 
-// Notes on which page of which tab posts were cut out. An opened post is asked for before the address changes, so its page goes by what is asked for.
+// Notes on which page of which tab posts were cut out. An opened post is asked for before the address changes, and the home feed may come after a wait,
+// with another page open by then: these go by what is asked for.
 async function noteCut({ tabId, url }, op, ids) {
   if (!ids.length || !(tabId >= 0)) return;
   const time = Date.now(), opened = op === 'TweetDetail' && decodeURIComponent(url).match(/"focalTweetId":"(\d+)"/)?.[1];
-  const path = opened ? `/status/${opened}` : new URL((await browser.tabs.get(tabId)).url).pathname;
+  const path = opened ? `/status/${opened}` : HOME_OPS.has(op) ? '/home' : new URL((await browser.tabs.get(tabId)).url).pathname;
   for (const id of ids) hiddenHere.cut(tabId, path, id, time);
 }
 
@@ -491,6 +498,7 @@ function savesFor(post) {
 
 // The video whose still has this name, as the button on it saves it: always the best there is. GIFs as real ones, which chats loop.
 function videoSave(key) {
+  if (!browser.downloads) return null;
   for (const p of posts.values()) {
     const file = p.files.find(f => f.key === key);
     if (file) return { id: p.id, ...(file.gif && canCombine(file) ? { text: 'GIF', file, gif: true, filename: `${fileName(file)}.gif` } : videoAlone(file)) };
@@ -499,13 +507,14 @@ function videoSave(key) {
 }
 
 async function saveIt(s, id, dark) {
+  saving++;
   let made = null, files = [];   // for each file the addresses to try
   try {
     made = s.cards ? await drawCards(await Promise.all(s.cards.map(whole)), dark) : s.file ? [await makeVideo(s.filename, async (...how) => s.gif ? makeGif(s.file, ...how) : combineVideo(await whole(s.card), s.file, dark, ...how))] : null;
     files = made?.map(b => [URL.createObjectURL(b)]) ?? [s.urls];
     for (const [i, urls] of files.entries()) await downloadFirst(urls, files.length > 1 ? s.filename.replace(/(?=\.\w+$)/, `-${i + 1}`) : s.filename);
   } catch (e) { if (!/cancel/i.test(e.message)) { note(`could not save "${s.text}"`, `post ${id}, ${e.message}`); throw e; } }   // stopped by the user, or they closed Firefox's "Save as" window
-  finally { if (made) files.forEach(([u]) => URL.revokeObjectURL(u)); }
+  finally { if (made) files.forEach(([u]) => URL.revokeObjectURL(u)); saving--; updateIfClosed(); }
 }
 
 // Feeds hold only the start of a long quoted post, some 280 letters, and nothing that says so. X's answer for the post itself has all of it.
@@ -552,7 +561,12 @@ async function writeWrong(file) {
     if (error) throw new Error(error);
     if (w.download) await browser.downloads.erase({ id: w.download });
     w.download = id;
+    if (w.away) await discard(id);
   } finally { URL.revokeObjectURL(url); }
+}
+async function discard(id) {
+  await browser.downloads.removeFile(id).catch(() => {});
+  await browser.downloads.erase({ id });
 }
 // The user's click or key also allows one picture of the tab, of that part only.
 async function pointOut(tab) {
@@ -563,9 +577,10 @@ async function pointOut(tab) {
   const name = await reportWrong(here.id, here, picture).catch(e => { fail('saving what is wrong')(e); return null; });
   if (name) await browser.tabs.sendMessage(tab.id, { type: 'askWhat', name });
 }
-browser.menus.create({ id: 'wrong', title: 'Something is wrong here', contexts: ['page', 'link', 'image', 'video', 'selection'], documentUrlPatterns: ['https://x.com/*', 'https://twitter.com/*'] });
-browser.menus.onClicked.addListener((info, tab) => { pointOut(tab).catch(fail('pointing out')); });
-browser.commands.onCommand.addListener((name, tab) => { if (/^https:\/\/(x|twitter)\.com\//.test(tab?.url ?? '')) pointOut(tab).catch(fail('pointing out')); });
+// Firefox for Android has no such menu, no keys and no downloads: there eXcise filters, and offers nothing it cannot do.
+browser.menus?.create({ id: 'wrong', title: 'Something is wrong here', contexts: ['page', 'link', 'image', 'video', 'selection'], documentUrlPatterns: ['https://x.com/*', 'https://twitter.com/*'] });
+browser.menus?.onClicked.addListener((info, tab) => { pointOut(tab).catch(fail('pointing out')); });
+browser.commands?.onCommand.addListener((name, tab) => { if (/^https:\/\/(x|twitter)\.com\//.test(tab?.url ?? '')) pointOut(tab).catch(fail('pointing out')); });
 
 const MESSAGES = {
   answer: m => fromX(m.id),
@@ -577,11 +592,11 @@ const MESSAGES = {
     await writeWrong(name);
   },
   async throwAway({ name }) {
-    const id = wrongs.get(name)?.download;
+    const w = wrongs.get(name);
     wrongs.delete(name);
-    if (id === undefined) return;
-    await browser.downloads.removeFile(id).catch(() => {});
-    await browser.downloads.erase({ id });
+    if (!w) return;
+    w.away = true;   // for a sentence that is being written just now
+    if (w.download !== undefined) await discard(w.download);
   },
   atEnd: (m, from) => { if (from.tab) ends.set(from.tab.id, !!m.is); },
   settings: () => store.settings,
@@ -590,12 +605,12 @@ const MESSAGES = {
     const found = m.ids.map(id => {
       const p = posts.get(id), handleName = m.handles?.[id];
       if (!p && /^\w{1,15}$/.test(handleName)) {   // on the page, but X's data for it never came by here: label it by the name it shows
-        if (!store.accounts.has(key(handleName))) lookups.add(handleName, 3);
+        if (!store.accounts.has(key(handleName))) lookups.add(handleName, 3, undefined, true);   // asked for at every drawing
         return { id, ...describe(handleName), inFeed: false, reason: null, verdict: 'show', unseen: true };
       }
       if (!p) return null;
       const j = p.inFeed ? handle(p) : look(p);   // judged again: the settings may have changed since it loaded
-      return { id: p.id, ...describe(p.handle, p.userId), media: p.media, quoted: p.quoted ? describe(p.quoted.handle, p.quoted.userId) : null, inFeed: p.inFeed, reason: j.reason, verdict: j.verdict === 'hide' && store.settings.action === 'dim' ? 'dim' : j.verdict };
+      return { id: p.id, ...describe(p.handle, p.userId), canSave: !!browser.downloads, media: p.media, quoted: p.quoted ? describe(p.quoted.handle, p.quoted.userId) : null, inFeed: p.inFeed, reason: j.reason, verdict: j.verdict === 'hide' && store.settings.action === 'dim' ? 'dim' : j.verdict };
     }).filter(Boolean);
     work();
     return found;
@@ -684,8 +699,9 @@ const MESSAGES = {
 };
 
 // A new version waits until no X tab is open, or Firefox starts anew: the posts on the screen would lose their save buttons and what is known about them.
-let newVersion = false;
-const updateIfClosed = async () => { if (newVersion && !(await xTabs()).length) browser.runtime.reload(); };
+// Nor does it stop a save half way, or close a page of eXcise's own.
+let newVersion = false, saving = 0;
+const updateIfClosed = async () => { if (newVersion && !(await xTabs()).length && !saving && !browser.extension.getViews({ type: 'tab' }).length) browser.runtime.reload(); };
 browser.runtime.onUpdateAvailable.addListener(() => { newVersion = true; updateIfClosed(); });
 browser.tabs.onRemoved.addListener(id => { hiddenHere.closed(id); setTimeout(updateIfClosed, 1000); });
 
@@ -711,6 +727,9 @@ const ready = (async () => {
   lookups.restore(store.saved.waiting);
   actions.restore(store.saved.actions);
   topics = compileTopics(store.settings.topics);
+  // Taken back while eXcise was not running. Browsers without that question name no such list.
+  const { data_collection: given } = await browser.permissions.getAll().catch(() => ({}));
+  if (store.settings.community && given && !given.includes('websiteContent')) await store.saveSettings({ community: false });
   (function beat() {
     askAboutWaiting();
     if (communityOn()) community.flush((h, id) => !following.get(id) && !isWhitelisted(h));

@@ -6,13 +6,19 @@ const load = (files, names, globals) => plainLoad(files, names, { MutationObserv
 test('the page script keeps asking when the background is not up yet', async () => {
   let asked = 0, observing = false;
   const sendMessage = async () => { if (++asked < 3) throw new Error('Receiving end does not exist'); return { enabled: true, cleanup: {} }; };
-  const stub = { addEventListener() {}, createElement: () => ({}), head: { append() {} }, body: {}, querySelector: () => null, querySelectorAll: () => [] };
+  const stub = { addEventListener() {}, createElement: () => ({}), head: { append() {} }, body: {}, documentElement: { dataset: {} }, querySelector: () => null, querySelectorAll: () => [] };
   load(['content/feed.js'], ['start'], {
     browser: { runtime: { sendMessage, onMessage: { addListener() {} } } }, document: stub, location: { pathname: '/home' },
     addEventListener() {}, cleanUp() {}, setTimeout: f => setTimeout(f, 1), MutationObserver: class { observe() { observing = true; } disconnect() {} },
   });
   await new Promise(r => setTimeout(r, 50));
   assert.equal(observing, true);
+});
+
+test('dark or light, in every way a colour can be written', () => {
+  const { isDark } = load(['content/feed.js'], ['isDark'], { browser: { runtime: { sendMessage: () => new Promise(() => {}) } }, addEventListener() {} });
+  for (const c of ['rgb(0, 0, 0)', 'rgb(21, 32, 43)', 'rgba(0, 0, 0, 0.9)', 'oklch(0.145 0 0)', 'oklab(0.2 -1.5e-7 0)', 'lab(7 0 0)', 'color(srgb 0.1 0.1 0.1)']) assert.equal(isDark(c), true, c);
+  for (const c of ['rgb(255, 255, 255)', 'rgba(0, 0, 0, 0)', 'oklch(1 0 0)', 'oklab(0.98 0 0)', 'lab(100 0 0)', 'lch(97 1 250)', 'color(srgb 1 1 1)', 'oklch(0 0 0 / 0)']) assert.equal(isDark(c), false, c);
 });
 
 test('posts are hidden on the feed, search and replies only', () => {

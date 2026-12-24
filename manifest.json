@@ -36,7 +36,8 @@
     {
       "matches": ["https://x.com/*", "https://twitter.com/*"],
       "js": ["src/content/patient.js"],
-      "run_at": "document_start"
+      "run_at": "document_start",
+      "world": "MAIN"
     },
     {
       "matches": ["https://x.com/*", "https://twitter.com/*"],

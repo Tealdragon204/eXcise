@@ -4,21 +4,22 @@ const load = require('./load');
 const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/mp4.js', 'background/combine.js', 'background/gif.js', 'background/lookups.js', 'background/community.js', 'background/actions.js', 'background/portions.js', 'background/store.js', 'background/wrong.js', 'background/hidden.js', 'background/index.js'];
 
 // A fake Firefox. X answers lookups from `abouts`; everything sent to X is recorded in `calls`.
-async function start({ draw = () => {}, combine = null, gif = null, refuses = () => null, cancels = false, webCodecs = false, at = 'https://x.com/home', front = null, settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
+async function start({ draw = () => {}, combine = null, gif = null, refuses = () => null, cancels = false, webCodecs = false, absent = [], given, at = 'https://x.com/home', front = null, settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
   const storage = { ...stored, ...(settings && { settings }) }, calls = [], hooks = {}, told = [], errors = [], badges = [], opened = [];
-  const tabs = [{ id: 1 }];
+  const tabs = [{ id: 1 }], views = [];
   const event = name => ({ addListener: f => { hooks[name] = f; } });
   const browser = {
     storage: { local: { get: async () => structuredClone(storage), set: async o => { Object.assign(storage, structuredClone(o)); } } },
     cookies: { getAll: async ({ name }) => [{ value: { ct0: 'CSRF', twid: 'u%3D42' }[name] }] },
     tabs: { onRemoved: event('tabClosed'), query: async () => tabs, get: async () => ({ url: at }), create: async t => { opened.push(t); return { id: 9 }; }, sendMessage: async (_, m) => { if (m.type === 'inFront') return front; told.push(m); } },
-    permissions: { onRemoved: event('permissionGone'), getAll: async () => ({ origins: ['https://x.com/*'] }) },
+    permissions: { onRemoved: event('permissionGone'), getAll: async () => ({ origins: ['https://x.com/*'], data_collection: given }) }, extension: { getViews: () => views },
     runtime: { onUpdateAvailable: { addListener: f => { hooks.newVersion = f; } }, onInstalled: event('installed'), reload() { hooks.reloaded = true; }, getURL: (path = '') => 'moz-extension://me/' + path, onMessage: event('message'), openOptionsPage() {}, getManifest: () => ({ version: '9.9' }), getBrowserInfo: async () => ({ name: 'LibreWolf', version: '162' }) },
     menus: { create() {}, onClicked: event('menu') }, commands: { onCommand: event('command') },
     browserAction: { onClicked: event('click'), setBadgeText: ({ text }) => badges.push(text) },
     downloads: { download: async o => { calls.push({ download: { ...o } }); if (cancels) throw new Error('Download canceled by the user'); return calls.length; }, cancel: async () => {}, search: async ({ id }) => { const error = refuses(calls[id - 1].download.url); return [{ id, state: error ? 'interrupted' : 'complete', error }]; }, erase: async ({ id }) => { calls[id - 1].erased = true; }, onChanged: { addListener() {}, removeListener() {} } },
     webRequest: { onBeforeRequest: { addListener: (f, filter) => { hooks[filter.urls[0].includes('friendships') ? 'follow' : 'request'] = f; } }, onBeforeSendHeaders: event('headers'), filterResponseData: () => browser.filter = { written: [], write(b) { this.written.push(b); }, close() { this.closed = true; }, disconnect() {} } },
   };
+  for (const name of absent) delete browser[name];
   const fetch = async (url, opts = {}) => {
     calls.push({ url, method: opts.method ?? 'GET', body: opts.body });
     const own = reply?.(url);
@@ -47,7 +48,7 @@ async function start({ draw = () => {}, combine = null, gif = null, refuses = ()
     assert.ok(f.closed);
     return new TextDecoder().decode(f.written[0]);
   };
-  return { opened, filter: () => browser.filter, badges, send, respond, calls, storage, told, hooks, errors, tabs };
+  return { opened, views, filter: () => browser.filter, badges, send, respond, calls, storage, told, hooks, errors, tabs };
 }
 const tick = (ms = 30) => new Promise(r => setTimeout(r, ms));
 const entry = (id, handle, text, following = false, uid = 'u' + handle) => ({ entryId: 'tweet-' + id, content: { itemContent: { tweet_results: { result: { __typename: 'Tweet', rest_id: id, core: { user_results: { result: { rest_id: uid, core: { screen_name: handle }, relationship_perspectives: { following } } } }, legacy: { full_text: text } } } } } });
@@ -625,6 +626,46 @@ test('"Show" is only kept where it says something', async () => {
   assert.deepEqual(await set('India', 'off'), { 'South Asia': 'all', India: 'off' });
   assert.deepEqual(await set('Africa', 'off'), { 'South Asia': 'all', India: 'off', Africa: 'off' });
   assert.deepEqual(await set('South Asia', 'off'), { India: 'off', Africa: 'off' });
+});
+test('on Firefox for Android, without menus, keys and downloads, it filters and offers no saving', async () => {
+  const b = await start({ absent: ['menus', 'commands', 'downloads'], settings: blockIndia, stored: { 'a:bad': IN } });
+  const e = entry('2', 'Ok', 'x'); e.content.itemContent.tweet_results.result.legacy.extended_entities = { media: [{ id_str: '7', type: 'video', media_url_https: 'https://pbs.twimg.com/a/AbC.jpg', video_info: { duration_millis: 5000, variants: [{ content_type: 'video/mp4', url: 'https://v/a.mp4', bitrate: 2 }] } }] };
+  assert.equal(shown(await b.respond('HomeTimeline', home(entry('1', 'Bad', 'x'), e))), '2');
+  assert.deepEqual([(await b.send({ type: 'settings' })).blocked.India, (await b.send({ type: 'posts', ids: ['2'] }))[0].canSave, (await b.send({ type: 'videos', keys: ['AbC'] })).length], ['all', false, 0]);
+  assert.deepEqual(b.errors, []);
+});
+test('a post counts once for its author, however often it is judged', async () => {
+  const b = await start({ reply: url => url.includes('AboutAccountQuery') ? { refused: 429 } : null });
+  const seen = async () => { await tick(700); return Object.fromEntries(b.storage.waiting.map(w => [w.handle, w.seen])); };
+  const page = home(entry('1', 'Ann', 'x'), entry('2', 'Bob', 'x'));
+  await b.respond('HomeTimeline', page); await b.send({ type: 'posts', ids: ['1', '2'] });
+  assert.deepEqual(await seen(), { ann: 1, bob: 1 });
+  await b.respond('HomeTimeline', page); await b.send({ type: 'posts', ids: ['1', '2', '9'], handles: { 9: 'Eve' } }); await b.send({ type: 'posts', ids: ['9'], handles: { 9: 'Eve' } });
+  await b.respond('HomeTimeline', home(entry('3', 'Ann', 'x')));
+  assert.deepEqual(await seen(), { ann: 2, bob: 1, eve: 1 });
+});
+test('a new version stops no save half way, and closes no page of eXcise', async () => {
+  let stop; const b = await start({ webCodecs: true, combine: () => new Promise(r => { stop = r; }) });
+  const e = entry('1', 'Ann', 'x'); e.content.itemContent.tweet_results.result.legacy.extended_entities = { media: [{ id_str: '7', type: 'video', media_url_https: 'https://pbs.twimg.com/a/AbC.jpg', video_info: { duration_millis: 5000, variants: [{ content_type: 'video/mp4', url: 'https://v/1280x720/a.mp4', bitrate: 2 }] } }] };
+  await b.respond('HomeTimeline', home(e));
+  const save = b.send({ type: 'save', id: '1', n: 0 });
+  await tick(); b.hooks.newVersion({}); b.tabs.pop(); b.hooks.tabClosed(1); await tick(1100);
+  assert.ok(stop); assert.equal(b.hooks.reloaded, undefined, 'the video goes on');
+  b.views.push({}); stop(new Blob([])); await save; await tick();
+  assert.equal(b.hooks.reloaded, undefined, 'the settings are open');
+  b.views.pop(); b.hooks.tabClosed(2); await tick(1100);
+  assert.equal(b.hooks.reloaded, true, 'then it comes');
+});
+test('consent for the list taken back while eXcise was not running counts too', async () => {
+  const community = async given => (await (await start({ given, settings: { community: true } })).send({ type: 'settings' })).community;
+  assert.deepEqual([await community([]), await community(['websiteContent']), await community(undefined)], [false, true, true]);
+});
+test('what is cut out of the home feed is noted for the home feed, whatever page is open by then', async () => {
+  const front = { path: '/ann/status/77', since: Date.now() - 1000, handles: [], hidden: [] };
+  const b = await start({ at: 'https://x.com/ann/status/77', front, settings: blockIndia, stored: { 'a:bad': IN } });
+  await b.respond('HomeTimeline', home(entry('1', 'Bad', 'x'), entry('2', 'Ok', 'x'))); await tick();
+  assert.deepEqual({ ...(await b.send({ type: 'panel', tab: 1 })).reasons }, {});
+  front.path = '/home'; assert.deepEqual({ ...(await b.send({ type: 'panel', tab: 1 })).reasons }, { India: 1 });
 });
 test('the panel tells what was hidden on this page, and why, and who is on the screen', async () => {
   const front = { path: '/home', since: Date.now() - 1000, handles: ['Ann', 'Me', 'Pal'], hidden: ['4'] };

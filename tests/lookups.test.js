@@ -154,3 +154,12 @@ test('the waiting list stops growing at 5000, except for urgent accounts', () =>
   L.add('urgent', 1);
   assert.equal(L.status().waiting, 5001);
 });
+test('a full list lets newcomers in: first those seen once make room, the oldest first, then the one not seen for longest', () => {
+  const L = createLookups({ now: () => 0, sleep: () => new Promise(() => {}), onChange() {}, fetchAbout: () => new Promise(() => {}), save() {} });
+  L.restore([{ handle: 'often1', priority: 3, seen: 5 }, { handle: 'once', priority: 3, seen: 1 }, { handle: 'urgent', priority: 1, seen: 1 }, ...Array.from({ length: 4997 }, (_, i) => ({ handle: 'o' + i, priority: 3, seen: 2 }))]);
+  const has = h => L.pending().some(w => w.handle === h);
+  L.add('New1', 3); assert.deepEqual([has('new1'), has('once'), has('often1')], [true, false, true]);
+  L.add('often1', 3); L.add('new1', 3); L.add('New2', 3);
+  assert.deepEqual([has('new2'), has('o0'), has('often1'), has('new1'), has('urgent'), L.pending().length], [true, false, true, true, true, 5000]);
+  L.add('later', 4); assert.equal(has('later'), false, 'nobody makes room for what is only for later');
+});

@@ -198,6 +198,15 @@ async function end() {
     await down(); await down(); await until(v => v.count > here + 40);
     const { portions } = await ask({ type: 'report' });
     assert.ok(portions.log.some(l => l.what === 'waited') && portions.waiting === 0);
+    // eXcise switched off in Firefox itself, or renewed, with X still open: X goes on by itself.
+    const turn = on => f.browser(async on => { const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs'); const a = await AddonManager.getAddonByID('excise@tealdragon204'); await (on ? a.enable() : a.disable()); }, on);
+    for (const renewed of [false, true]) {
+      await open(); const { count } = await until(v => v.count);
+      await turn(false); if (renewed) await turn(true); await wait(500);
+      await down(); v = await view();
+      assert.ok(v.count > count && v.state !== 'error', `${renewed ? 'renewed' : 'off'}: ${JSON.stringify([count, v.count, v.state, v.said])}`);
+      if (!renewed) await turn(true);
+    }
   } finally { await f.stop(); }
 }
 

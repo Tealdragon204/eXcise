@@ -110,7 +110,11 @@ function drawLabel(parent, a, below, old = (parent.closest('article') ?? parent)
 // ── Click menu ────────────────────────────────────────────────────
 
 // X's page says for itself whether it is dark. The browser's word for it is another matter: LibreWolf always says "light".
-const isDark = () => { const [r, g, b, seen = 1] = getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g).map(Number); return seen > 0 && r + g + b < 384; };
+const isDark = (color = getComputedStyle(document.body).backgroundColor) => {
+  const [a, b, c, seen = 1] = color.match(/-?[\d.]+(?:e-?\d+)?/g).map(Number);
+  // rgb() goes to 255 each. The newer ways to write a colour stay as they were written: lightness first, to 1 or 100, or three parts to 1.
+  return seen > 0 && (/^ok/.test(color) ? a < .5 : /^l/.test(color) ? a < 50 : /^color/.test(color) ? a + b + c < 1.5 : a + b + c < 384);
+};
 
 let menu = null, menuFor = null;
 const closeMenu = () => { menu?.remove(); menu = null; };
@@ -217,7 +221,7 @@ const sorry = e => alert(`eXcise could not save this: ${e.message}`);
 function drawSave(article, p) {
   const bar = barOn(article);
   let b = article.querySelector('.excise-save');
-  if (!p || p.unseen || !bar) return b?.remove();
+  if (!p || p.unseen || !p.canSave || !bar) return b?.remove();
   if (!b) {
     b = document.createElement('button');
     b.className = 'excise-save';
@@ -239,15 +243,17 @@ function drawSave(article, p) {
 // On each video, wherever X plays one: in posts, quotes and its viewer. In the upper corner, as X keeps its own buttons along the bottom.
 // A player and X's data for it share the name of the still.
 const stillOf = video => video.poster?.match(/\/([\w-]+)(?:\.\w+)?(?:[?:].*)?$/)?.[1] ?? null;
+const playerOf = video => video.closest('[data-testid="videoComponent"], [data-testid="videoPlayer"], [role="group"]') ?? video.parentElement;
 let looked = new WeakMap();   // video -> { key: the name last asked about, known, time }
 async function drawVideoSaves() {
   if (!settings.enabled) { looked = new WeakMap(); return document.querySelectorAll('.excise-video').forEach(b => b.remove()); }
-  // One the background did not know is asked about again: X's data for it may come later.
-  const fresh = [...document.querySelectorAll('video')].filter(v => { const l = looked.get(v); return l?.key !== stillOf(v) || (!l.known && Date.now() - l.time > 3000); });
+  // One the background did not know is asked about again: X's data for it may come later. So is one that X moved to another player, without its button.
+  const fresh = [...document.querySelectorAll('video')].filter(v => { const l = looked.get(v); return l?.key !== stillOf(v) || (l.known ? !playerOf(v)?.querySelector('.excise-video') : Date.now() - l.time > 3000); });
   if (!fresh.length) return;
   const known = new Set(await ask({ type: 'videos', keys: [...new Set(fresh.map(stillOf).filter(Boolean))] }));
   for (const video of fresh) {
-    const key = stillOf(video), player = video.closest('[data-testid="videoComponent"], [data-testid="videoPlayer"], [role="group"]') ?? video.parentElement;
+    const key = stillOf(video), player = playerOf(video);
+    if (!player) continue;   // X took it away meanwhile
     looked.set(video, { key, known: known.has(key), time: Date.now() });
     let b = player.querySelector('.excise-video');
     if (!known.has(key)) { b?.remove(); continue; }
@@ -362,6 +368,7 @@ async function draw() {
     lastPage = here();
     again = drawAll = false;
     try {
+      if (everything) document.documentElement.dataset.excisePatient = settings.enabled && settings.stopAfter ? 'yes' : 'no';   // for patient.js
       cleanUp(settings);
       await drawPosts(everything);
       await drawVideoSaves();
@@ -386,6 +393,7 @@ async function start() {
   // Right after Firefox starts, the background may not be listening yet.
   while (!settings) settings = await ask({ type: 'settings' }).catch(() => new Promise(r => setTimeout(r, 500)));
   document.querySelectorAll('.excise-menu, .excise-end').forEach(e => e.remove());   // left by an earlier version, and dead
+  document.querySelectorAll('[data-excise-cut]').forEach(e => e.removeAttribute('data-excise-cut'));   // until 2.7.2 the feed was cut off at its end
   const style = document.createElement('style');
   style.textContent = CSS;
   document.head.append(style);

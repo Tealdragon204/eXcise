@@ -43,7 +43,7 @@ function guard(act) {
     const c = subject.QueryInterface(Ci.nsIHttpChannel), u = c.URI, op = u.filePath.match(/\/graphql\/[^/]+\/(\w+)/)?.[1];
     if (topic === 'http-on-examine-response') { if (op || /\/1\.1\//.test(u.filePath)) { list.push([new Date().toISOString().slice(11, 19), c.responseStatus, c.requestMethod, op ?? u.filePath, Number(c.contentLength)]); if (list.length > 300) list.shift(); } return; }
     const api = /^api\./.test(u.host) || u.filePath.startsWith('/i/api/'), person = /\/1\.1\/(mutes|blocks|friendships)\//.test(u.filePath);
-    const why = !HOSTS.test(u.host) ? 'not X' : /\/(dm|direct_messages)\b|\/Dm|DirectMessage/i.test(u.filePath) ? 'private messages'
+    const why = !HOSTS.test(u.host) ? 'not X' : (/^video\./.test(u.host) ? /\/dm_/ : /\/(dm|direct_messages)\b|\/Dm|DirectMessage/i).test(u.filePath) ? 'private messages'
       : api && !['GET', 'HEAD', 'OPTIONS'].includes(c.requestMethod) && !(op && READ.test(op) && !WRITE.test(op)) && !/jot|client_event|guest\/activate|live_pipeline/.test(u.filePath) && !(act && person) ? 'would change something' : null;
     if (why) { refused.push(`${why}: ${c.requestMethod} ${u.host}${u.filePath}`); if (refused.length > 100) refused.shift(); c.cancel(Cr.NS_ERROR_ABORT); }
   } };
