@@ -205,6 +205,15 @@ addEventListener('contextmenu', e => {
 
 const SAVE_ICON = 'M11 3h2v9.6l3.3-3.3 1.4 1.4L12 16.4l-5.7-5.7 1.4-1.4 3.3 3.3V3zM4 15h2v4h12v-4h2v6H4v-6z';
 
+function saveIcon() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  path.setAttribute('d', SAVE_ICON);
+  svg.append(path);
+  return svg;
+}
+const sorry = e => alert(`eXcise could not save this: ${e.message}`);
+
 function drawSave(article, p) {
   const bar = barOn(article);
   let b = article.querySelector('.excise-save');
@@ -213,14 +222,9 @@ function drawSave(article, p) {
     b = document.createElement('button');
     b.className = 'excise-save';
     b.title = b.ariaLabel = 'Save';
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    path.setAttribute('d', SAVE_ICON);
-    svg.append(path);
-    b.append(svg);
+    b.append(saveIcon());
     bar.append(b);
   }
-  const sorry = e => alert(`eXcise could not save this: ${e.message}`);
   const save = (text, n) => ask({ type: 'save', id: p.id, n, text, dark: isDark() }).catch(sorry);
   b.onclick = async e => {
     e.preventDefault();
@@ -230,6 +234,35 @@ function drawSave(article, p) {
     if (saves.length === 1) save(saves[0], 0);
     else showMenu(b, saves.map((text, n) => [text, () => save(text, n)]));
   };
+}
+
+// On each video, wherever X plays one: in posts, quotes and its viewer. In the upper corner, as X keeps its own buttons along the bottom.
+// A player and X's data for it share the name of the still.
+const stillOf = video => video.poster?.match(/\/([\w-]+)(?:\.\w+)?(?:[?:].*)?$/)?.[1] ?? null;
+const looked = new WeakMap();   // video -> the name last asked about
+async function drawVideoSaves() {
+  if (!settings.enabled) return document.querySelectorAll('.excise-video').forEach(b => b.remove());
+  const fresh = [...document.querySelectorAll('video')].filter(v => looked.get(v) !== stillOf(v));
+  if (!fresh.length) return;
+  const known = new Set(await ask({ type: 'videos', keys: [...new Set(fresh.map(stillOf).filter(Boolean))] }));
+  for (const video of fresh) {
+    const key = stillOf(video), player = video.closest('[data-testid="videoComponent"], [data-testid="videoPlayer"], [role="group"]') ?? video.parentElement;
+    looked.set(video, key);
+    let b = player.querySelector('.excise-video');
+    if (!known.has(key)) { b?.remove(); continue; }
+    if (b) continue;
+    b = document.createElement('button');
+    b.className = 'excise-video';
+    b.type = 'button';
+    b.title = b.ariaLabel = 'Save this video';
+    b.append(saveIcon());
+    // X would take these for the video or the post: play, stop, open.
+    for (const what of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'dblclick']) b.addEventListener(what, e => e.stopPropagation());
+    for (const what of ['keydown', 'keyup']) b.addEventListener(what, e => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });
+    b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); ask({ type: 'saveVideo', key: stillOf(video) }).catch(sorry); });
+    if (getComputedStyle(player).position === 'static') player.style.position = 'relative';
+    player.append(b);
+  }
 }
 
 // ── Drawing ───────────────────────────────────────────────────────
@@ -243,6 +276,12 @@ const CSS = `
   :is(.excise-label, .excise-quoted, .excise-save):focus-visible { outline: 2px solid rgb(29,155,240); outline-offset: 1px; }
   .excise-save svg { width: 18.75px; height: 18.75px; fill: rgb(113,118,123); }
   .excise-save:hover svg, .excise-save:focus-visible svg { fill: rgb(29,155,240); }
+  .excise-video { all: unset; position: absolute; top: 8px; inset-inline-end: 8px; z-index: 5; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 99px; background: rgba(15,20,25,.65); cursor: pointer; opacity: 0; transition: opacity .15s; }
+  .excise-video svg { width: 20px; height: 20px; fill: #fff; }
+  .excise-video:hover { background: rgba(39,44,48,.9); }
+  :hover > .excise-video, .excise-video:focus-visible { opacity: 1; }
+  .excise-video:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+  @media (hover: none) { .excise-video { opacity: 1; } }
   .excise-menu { position: fixed; box-sizing: border-box; max-height: calc(100vh - 16px); overflow: auto; z-index: 100000; display: flex; flex-direction: column; min-width: 220px; padding: 4px 0; border-radius: 12px; background: Canvas; color: CanvasText; border: 1px solid rgba(128,128,128,.35); box-shadow: 0 2px 16px rgba(0,0,0,.25); }
   .excise-menu button { all: unset; padding: 10px 16px; cursor: pointer; font: 14px system-ui, sans-serif; }
   .excise-menu button:hover, .excise-menu button:focus-visible { background: rgba(128,128,128,.2); }
@@ -322,6 +361,7 @@ async function redraw(all = false) {
     try {
       cleanUp(settings);
       await drawPosts(everything);
+      await drawVideoSaves();
       sayEnd(true);
       const name = profileName();
       if (everything || lastProfile !== location.pathname || (name && !name.querySelector('.excise-label'))) {
@@ -342,6 +382,7 @@ async function start() {
   document.head.append(style);
   new MutationObserver(() => redraw()).observe(document.body, { childList: true, subtree: true });
   document.addEventListener('visibilitychange', () => redraw());
+  document.addEventListener('loadedmetadata', () => redraw(), true);   // X put another video into the same player
   browser.runtime.onMessage.addListener(async m => {
     if (m.type !== 'changed') return;
     settings = await ask({ type: 'settings' });

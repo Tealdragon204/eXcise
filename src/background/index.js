@@ -464,18 +464,33 @@ function savesFor(post) {
   const thread = post.card ? threadOf(post, posts) : [], name = `${post.handle}-${post.id}`;
   const picture = (text, cards, filename) => ({ text, cards, filename: `${filename}.${hasImages(cards) ? 'jpg' : 'png'}` });
   const nth = f => (f.of > 1 ? ' ' + f.nth : '') + (f.id === post.id ? '' : ` from @${f.handle}`);
-  // One entry for each thing one can want, in the best quality; the smaller sizes and the MP4 of a GIF are left to `saveChoices`.
-  const what = f => (f.gif ? 'GIF' : 'Video') + nth(f), best = new Set();
-  const alone = saveChoices(post).filter(c => { const name = c.filename; return !best.has(name) && best.add(name); });
+  // What concerns the whole post; each video by itself has a button of its own, on it.
+  const what = f => (f.gif ? 'GIF' : 'Video') + nth(f);
   return [
-    ...post.files.flatMap((file, i) => [
-      ...(post.card && canCombine(file) ? [{ text: `${what(file)} with the post`, file, card: post.card, filename: `${name}-post${i ? '-' + (i + 1) : ''}.mp4` }] : []),
-      ...(file.gif && canCombine(file) ? [{ text: `${what(file)} alone`, file, gif: true, filename: `${file.handle}-${file.id}${file.nth > 1 ? '-' + file.nth : ''}.gif` }] : alone[i] ? [{ ...alone[i], text: `${what(file)} alone` }] : []),
-    ]),
+    ...post.files.flatMap((file, i) => post.card && canCombine(file) ? [{ text: `${what(file)} with the post`, file, card: post.card, filename: `${name}-post${i ? '-' + (i + 1) : ''}.mp4` }] : []),
     ...(post.card ? [picture('Picture of the post', [post.card], name)] : []),
     ...(thread.length > 1 ? [picture(`Picture of the thread, ${thread.length} posts`, thread, `${name}-thread`)] : []),
     ...(making ? [{ text: `Stop making ${making.filename}, ${making.percent}% done`, stop: true }] : []),
   ];
+}
+
+// The video whose still has this name, as the button on it saves it: always the best there is. GIFs as real ones, which chats loop.
+function videoSave(key) {
+  for (const p of posts.values()) {
+    const file = p.files.find(f => f.key === key);
+    if (file) return { id: p.id, ...(file.gif && canCombine(file) ? { text: 'GIF', file, gif: true, filename: `${fileName(file)}.gif` } : videoAlone(file)) };
+  }
+  return null;
+}
+
+async function saveIt(s, id, dark) {
+  let made = null, files = [];   // for each file the addresses to try
+  try {
+    made = s.cards ? await drawCards(await Promise.all(s.cards.map(whole)), dark) : s.file ? [await makeVideo(s.filename, async (...how) => s.gif ? makeGif(s.file, ...how) : combineVideo(await whole(s.card), s.file, dark, ...how))] : null;
+    files = made?.map(b => [URL.createObjectURL(b)]) ?? [s.urls];
+    for (const [i, urls] of files.entries()) await downloadFirst(urls, files.length > 1 ? s.filename.replace(/(?=\.\w+$)/, `-${i + 1}`) : s.filename);
+  } catch (e) { if (!/cancel/i.test(e.message)) { note(`could not save "${s.text}"`, `post ${id}, ${e.message}`); throw e; } }   // stopped by the user, or they closed Firefox's "Save as" window
+  finally { if (made) files.forEach(([u]) => URL.revokeObjectURL(u)); }
 }
 
 // Feeds hold only the start of a long quoted post, some 280 letters, and nothing that says so. X's answer for the post itself has all of it.
@@ -579,13 +594,13 @@ const MESSAGES = {
     if (!s && stop) return;   // it was finished by then
     if (!s) throw new Error('reload this page and try again');
     if (s.stop) { making.stopped = true; return; }
-    let made = null, files = [];   // for each file the addresses to try
-    try {
-      made = s.cards ? await drawCards(await Promise.all(s.cards.map(whole)), m.dark) : s.file ? [await makeVideo(s.filename, async (...how) => s.gif ? makeGif(s.file, ...how) : combineVideo(await whole(s.card), s.file, m.dark, ...how))] : null;
-      files = made?.map(b => [URL.createObjectURL(b)]) ?? [s.urls];
-      for (const [i, urls] of files.entries()) await downloadFirst(urls, files.length > 1 ? s.filename.replace(/(?=\.\w+$)/, `-${i + 1}`) : s.filename);
-    } catch (e) { if (!/cancel/i.test(e.message)) { note(`could not save "${s.text}"`, `post ${m.id}, ${e.message}`); throw e; } }   // stopped by the user, or they closed Firefox's "Save as" window
-    finally { if (made) files.forEach(([u]) => URL.revokeObjectURL(u)); }
+    await saveIt(s, m.id, m.dark);
+  },
+  videos: m => m.keys.filter(videoSave),
+  async saveVideo(m) {
+    const s = videoSave(m.key);
+    if (!s) throw new Error('reload this page and try again');
+    await saveIt(s, s.id, false);
   },
   account: m => {
     if (!store.accounts.has(key(m.handle))) { lookups.add(m.handle, 0); work(); }   // the user is looking at it
