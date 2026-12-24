@@ -159,8 +159,9 @@ async function portion(op, json, cursor, tab) {
   if (!before) return processFeed(op, json);
   if (rest.length) before.put([...rest.map(e => e.entry), ...before.entries]);
   let changed = await processFeed(op, json) || rest.length > 0;   // before the wait, so that unknown accounts are looked up meanwhile
-  if (await portions.open(op, cursor, tab)) changed = !!filterFeed(json, op, p => { if (hides(p)) cutOut.get(json).push(p.id); return !hides(p); }) || changed;
-  const page = homePage(json), all = page.entries, given = portions.take(cursor, all.map(entry => ({ entry, posts: postsOf(entry) })), page.cursors).map(e => e.entry);
+  const waited = await portions.open(op, cursor, tab);
+  if (waited) changed = !!filterFeed(json, op, p => { if (hides(p)) cutOut.get(json).push(p.id); return !hides(p); }) || changed;
+  const page = homePage(json), all = page.entries, given = portions.take(cursor, all.map(entry => ({ entry, posts: postsOf(entry) })), page.cursors, waited).map(e => e.entry);
   ends.set(tab, false);   // until the page says so again
   if (given.length === all.length) return changed;
   page.put(given);
@@ -384,8 +385,8 @@ browser.webRequest.onBeforeRequest.addListener(req => {
       else if (await (cursor === undefined ? processFeed(op, json) : portion(op, json, cursor, req.tabId))) changed = new TextEncoder().encode(JSON.stringify(json));
       noteCut(req, op, cutOut.get(json) ?? []).catch(fail('noting what was hidden'));   // the page does not wait for this
     } catch (e) { fail(`reading ${op}`)(e); }
-    f.write(changed ?? original);   // whatever went wrong, the page still gets X's data
-    f.close();
+    try { f.write(changed ?? original); f.close(); }   // whatever went wrong, the page still gets X's data
+    catch { ends.delete(req.tabId); }   // the page was closed or reloaded while it waited
   };
 }, { urls: ['https://x.com/i/api/graphql/*', 'https://twitter.com/i/api/graphql/*', 'https://api.x.com/graphql/*'], types: ['xmlhttprequest'] }, ['blocking', 'requestBody']);
 

@@ -43,7 +43,8 @@ function createPortions({ now, sleep, size, wait, atEnd }) {
       return true;
     },
     // entries: in X's order, each { posts: how many it shows }. cursors: [{ type, value }] of the same page. Returns those to give out now.
-    take(cursor, entries, cursors) {
+    // waited: what open() said. After a wait everyone who shared it gets a full portion: the first of them may be a page that was reloaded meanwhile.
+    take(cursor, entries, cursors, waited = false) {
       for (const c of cursors) keep(kinds, c.value, c.type);
       const bottom = cursors.find(c => c.type === 'Bottom')?.value, what = this.asks(cursor);
       if (!size() || !what || !bottom) {   // without a cursor there is no next time
@@ -51,6 +52,7 @@ function createPortions({ now, sleep, size, wait, atEnd }) {
         return entries;
       }
       fresh();
+      if (waited) left = size();
       let n = 0, shown = 0;   // at least one post: X takes a page without any for the end of the feed
       while (n < entries.length && (left > 0 || !shown || !entries[n].posts)) { shown += entries[n].posts; left -= entries[n++].posts; }
       left = Math.max(0, left);

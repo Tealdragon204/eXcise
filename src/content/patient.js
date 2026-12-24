@@ -8,7 +8,7 @@
   if (page) {
     const { open } = page, own = Object.getOwnPropertyDescriptor(page, 'timeout');
     page.open = exportFunction(function (method, url, ...rest) {
-      if (/\/graphql\/[^/]+\/Home(Latest)?Timeline/.test(String(url))) home.add(this);
+      if (/\/graphql\/[^/]+\/Home(Latest)?Timeline/.test(String(url))) home.add(this); else home.delete(this);
       return Reflect.apply(open, this, [method, url, ...rest]);
     }, window);
     Object.defineProperty(page, 'timeout', {

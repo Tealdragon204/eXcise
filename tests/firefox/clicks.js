@@ -199,7 +199,7 @@ async function menus() {
 
 // Saving each kind of thing from the odd posts: every entry of every menu gives a file of the right kind.
 async function savesAll() {
-  const { x, f, files, home, buttons, choose, until } = await both(), KINDS = { mp4: b => b.toString('latin1', 4, 8) === 'ftyp', gif: b => b.toString('latin1', 0, 4) === 'GIF8', png: b => b.toString('latin1', 1, 4) === 'PNG', jpg: b => b[0] === 0xff && b[1] === 0xd8 };
+  const { x, f, files, home, buttons, choose, until, set } = await both(), KINDS = { mp4: b => b.toString('latin1', 4, 8) === 'ftyp', gif: b => b.toString('latin1', 0, 4) === 'GIF8', png: b => b.toString('latin1', 1, 4) === 'PNG', jpg: b => b[0] === 0xff && b[1] === 0xd8 };
   const done = new Set(), next = () => until('a file', () => fs.readdirSync(files).find(n => !done.has(n) && !n.endsWith('.part') && fs.statSync(path.join(files, n)).size > 0));
   try {
     await home();
@@ -230,6 +230,19 @@ async function savesAll() {
         done.add(name); n++;
       }
     }
+    // By keyboard: it can be seen when it has the focus, and Enter saves without X hearing of it.
+    await f.page(s => { window.heard = 0; document.addEventListener('keydown', e => { if (e.key === 'Enter') window.heard++; }); const b = document.querySelector(`${s} .excise-video`); b.scrollIntoView({ block: 'center' }); const before = document.createElement('button'); before.id = 'before'; b.before(before); before.focus(); }, postAt('1005'));
+    await f.keys('Tab'); await until('the focused button', () => f.page(() => document.activeElement.className === 'excise-video' && getComputedStyle(document.activeElement).opacity === '1'));
+    await f.keys('Enter'); done.add(await next()); n++;
+    assert.equal(await f.page(() => window.heard), 0);
+    // X may put another video into the same player: the button saves the one that is there.
+    await f.page((s, other) => { const v = document.querySelector(`${s} video`), w = v.cloneNode(true); w.poster = document.querySelector(`${other} video`).poster; v.replaceWith(w); document.querySelector('#before').focus(); }, postAt('1005'), postAt('1018')); await wait(300);
+    await f.keys('Tab', 'Enter'); const swapped = await next(); done.add(swapped); n++;
+    assert.match(swapped, /1018/);
+    // Switched off and on again, every button is back.
+    const shown = () => f.page(() => document.querySelectorAll('.excise-video').length), all = await shown();
+    await set({ enabled: false }); await until('no buttons', async () => !(await shown()));
+    await set({ enabled: true }); await until('all buttons again', async () => (await shown()) === all);
     assert.equal(await f.page(() => window.said ?? null), null, 'no error message');
     console.log(`  ${n} files from ${POSTS.length} posts`);
   } finally { await f.stop(); }
