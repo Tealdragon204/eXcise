@@ -3,42 +3,37 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>eXcise: one question</title>
+  <title>eXcise: Use the X-Posed list?</title>
   <link rel="stylesheet" href="../options/style.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main>
-    <h1>eXcise: one question</h1>
-    <p class="lead">Shall eXcise ask the X-Posed list where accounts are from?</p>
-    <p>eXcise hides posts by country. X itself tells it the country of only 200 accounts an hour. The X-Posed list, which people with such add-ons fill together, knows many at once.</p>
-    <div class="sides">
-      <section>
-        <h2>For it</h2>
-        <ul>
-          <li>Posts are hidden before you see them. Without the list, new accounts show up first and go when X has answered, which can take hours in a full feed.</li>
-          <li>Nobody is muted or blocked on its word. X has to confirm the country first.</li>
-          <li>You help others: they need not ask X again about the same accounts.</li>
-        </ul>
-      </section>
-      <section>
-        <h2>Against it</h2>
-        <ul>
-          <li>The list belongs to neither X nor eXcise. One person runs it, on Cloudflare’s servers.</li>
-          <li>It learns the @names of strangers in your feed, and your internet address (IP), as every website does.</li>
-          <li>eXcise also adds to the list. When X tells it where a stranger in your feed is from, everybody can read that there: the @name, the account’s number, its country or area, the app store it uses, whether X is sure, and how often the @name changed.</li>
-          <li>Anyone can add to it, so an answer can be wrong or old, and then hides a post that should stay.</li>
-        </ul>
-      </section>
+    <h1>Use the X-Posed list?</h1>
+    <div id="question">
+      <p class="point"><b role="img" aria-label="For it:">+</b><span>Hides posts right away, instead of after minutes or hours</span></p>
+      <p class="point"><b role="img" aria-label="Against it:">−</b><span>It sees your IP address and the account names in your feed, and is sometimes wrong</span></p>
+      <div class="row"><button id="yes">Use it (recommended)</button><button id="no">No thanks</button></div>
     </div>
-    <p><b>Never sent:</b> whom you follow, your login, your settings, any posts. <a href="https://github.com/xaitax/x-account-location-device/blob/main/PRIVACY.md" target="_blank" rel="noreferrer">What the list says about itself</a></p>
-    <div class="row" id="answers"><button id="yes">Use the list (recommended)</button><button id="no">Do without it</button></div>
-    <p id="then">Firefox then asks once more whether data may be sent. You can change your mind at any time in the settings.</p>
     <div id="done" hidden>
-      <p id="said" role="status" class="lead"></p>
-      <p id="next">Nothing is hidden by place until you choose one. On X, click the country under a name, or choose here:</p>
-      <div class="row"><a class="button" href="../options/index.html">Choose what to hide</a></div>
+      <p id="said" role="status"></p>
+      <div class="row"><a class="button" id="next" href="../options/index.html">Choose what to hide</a></div>
     </div>
+    <details>
+      <summary><span>Details</span></summary>
+      <ul>
+        <li>X itself tells eXcise the country of only 200 accounts an hour. Until then, posts of new accounts show. In a full feed that can take hours.</li>
+        <li>The X-Posed list knows many accounts at once. People with such add-ons fill it together.</li>
+        <li>It belongs to neither X nor eXcise. One person runs it, on Cloudflare’s servers.</li>
+        <li>It learns the @names of strangers in your feed, and your IP address, as every website does.</li>
+        <li><b>Never sent:</b> whom you follow, your login, your settings, any posts.</li>
+        <li>eXcise also adds to the list. When X tells it where a stranger in your feed is from, everybody can read that there: the @name, the account’s number, its country or area, the app store it uses, whether X is sure, and how often the @name changed. So others need not ask X again.</li>
+        <li>Anyone can add to it, so an answer can be wrong or old, and then hides a post that should stay.</li>
+        <li>Nobody is muted or blocked on its word. X has to confirm the country first.</li>
+        <li>Firefox asks once more whether data may be sent. You can change your mind at any time in the settings.</li>
+        <li><a href="https://github.com/xaitax/x-account-location-device/blob/main/PRIVACY.md" target="_blank" rel="noreferrer">What the list says about itself</a></li>
+      </ul>
+    </details>
   </main>
   <script src="../shared/countries.js"></script>
   <script src="../shared/rules.js"></script>

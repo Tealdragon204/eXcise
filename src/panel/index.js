@@ -25,7 +25,7 @@ async function draw() {
   if (dark !== undefined) document.documentElement.style.colorScheme = dark ? 'dark' : 'light';   // as X is: LibreWolf always says "light"
   $('enabled').checked = s.enabled;
   $('problem').hidden = !broken && !paused;
-  $('problem').textContent = broken || paused ? 'Something is stuck. “All settings” says what to do.' : '';
+  $('problem').textContent = broken || paused ? 'Stuck: “All settings” says what to do.' : '';
   if (!front) return $('here').replaceChildren(el('p', { textContent: 'Open X in this tab to see what is hidden there.' }));
   const every = Object.entries(reasons).sort(([, a], [, b]) => b - a), sum = every.reduce((n, [, m]) => n + m, 0),
     all = every.length > REASONS_MAX ? [...every.slice(0, REASONS_MAX - 1), ['other reasons', every.slice(REASONS_MAX - 1).reduce((n, [, m]) => n + m, 0)]] : every;
