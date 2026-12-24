@@ -161,7 +161,7 @@ function judge(post, about, settings, topics) {
   const media = settings.hiddenMedia.find(h => post.media?.some(m => m.id === h.id));
   if (media) return say('hide', `A ${media.kind} you hid`, lookup);
   if (anywhere) return say('hide', anywhere.name, about ? 0 : 2);
-  if (mode === 'topics' ? topic : STRICT.includes(mode)) return say('hide', country ?? region, 0);
+  if (mode === 'topics' ? topic : STRICT.includes(mode)) return say('hide', (mode === 'topics' ? `${matches[0].name}, from ` : '') + (country ?? region), 0);
   if (settings.hideRagebait && isRagebait(post, topic)) return say('hide', 'Ragebait', lookup);
   if (post.sensitive && settings.hideSensitive) return say('hide', 'Sensitive', lookup);
   return lookup === 1 ? say('dim', matches[0].name, 1) : say('show', null, lookup);

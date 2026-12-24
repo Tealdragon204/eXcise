@@ -165,7 +165,7 @@ async function drawStatus() {
   $('acted').replaceChildren(...(acted.length ? acted : [el('li', { textContent: 'Nobody yet.' })]));
 
   const hidden = s.activity.map(a => el('li', {}, el('div', {}, profile(a.handle), ' ' + a.text,
-    el('small', { textContent: `${a.verdict === 'dim' ? 'Dimmed until checked' : 'Hidden'}: ${a.reason}${a.country && a.country !== a.reason ? ` · ${a.country}` : ''} · ${when(a.time)}` })),
+    el('small', { textContent: `${a.verdict === 'dim' ? 'Dimmed until checked' : 'Hidden'}: ${a.reason}${a.country && !a.reason.includes(a.country) ? ` · ${a.country}` : ''} · ${when(a.time)}` })),
     el('a', { href: `https://x.com/i/status/${encodeURIComponent(a.id)}`, target: '_blank', rel: 'noreferrer', textContent: 'Open' }), notRight(a.id)));
   $('hidden-posts').replaceChildren(...(hidden.length ? hidden : [el('li', { textContent: 'Nothing yet.' })]));
 }

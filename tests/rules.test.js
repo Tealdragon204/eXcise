@@ -109,6 +109,7 @@ test('switched off means everything is shown', () =>
   assert.deepEqual(run({ text: 'airdrop' }, IN, { enabled: false }), ['show', 0]));
 test('the reason names the place or topic', () => {
   assert.equal(judge(post(), IN, settings(), topics).reason, 'India');
+  assert.equal(judge(post({ text: 'election' }), IN, settings({ blocked: { India: 'topics' } }), topics).reason, 'Politics, from India');
   assert.equal(judge(post({ text: 'airdrop' }), US, settings(), topics).reason, 'Crypto');
 });
 
