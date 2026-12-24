@@ -638,7 +638,7 @@ const MESSAGES = {
     return changeSettings({ blocked });
   },
   // For the panel under the toolbar button.
-  async panel({ tab }) {
+  async panel({ tab, handles }) {
     const front = tab === undefined ? null : await browser.tabs.sendMessage(tab, { type: 'inFront' }).catch(() => null);
     const { broken } = lookups.status(), rest = { settings: store.settings, broken, paused: !!actions.state().paused };
     if (!front) return rest;
@@ -647,7 +647,7 @@ const MESSAGES = {
     for (const [, j] of judged) if (j.verdict === 'hide') { const why = j.reason.replace(/, quoting @\w+$/, ''); reasons[why] = (reasons[why] ?? 0) + 1; }
     const own = new Set([...posts.values()].filter(p => p.userId === selfId).map(p => key(p.handle)));
     return { ...rest, dark: front.dark, reasons, back: judged.filter(([p, j]) => j.verdict !== 'hide' && cut.includes(p.id) && !front.hidden.includes(p.id)).length,   // cut out, and would be shown now. One of each batch did reach the page
-      front: front.handles.filter(h => !own.has(key(h))).slice(0, 3).map(h => {
+      front: (handles ?? front.handles.filter(h => !own.has(key(h))).slice(0, 3)).map(h => {
         const p = [...posts.values()].findLast(p => key(p.handle) === key(h));
         return { ...describe(h, p?.userId), following: !!(p && (following.get(p.userId) ?? p.following)) };
       }) };

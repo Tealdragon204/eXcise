@@ -436,7 +436,7 @@ async function fits() {
     // Everything is found by the word a stranger would try, and nothing else is in the way.
     const find = words => f.page(w => { const i = document.querySelector('#find'); i.value = w; i.dispatchEvent(new Event('input')); return new Promise(r => setTimeout(() => r([...document.querySelectorAll('main .place, main .check, main .wide, main form, main li, main button, main summary, #search-result')].filter(e => e.checkVisibility()).map(e => e.innerText.replace(/\s+/g, ' ').trim())), 60)); }, words);
     for (const [words, wanted] of Object.entries({ africa: /^Africa, country not given If you choose nothing: shown until every region of Africa is hidden/, usa: /United States/, 'hide turkey': /Turkey/, curacao: /Curaçao/, 'west asia': /Middle East, country not given/, likes: /No numbers of likes/, 'for you': /Hide the “For you” tab/, nsfw: /sensitive/, bait: /Ragebait/, trump: /Politics/, 'x-posed': /X-Posed/,
-      whitelist: /Account/, stop: /home feed slows down/, faint: /Hidden posts are/, backup: /Save to a file/, broken: /Save a report/, topic_one: /@topic_one/, muted: /undo it here/, undo: /undo it here/ })) {
+      whitelist: /Account/, stop: /home feed slows down/, loading: /home feed slows down/, faint: /Hidden posts are/, backup: /Save to a file/, broken: /Save a report/, topic_one: /@topic_one/, muted: /undo it here/, undo: /undo it here/ })) {
       const seen = await find(words);
       assert.ok(seen.some(t => wanted.test(t)), `"${words}" finds ${seen.join(' | ')}`); assert.ok(seen.length <= 25, `"${words}" leaves ${seen.length} things`);
     }
@@ -499,6 +499,12 @@ async function panel() {
       await f.click('#here .place button'); await wait(300);
       assert.equal((await saved()).blocked.Canada, 'all');
       assert.equal(await f.page(() => document.activeElement.ariaLabel), 'Canada', 'the keyboard stays there');
+      assert.match(await text(), /^Hidden on this page: 6 /, 'counted at once, without opening the panel again');
+      assert.match(await text(), /@maple_ann/, 'whoever was just hidden stays in the panel, with the way back');
+      const pick = value => f.page(v => { const s = document.querySelector('#here select[aria-label=Canada]'); s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); }, value);
+      await pick(''); await wait(300);
+      assert.equal((await saved()).blocked.Canada, undefined); assert.match(await text(), /^Hidden on this page: 5 /, 'undone in the panel');
+      await f.click('#here .place button'); await wait(300);
       await open();
       assert.match(await text(), /^Hidden on this page: 6 /, 'also what went from the screen just now');
       await f.click('#here [data-place=Canada] select').catch(() => {});

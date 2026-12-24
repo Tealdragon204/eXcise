@@ -3,7 +3,7 @@
 // The panel under the toolbar button: on or off, what was hidden on this page, and what to do about whoever is on the screen.
 
 const REASONS_MAX = 8;
-let tab;
+let tab, handles;   // handles: who was on the screen when the panel opened. They stay in it, or whoever was just hidden would be gone together with the way back
 // In a tab of its own, as on Android, the page meant is the X tab used last.
 async function findTab() {
   const [now] = await browser.tabs.query({ active: true, currentWindow: true });
@@ -21,7 +21,8 @@ function account(a, i, s) {
 }
 
 async function draw() {
-  const { settings: s, reasons, back, front, dark, broken, paused } = await ask({ type: 'panel', tab }), openOne = [...document.querySelectorAll('#here details')].findIndex(d => d.open);
+  const { settings: s, reasons, back, front, dark, broken, paused } = await ask({ type: 'panel', tab, handles }), openOne = [...document.querySelectorAll('#here details')].findIndex(d => d.open);
+  handles ??= front?.map(a => a.handle);
   if (dark !== undefined) document.documentElement.style.colorScheme = dark ? 'dark' : 'light';   // as X is: LibreWolf always says "light"
   $('enabled').checked = s.enabled;
   $('problem').hidden = !broken && !paused;

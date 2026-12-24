@@ -349,12 +349,14 @@ async function drawProfile() {
 }
 
 // No timer here: Firefox slows timers in background tabs, which left labels missing for a long time.
-let busy = false, again = false, drawAll = false, lastProfile = null, lastPage = null;
-async function redraw(all = false) {
+let drawing = null, again = false, drawAll = false, lastProfile = null, lastPage = null;
+// Resolves once all is drawn, also what was asked for meanwhile.
+function redraw(all = false) {
   drawAll ||= all;
   again = true;
-  if (busy) return;
-  busy = true;
+  return drawing ??= draw();
+}
+async function draw() {
   while (again) {
     const everything = drawAll || lastPage !== here();
     lastPage = here();
@@ -371,7 +373,13 @@ async function redraw(all = false) {
       }
     } catch (e) { console.error('[eXcise]', e); ask({ type: 'note', what: 'the page', detail: `${e} ${e.stack?.split('\n')[0].replace(/^.*\/(?=src\/)/, '') ?? ''}` }).catch(() => {}); }
   }
-  busy = false;
+  drawing = null;
+}
+
+// Resolves once the page is as the settings are now.
+async function update() {
+  settings = await ask({ type: 'settings' });
+  await redraw(true);
 }
 
 async function start() {
@@ -384,11 +392,7 @@ async function start() {
   new MutationObserver(() => redraw()).observe(document.body, { childList: true, subtree: true });
   document.addEventListener('visibilitychange', () => redraw());
   document.addEventListener('loadedmetadata', () => redraw(), true);   // X put another video into the same player
-  browser.runtime.onMessage.addListener(async m => {
-    if (m.type !== 'changed') return;
-    settings = await ask({ type: 'settings' });
-    redraw(true);
-  });
+  browser.runtime.onMessage.addListener(m => { if (m.type === 'changed') update(); });   // not async, or its empty answer would come before those of others
   redraw(true);
 }
 start();

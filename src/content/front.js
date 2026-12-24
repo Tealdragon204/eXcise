@@ -17,4 +17,5 @@ function inFront() {
   }).sort((a, b) => (postId(b) === openedPost()) - (postId(a) === openedPost())).map(handleOn);
   return { path: here(), since: performance.timeOrigin, dark: isDark(), handles: [...new Set(seen.filter(Boolean))], hidden: [...hiddenOn.get(here()) ?? []] };
 }
-browser.runtime.onMessage.addListener(m => m.type === 'inFront' ? Promise.resolve(inFront()) : undefined);
+// Only once the page is as the settings are: right after "Hide" in the panel, the count would still be the one from before. A page that is never done answers after a second.
+browser.runtime.onMessage.addListener(m => m.type === 'inFront' ? Promise.race([settings && update(), new Promise(r => setTimeout(r, 1000))]).catch(() => {}).then(inFront) : undefined);
