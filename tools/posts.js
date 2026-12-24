@@ -37,4 +37,6 @@ const ABOUT = {
   from_place: app('Turkey'), topic_one: app('Italy'), bait: app('Portugal'), sensitive: app('Austria'), quotes_hidden: app('Finland'),
 };
 const SETTINGS = { whitelist: ['whitelisted'], blocked: { Turkey: 'all', Italy: 'topics' }, hideSensitive: true };
-module.exports = { POSTS, HIDDEN, ABOUT, SETTINGS };
+// All of them as a saved accounts file, for eXcise to load: asking X takes a second for each.
+const known = () => ({ type: 'importAccounts', accounts: Object.fromEntries(Object.entries(ABOUT).map(([h, a]) => [h, { ...a, at: Date.now() - 60_000 }])) });
+module.exports = { known, POSTS, HIDDEN, ABOUT, SETTINGS };

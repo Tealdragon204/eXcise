@@ -1,0 +1,277 @@
+'use strict';
+// Real clicks through everything eXcise offers, on odd posts and with an X that answers badly. Run by run.js.
+const assert = require('node:assert'), fs = require('node:fs'), path = require('node:path'), { startFirefox, tempDir, wait } = require('./firefox'), { pretendX } = require('./pretend-x');
+const { POSTS, HIDDEN, ABOUT, SETTINGS, known } = require('../../tools/posts'), { xStyle } = require('../../tools/home'), NEW = process.env.SITE === 'new';
+const HOME = 'https://x.com/home', postAt = id => NEW ? `[role=article][data-href$="/status/${id}"]` : `article[data-testid=tweet]:has(.o-head a[href$="/status/${id}"])`;
+
+// A browser with the feed in one tab and the settings in another.
+async function both({ knows = true } = {}) {
+  const x = await pretendX({ perWindow: 200, style: NEW ? await xStyle() : null }), files = tempDir('files');
+  const f = await startFirefox({ ...x.firefox, prefs: { ...x.firefox.prefs, 'browser.download.folderList': 2, 'browser.download.dir': files } });
+  const feed = await f.tab(), settings = await f.tab(feed);
+  x.about = ABOUT; x.posts = POSTS;
+  if (knows) { await f.tab(settings); await f.ask(known()); await f.tab(feed); }
+  const until = async (what, test, ...args) => { for (let i = 0; i < 200; i++) { const got = await test(...args); if (got) return got; await wait(100); } throw new Error(`waited in vain for ${what}`); };
+  return {
+    x, f, files, until,
+    inSettings: async job => { await f.tab(settings); try { return await job(); } finally { await f.tab(feed); } },
+    set: changes => f.tab(settings).then(() => f.ask({ type: 'set', changes })).finally(() => f.tab(feed)),
+    async home() {   // until every country on the page is known
+      await f.open(HOME); const r = await f.page(() => (window.wrappedJSObject ?? window).load());
+      await wait(600);
+      const open = () => f.page(() => [...document.querySelectorAll('.excise-label, .excise-quoted')].filter(l => /not known/.test(l.textContent)).map(l => l.closest('article').textContent.slice(0, 30)));
+      await until('the countries', async () => !(await open()).length).catch(async e => { throw new Error(`${e.message}: ${await open()}`); });
+      return r;
+    },
+    buttons: () => f.page(() => [...document.querySelectorAll('.excise-menu button')].map(b => b.textContent)),
+    async choose(text) {   // clicks an entry of the open menu with the mouse
+      await f.page(text => { const b = [...document.querySelectorAll('.excise-menu button')].find(b => b.textContent === text); if (!b) throw new Error(`no "${text}" in the menu`); b.id = 'chosen'; }, text);
+      await f.click('#chosen'); await wait(400);
+    },
+  };
+}
+
+// Every control of the settings page is used with the mouse or keys, does what it says, and is still so after opening the page anew.
+// A control this does not know fails the test, so a new one cannot come without its test.
+async function settings() {
+  const { x, f, files, inSettings, home, until } = await both(), used = new Set();
+  const saved = () => f.page(async () => { const w = window.wrappedJSObject ?? window; return JSON.stringify(await w.browser.runtime.sendMessage(w.JSON.parse('{"type":"settings"}'))); }).then(JSON.parse);
+  const choose = async (id, value) => { used.add(id); await f.page((id, v) => { const s = document.getElementById(id); s.focus(); s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); }, id, value); await wait(150); };
+  const tick = async id => { used.add(id); await f.click('#' + id); await wait(150); };
+  try {
+    await home();
+    await inSettings(async () => {
+      await f.openSettings();
+      for (const [id, values] of Object.entries({ action: ['dim', 'hide'], label: ['country', 'region', 'both'], stopAfter: ['10', '100', '0'], stopWait: ['5', '300', '30'] })) for (const v of values) { await choose(id, v); assert.equal(String((await saved())[id]), v, `${id} ${v}`); }
+      for (const id of ['hideRagebait', 'hideSensitive', 'enabled']) { const was = (await saved())[id]; await tick(id); assert.equal((await saved())[id], !was, id); await tick(id); assert.equal((await saved())[id], was, `${id} back`); }
+      // Every tick box under "X page".
+      const boxes = await f.page(() => [...document.querySelectorAll('#cleanup input')].map((b, i) => { b.id = `box${i}`; return b.checked; }));
+      for (const [i, was] of boxes.entries()) { await tick(`box${i}`); assert.equal(Object.values((await saved()).cleanup)[i] ?? false, !was, `box ${i}`); }
+      // Places: a region, a country, back to nothing.
+      await f.click('#find'); await f.keys('turk'); used.add('find'); await wait(200);
+      assert.deepEqual(await f.page(() => [...document.querySelectorAll('#regions .place span')].map(s => s.textContent)), ['🇹🇷 Turkey', '🇹🇲 Turkmenistan']);
+      for (const mode of ['topics', 'all', 'mute', 'block', '']) { await f.page(v => { const s = document.querySelector('#regions select[aria-label="Turkey"]'); s.value = v; s.dispatchEvent(new Event('change')); }, mode); await wait(150); assert.equal((await saved()).blocked.Turkey, mode || undefined, `Turkey ${mode}`); }
+      // Topics: a new one, its name, for whom, its words, a pattern that is no good, and away with it.
+      const before = (await saved()).topics.length;
+      await tick('add-topic');
+      await f.page(() => { const t = [...document.querySelectorAll('.topic')].at(-1); t.querySelector('input').id = 't-name'; t.querySelector('select').id = 't-who'; t.querySelector('textarea').id = 't-words'; t.querySelector('button').id = 't-delete'; });
+      await f.page(() => document.querySelector('#t-name').select()); await f.keys('Ctrl+a', 'Sports'); await f.keys('Tab'); await wait(200); used.add('t-name');
+      await choose('t-who', 'everyone');
+      await f.click('#t-words'); await f.keys('football', 'Enter', '/(a+)+/', 'Enter', '/libs?/', 'Tab'); await wait(300); used.add('t-words');
+      assert.deepEqual((await saved()).topics.at(-1), { name: 'Sports', scope: 'everyone', words: ['football', '/(a+)+/', '/libs?/'] });
+      assert.match(await f.page(() => [...document.querySelectorAll('.topic')].at(-1).innerText), /Skipped.*\(a\+\)\+/, 'says which pattern is no good');
+      // Files: save the accounts, change one, load them again.
+      await tick('save-accounts');
+      const file = await until('the accounts file', () => fs.readdirSync(files).find(n => /^excise-accounts.*json$/.test(n)));
+      await wait(300);
+      const accounts = JSON.parse(fs.readFileSync(path.join(files, file), 'utf8')).accounts;
+      assert.ok(accounts.maple_ann?.source === 'Canada App Store' && !Object.hasOwn(accounts.maple_ann, 'feed'), 'with the answer, without marks');
+      const load = async text => { used.add('load-accounts'); await f.page(text => { const d = new DataTransfer(), i = document.querySelector('#load-accounts'); d.items.add(new File([text], 'a.json')); i.files = d.files; i.dispatchEvent(new Event('change')); }, text); await wait(400); return f.page(() => document.querySelector('#accounts-result').textContent); };
+      assert.match(await load(JSON.stringify({ accounts: { brand_new: { source: 'Italy App Store', at: Date.now() - 1000 }, 'bad name!': { at: 1 } } })), /Learned 1 /);
+      assert.match(await load('no json'), /could not read/);
+      await tick('save-report');
+      await until('the report', () => fs.readdirSync(files).some(n => n.startsWith('excise-report-')));
+      used.add('community').add('whitelist-name');   // in `consent`, which answers Firefox's question too
+      const unknown = await f.page(used => [...document.querySelectorAll('select[id], input[id], button[id], textarea[id]')].map(e => e.id).filter(id => !used.includes(id)), [...used]);
+      assert.deepEqual(unknown, [], 'a control without a test');
+      // Opened anew: all as left.
+      const left = await saved();
+      await f.openSettings();
+      assert.deepEqual(await f.page(() => [document.querySelector('#stopWait').value, document.querySelectorAll('.topic').length, [...document.querySelectorAll('#cleanup input')].map(b => b.checked)]), ['30', before + 1, boxes.map(b => !b)]);
+      assert.deepEqual(await saved(), left);
+      assert.deepEqual(await f.page(() => [...document.querySelectorAll('nav a')].filter(a => !document.querySelector(a.getAttribute('href'))).length), 0, 'every link at the top leads somewhere');
+    });
+  } finally { await f.stop(); }
+}
+
+// Each switch under "X page" takes away what it names, nothing else, and gives it back. (Of the rebuilt site's own page only the sidebar was seen live.)
+async function tidy() {
+  const { f, set, home } = await both();
+  const OF = NEW ? { hideWhatsHappening: 'section:has(a[href="/explore"])', hideWhoToFollow: 'section:has(a[href="/i/connect_people"])', hidePremiumUpsell: 'section:has(a[href*=premium_sign_up])', hideForYouTab: '[data-pinned-timeline=for-you]', hideExploreButton: 'nav a[href="/explore"]', hideComposeArea: 'nav a[href="/compose/post"]', hideEngagementCounts: '.x-animated-count-visual' }
+    : { hideWhatsHappening: '[data-testid=sidebarColumn] section', hideWhoToFollow: 'aside[aria-label="Who to follow"]', hidePremiumUpsell: 'aside[aria-label="Subscribe to Premium"]', hideForYouTab: '[role=tab]', hideExploreButton: '[data-testid=AppTabBar_Explore_Link]', hideComposeArea: '[data-testid=SideNav_NewTweet_Button]', hideNotificationBadge: '[aria-live]', hideEngagementCounts: '[data-testid=like] [data-testid=app-text-transition-container]' };
+  const DEAD = NEW ? { disableLikes: '[data-engagement-action=like]', disableRetweets: '[data-engagement-action=retweet]', disableComments: '[data-engagement-action=reply]', disableBookmarks: '[data-engagement-action=bookmark]' } : { disableLikes: '[data-testid=like]', disableRetweets: '[data-testid=retweet]', disableComments: '[data-testid=reply]', disableBookmarks: '[data-testid=bookmark]' };
+  const all = Object.keys({ ...OF, ...DEAD }), none = Object.fromEntries([...all, 'hideNotificationBadge'].map(k => [k, false]));
+  const look = () => f.page((OF, DEAD) => [...Object.entries(OF).filter(([, s]) => !document.querySelector(s).checkVisibility()).map(([k]) => k), ...Object.entries(DEAD).filter(([, s]) => { const e = document.querySelector(s); return getComputedStyle(e).pointerEvents === 'none'; }).map(([k]) => k)].sort(), OF, DEAD);
+  try {
+    await f.size(1400);
+    await set({ cleanup: none }); await home();
+    assert.deepEqual(await look(), [], 'nothing is hidden');
+    assert.match(await f.page(() => document.title), /^\(3\)/);
+    for (const k of all) { await set({ cleanup: { ...none, [k]: true } }); await wait(250); assert.deepEqual(await look(), [k], k); }
+    await set({ cleanup: { ...none, hideNotificationBadge: true } }); await wait(300);
+    assert.doesNotMatch(await f.page(() => document.title), /\(3\)/);
+    await set({ cleanup: none }); await wait(300);
+    assert.deepEqual(await look(), [], 'all is back');
+  } finally { await f.stop(); }
+}
+
+// The menu under a name: each entry with a real click, by keyboard, and closing it in each way.
+async function menus() {
+  const { x, f, set, home, buttons, choose, inSettings } = await both();
+  const open = async (id, what = '.excise-label') => { await f.page(s => document.querySelector(s).scrollIntoView({ block: 'center' }), `${postAt(id)} ${what}`); await wait(200); await f.click(`${postAt(id)} ${what}`); await wait(150); };
+  const saved = () => inSettings(() => f.ask({ type: 'settings' }));
+  try {
+    await home();
+    await open('1001');
+    assert.deepEqual(await buttons(), ['Always show @maple_ann', 'Hide everything from Canada', 'Hide everything from North America']);
+    assert.ok(await f.page(() => document.activeElement.closest('.excise-menu')), 'the first entry has the focus');
+    await f.keys('Escape'); await wait(100);
+    assert.deepEqual(await buttons(), []);
+    assert.equal(await f.page(() => document.activeElement.className.split(' ')[0]), 'excise-label', 'the focus goes back');
+    await f.keys('Enter'); await wait(150); assert.equal((await buttons()).length, 3, 'opens with Enter');
+    await f.keys('Down'); assert.equal(await f.page(() => document.activeElement.textContent), 'Hide everything from Canada', 'arrow keys');
+    await f.keys('Up', 'Up'); assert.equal(await f.page(() => document.activeElement.textContent), 'Hide everything from North America', 'around the end');
+    await f.click('[role=tablist]'); await wait(100); assert.deepEqual(await buttons(), [], 'a click elsewhere closes it');
+    await open('1001'); await f.page(() => scrollBy(0, 40)); await wait(200); assert.deepEqual(await buttons(), [], 'so does scrolling');
+
+    await open('1001'); await choose('Always show @maple_ann');
+    assert.ok((await saved()).whitelist.includes('maple_ann'));
+    await open('1001'); await choose('Remove @maple_ann from whitelist');
+    assert.ok(!(await saved()).whitelist.includes('maple_ann'));
+    await open('1001'); await choose('Hide everything from Canada');
+    assert.equal((await saved()).blocked.Canada, 'all');
+    assert.equal(await f.page(s => document.querySelector(s).closest('[data-excise=hide]') !== null, postAt('1001')), true, 'gone at once');
+    await set({ blocked: {} }); await wait(400);
+    await open('1001'); await choose('Hide everything from North America');
+    assert.equal(await f.page(s => document.querySelector(s).closest('[data-excise=hide]') !== null, postAt('1003')), true, 'the United States too');
+    await set({ blocked: {} }); await wait(400);
+    await open('1004', '.excise-quoted');
+    assert.equal((await buttons())[0], 'Always show @quoted_person');
+    await choose('Hide everything from United Kingdom');
+    assert.equal(await f.page(s => document.querySelector(s).closest('[data-excise=hide]') !== null, postAt('1004')), true, 'a post quoting it goes too');
+    await set({ blocked: {} }); await wait(400);
+    await open('1006');
+    assert.equal((await buttons()).length, 7, JSON.stringify([await buttons(), await f.page(() => scrollY)]));
+    assert.deepEqual((await buttons()).slice(3), ['Hide photo 1 everywhere', 'Hide photo 2 everywhere', 'Hide photo 3 everywhere', 'Hide photo 4 everywhere']);
+    await choose('Hide photo 3 everywhere');
+    assert.deepEqual((await saved()).hiddenMedia.map(m => [m.kind, m.handle, m.post]), [['photo', 'four_photos', '1006']]);
+    for (const id of ['1014', '1015', '1016']) { await open(id); assert.ok((await buttons()).length >= 1, `a menu for ${id}`); await f.keys('Escape'); }
+
+    // The menu belongs to the page: dark on a dark X, whatever the browser says about the system. LibreWolf always says "light".
+    for (const [theme, isDark] of [[2, true], [0, false]]) {
+      await f.page(n => { document.cookie = `night_mode=${n}; path=/`; }, theme); await home(); await open('1001');
+      const [r] = await f.page(() => getComputedStyle(document.querySelector('.excise-menu')).backgroundColor.match(/\d+/g).map(Number));
+      assert.ok(isDark ? r < 90 : r > 200, `${isDark ? 'dark' : 'light'} X, menu ${r}, page ${await f.page(() => getComputedStyle(document.body).backgroundColor + document.documentElement.dataset.theme + document.cookie)}`);
+    }
+  } finally { await f.stop(); }
+}
+
+// Saving each kind of thing from the odd posts: every entry of every menu gives a file of the right kind.
+async function savesAll() {
+  const { x, f, files, home, buttons, choose, until } = await both(), KINDS = { mp4: b => b.toString('latin1', 4, 8) === 'ftyp', gif: b => b.toString('latin1', 0, 4) === 'GIF8', png: b => b.toString('latin1', 1, 4) === 'PNG', jpg: b => b[0] === 0xff && b[1] === 0xd8 };
+  const done = new Set(), next = () => until('a file', () => fs.readdirSync(files).find(n => !done.has(n) && !n.endsWith('.part') && fs.statSync(path.join(files, n)).size > 0));
+  try {
+    await home();
+    await f.page(() => { window.wrappedJSObject ? window.wrappedJSObject.alert = exportFunction(t => { window.said = t; }, window) : window.alert = t => { window.said = t; }; });
+    let n = 0;
+    for (const { id } of POSTS) {
+      const button = `${postAt(id)} .excise-save`, open = async () => { await f.page(s => document.querySelector(s).scrollIntoView({ block: 'center' }), postAt(id)); await wait(150); await f.click(button); await wait(250); };
+      await open();
+      const all = await buttons();   // none: the only thing to save is saved at once
+      if (!all.length) all.push(null);
+      for (const [i, text] of all.entries()) {
+        if (i) await open();
+        if (text) await choose(text);
+        const name = await next().catch(e => { throw new Error(`${id} "${text}": ${e.message}`); }), data = await until('its end', async () => { const b = fs.readFileSync(path.join(files, name)); await wait(150); return b.length === fs.statSync(path.join(files, name)).size && b; });
+        assert.ok(KINDS[name.split('.').at(-1)]?.(data), `${id} "${text}" gave ${name}`);
+        done.add(name); n++;
+      }
+    }
+    assert.equal(await f.page(() => window.said ?? null), null, 'no error message');
+    console.log(`  ${n} files from ${POSTS.length} posts`);
+  } finally { await f.stop(); }
+}
+
+// Every odd post: one label with the right words, a save button, and nothing sticking out or on top of something else.
+async function odd() {
+  const { x, f, set, home, inSettings } = await both();
+  const WORDS = { 1001: '🇨🇦 Canada · North America', 1002: '🇩🇪 Germany · Western Europe', 1014: 'No country listed', 1015: '🇰🇪 Kenya · East Africa (unsure)', 1016: 'Middle East', 1018: '🇧🇦 Bosnia and Herzegovina · Eastern Europe' };
+  const check = () => f.page(() => [...document.querySelectorAll('article')].filter(a => !a.parentElement.closest('article') && a.checkVisibility()).flatMap(a => {
+    const at = e => e.getBoundingClientRect(), box = at(a), labels = a.querySelectorAll('.excise-label'), save = a.querySelector('.excise-save'), who = a.querySelector('[href*="/status/"]').getAttribute('href'), wrong = [];
+    if (labels.length !== 1) wrong.push(`${labels.length} labels`);
+    if (!save) wrong.push('no save button');
+    for (const e of a.querySelectorAll('.excise-label, .excise-quoted, .excise-save')) { const r = at(e); if (r.left < box.left - 1 || r.right > box.right + 9 || !r.width) wrong.push(`${e.className} sticks out: ${Math.round(r.left - box.left)} to ${Math.round(r.right - box.left)} of ${Math.round(box.width)}`); }
+    const over = (p, q) => { const a = at(p), b = at(q); return a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1; };
+    for (const l of a.querySelectorAll('.excise-label, .excise-quoted')) for (const t of a.querySelectorAll('.text, img')) if (over(l, t)) wrong.push(`${l.className} lies over ${t.className || t.alt}`);
+    for (const b of a.querySelector('[role=group]').querySelectorAll('button')) if (b !== save && save && over(b, save)) wrong.push('the save button lies over another');
+    return wrong.map(w => `${who}: ${w}`);
+  }));
+  try {
+    await inSettings(() => f.ask({ type: 'set', changes: SETTINGS }));
+    x.posts = [...POSTS, ...HIDDEN];
+    await home();
+    x.posts = [...HIDDEN.slice(0, 2), ...POSTS, ...HIDDEN.slice(2)];
+    const shown = await home();
+    assert.deepEqual(shown.handles.filter(h => HIDDEN.some(p => p.handle === h)), [], 'the hidden ones never reach the page');
+    assert.equal(shown.handles.length, POSTS.length);
+    for (const width of [1280, 600, 390]) { await f.size(width); await wait(300); { const wrong = await check(); assert.deepEqual(wrong, [], `at ${width}: ${wrong.join("; ")}`); }; }
+    const words = await f.page(ids => Object.fromEntries(ids.map(id => [id, [...document.querySelectorAll('article')].find(a => a.closest(`[data-href$="/${id}"]`) || a.querySelector(`a[href$="/status/${id}"]`))?.querySelector('.excise-label').textContent])), Object.keys(WORDS));
+    assert.deepEqual(words, WORDS);
+    await set({ label: 'country' }); await wait(400);
+    assert.equal(await f.page(() => document.querySelector('.excise-label').textContent), '🇨🇦 Canada');
+    await set({ label: 'both', action: 'dim' });
+    const dim = await home();
+    assert.equal(dim.handles.length, POSTS.length + HIDDEN.length, 'dimmed ones stay');
+    assert.equal(await f.page(() => document.querySelectorAll('[data-excise=dim]').length), HIDDEN.length);
+    // An opened post, its answers, and a profile.
+    await set({ action: 'hide' });
+    x.replies = [...POSTS.slice(0, 2), HIDDEN[0]].map((p, i) => ({ ...p, id: `90${i}` }));
+    await f.open('https://x.com/from_place/status/3001'); x.posts = HIDDEN; await f.page(() => (window.wrappedJSObject ?? window).load()); await wait(800);
+    const conversation = await f.page(() => [...document.querySelectorAll('article')].filter(a => !a.parentElement.closest('article')).map(a => a.closest('[data-excise=hide]') ? 'hidden' : 'shown'));
+    assert.deepEqual(conversation, ['shown', 'shown', 'shown'], `the opened post stays, a hidden answer never came: ${conversation}`);
+    await f.open('https://x.com/from_place'); await f.page(() => (window.wrappedJSObject ?? window).load()); await wait(800);
+    assert.deepEqual(await f.page(() => [document.querySelector('#profile .excise-label')?.textContent, document.querySelectorAll('[data-excise=hide]').length]), ['🇹🇷 Turkey · Middle East', 0], 'a profile shows its posts');
+    await set({ enabled: false }); x.posts = [...POSTS, ...HIDDEN];
+    assert.equal((await home()).handles.length, POSTS.length + HIDDEN.length, 'switched off: all of it');
+    assert.equal(await f.page(() => document.querySelectorAll('.excise-label, .excise-quoted, .excise-save, .excise-menu, [data-excise]').length), 0, 'and no trace');
+  } finally { await f.stop(); }
+}
+
+// X slow, down, or talking nonsense: the page gets exactly what X said, and eXcise goes on afterwards.
+async function badAnswers() {
+  const { x, f, home } = await both();
+  const raw = () => f.page(async url => { const q = new XMLHttpRequest(); q.open('GET', url); return new Promise(done => { q.onloadend = () => done([q.status, q.responseText.slice(0, 40)]); q.send(); }); }, NEW ? 'https://api.x.com/graphql/AAA/HomeTimeline' : '/i/api/graphql/AAA/HomeTimeline');
+  try {
+    await f.open(HOME);
+    x.broken = 'status'; assert.deepEqual(await raw(), [503, '{"errors":[{"message":"Over capacity"}]}']);
+    x.broken = 'text'; assert.deepEqual(await raw(), [200, '<html>Something went wrong']);
+    x.broken = null; x.slow = 3000; const slow = await home(); assert.equal(slow.handles.length, POSTS.length);
+    x.slow = 0; x.posts = []; assert.deepEqual((await home()).handles, []);
+    // Posts with parts missing or of another kind than expected.
+    const { postData } = require('./pretend-x');
+    x.posts = POSTS.slice(0, 6);
+    const cut = POSTS.slice(0, 6).map(p => postData(p, x));
+    delete cut[1].legacy; delete cut[1].details; cut[2].core.user_results.result.core.name = null; cut[3].card = { legacy: { binding_values: 'none' } }; cut[4].note_tweet = {}; delete cut[5].counts;
+    x.raw = Object.fromEntries(cut.map(p => [p.rest_id, p]));
+    assert.equal((await home()).handles.length, 6);
+    x.raw = null; x.posts = POSTS;
+    assert.equal((await home()).handles.length, POSTS.length);
+    await wait(1500);
+    assert.equal(await f.page(() => document.querySelectorAll('.excise-label').length), POSTS.length, 'and works on');
+  } finally { await f.stop(); }
+}
+
+// Muting and blocking from the setting to X and back, as the user sees it under Activity.
+async function acting() {
+  const { x, f, inSettings, home, until } = await both({ knows: false });
+  try {
+    await inSettings(() => f.ask({ type: 'set', changes: { blocked: { Turkey: 'mute', Italy: 'block' } } }));
+    x.posts = [...POSTS.slice(0, 2), ...HIDDEN.slice(0, 2)];
+    await home();
+    await until('the mute', () => x.mutes.length);
+    await until('the block', () => x.sent.some(([p]) => p.endsWith('blocks/create.json')));
+    assert.deepEqual(x.mutes, ['from_place']);
+    await inSettings(async () => {
+      await f.openSettings(); await wait(500);
+      const list = () => f.page(() => [...document.querySelectorAll('#acted li')].map(l => l.innerText.replace(/\s+/g, ' ').replace(/ · [^·]*\d{4}.*?(?= Undo|$)/, '')));
+      assert.deepEqual((await list()).sort(), ['@from_place Muted · Turkey Undo', '@topic_one Blocked · Italy Undo']);
+      await f.page(() => { [...document.querySelectorAll('#acted li')].find(l => /from_place/.test(l.innerText)).querySelector('button').id = 'undo'; });
+      await f.click('#undo');
+      await until('the undo', () => x.sent.find(([p, body]) => p.endsWith('mutes/users/destroy.json') && /from_place/.test(body)));
+      await until('the list', async () => (await list()).some(t => /from_place Undone/.test(t)));
+      assert.ok((await f.ask({ type: 'settings' })).whitelist.includes('from_place'), 'and is always shown from then on');
+    });
+  } finally { await f.stop(); }
+}
+
+module.exports = { settings, tidy, menus, savesAll, odd, badAnswers, acting };

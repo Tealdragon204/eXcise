@@ -7,7 +7,7 @@
 // Every set gets one sheet per look, sheet-*.png, to see all at a glance.
 const fs = require('node:fs'), path = require('node:path');
 const { startFirefox, tempDir, wait } = require('../tests/firefox/firefox'), { pretendX } = require('../tests/firefox/pretend-x');
-const { folder, program, xStyle } = require('./home'), { compare } = require('./png'), { POSTS, HIDDEN, ABOUT, SETTINGS } = require('./posts');
+const { folder, program, xStyle } = require('./home'), { compare } = require('./png'), { POSTS, HIDDEN, ABOUT, SETTINGS, known } = require('./posts');
 
 const X = 'https://x.com/home', WIDTHS = { wide: 1280, phone: 390 };
 const post = id => `[data-href$="/status/${id}"][role=article], article[data-testid=tweet]:has(a[href$="/status/${id}"])`;
@@ -43,8 +43,8 @@ async function takeSet({ dir, browser, site, only, style, looks = ['light', 'dar
   const inSettings = async job => { const tab = await f.tab(settingsTab); try { return await job(); } finally { await f.tab(tab); } };
   try {
     await inSettings(() => f.ask({ type: 'set', changes: SETTINGS }));
-    // Once through both lists, so that every country is known and the activity list has something in it.
-    x.posts = [...POSTS, ...HIDDEN]; await f.open(X); await wait(6000);
+    await inSettings(() => f.ask(known()));
+    x.posts = [...POSTS, ...HIDDEN]; await f.open(X); await wait(1500);   // so that Activity has something in it
     for (const [width, w] of Object.entries(WIDTHS)) for (const look of looks) {
       if (!widths.includes(width)) continue;
       await f.dark(look === 'dark');

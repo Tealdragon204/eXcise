@@ -18,7 +18,7 @@ function drawing(NEW, ICONS) {
   const short = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'K' : String(n);
   const read = t => {
     const user = t.core?.user_results?.result ?? {}, d = t.details ?? t.legacy ?? {}, c = t.counts ?? t.legacy ?? {};
-    const card = t.card?.legacy, values = Object.fromEntries((card?.binding_values ?? []).map(b => [b.key, b.value.string_value ?? b.value.image_value?.url]));
+    const card = t.card?.legacy, values = Object.fromEntries((Array.isArray(card?.binding_values) ? card.binding_values : []).map(b => [b.key, b.value.string_value ?? b.value.image_value?.url]));
     return {
       id: t.rest_id, handle: user.core?.screen_name, name: user.core?.name ?? user.core?.screen_name ?? 'Name', verified: !!(user.verification?.is_blue_verified ?? user.is_blue_verified), avatar: user.avatar?.image_url,
       text: t.note_tweet?.note_tweet_results?.result?.text ?? d.full_text ?? 'Text', long: !!t.note_tweet, time: d.pretend_time ?? '2h', replies: c.reply_count ?? 0, likes: c.favorite_count ?? 0, reposts: c.retweet_count ?? 0,
@@ -118,11 +118,15 @@ function pageHtml({ NEW, style, auto, feed }) {
   ${NEW ? style ? `<link rel="stylesheet" href="${style}" crossorigin="">` : '' : `<style>${OLD_CSS}</style>`}</head><body>${body}<script>
   const NEW = ${NEW}, draw = (${drawing})(NEW, ${JSON.stringify(ICONS)});
   const opened = location.pathname.match(/\\/status\\/(\\d+)/)?.[1];
+  const profile = location.pathname.match(/^\\/(?!home|explore|compose|notifications)(\\w+)$/)?.[1];
+  if (profile) document.querySelector('#feed').before(Object.assign(document.createElement('div'), { id: 'profile', innerHTML: NEW
+    ? \`<div class="min-w-0 flex flex-col items-start" style="padding:16px"><span class="max-w-full min-w-0"><h1 class="max-w-full text-headline1 font-semibold text-primary wrap-break-word min-w-0 m-0 inline" dir="auto">\${profile}</h1></span><span class="flex max-w-full min-w-0 items-center gap-2 min-h-5"><span class="max-w-full text-body font-normal text-secondary line-clamp-1 wrap-break-word w-fit" dir="ltr">@\${profile}</span></span></div>\`
+    : \`<div data-testid="UserName" style="padding:16px"><b style="font-size:20px">\${profile}</b><br><span class="o-at">@\${profile}</span></div>\` }));
   if (location.pathname !== '/home') document.querySelector('#top').hidden = true, document.querySelector('#top').style.display = 'none', document.title = 'Post / X';
-  const address = opened ? '${feed.detail}?variables=' + encodeURIComponent(JSON.stringify({ focalTweetId: opened })) : '${feed.home}';
+  const address = profile ? '${feed.user}?variables=' + encodeURIComponent(JSON.stringify({ who: profile })) : opened ? '${feed.detail}?variables=' + encodeURIComponent(JSON.stringify({ focalTweetId: opened })) : '${feed.home}';
   const get = more => new Promise((done, failed) => { const q = new XMLHttpRequest(); q.open('GET', address + more); q.onload = () => done(JSON.parse(q.responseText)); q.onerror = failed; q.send(); });
   const find = json => { for (const v of Object.values(json)) if (v && typeof v === 'object') { const f = Array.isArray(v.instructions) ? v.instructions : find(v); if (f) return f; } };
-  const postsIn = json => find(json).flatMap(i => i.entries ?? []).filter(e => e.content.itemContent?.tweet_results).map(e => e.content.itemContent.tweet_results.result);
+  const postsIn = json => find(json).flatMap(i => i.entries ?? []).flatMap(e => e.content.items?.map(i => i.item) ?? [e.content]).filter(c => c.itemContent?.tweet_results).map(c => c.itemContent.tweet_results.result);
   // A repost comes as a post of whoever shared it, with the real one inside.
   const row = (t, n) => { const inner = (t.legacy?.retweeted_status_result ?? t.legacy?.retweeted_status_results)?.result, cell = draw(inner ?? t, n, { opened: (inner ?? t).rest_id === opened, repostedBy: inner && (t.core.user_results.result.core.name ?? t.core.user_results.result.core.screen_name) }); return cell; };
   window.load = async () => {

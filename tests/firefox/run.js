@@ -1,6 +1,6 @@
 'use strict';
 // eXcise in a real Firefox against a pretend X. Takes a minute and needs Firefox and openssl, so it is not part of `node --test`:
-//   node tests/firefox/run.js [name of one test]
+//   node tests/firefox/run.js [names of tests]
 // SITE=new runs it against X's rebuilt site.
 const assert = require('node:assert'), fs = require('node:fs'), path = require('node:path'), { startFirefox, tempDir, wait } = require('./firefox'), { pretendX, countryOf } = require('./pretend-x');
 const people = (n, from) => Array.from({ length: n }, (_, i) => ({ id: String(1000 + from + i), handle: `u${from + i}` }));
@@ -341,13 +341,17 @@ async function saves() {
   } finally { server.close(); await f.stop(); }
 }
 
+// Three at a time: each is a whole Firefox, and too many at once make each other fail.
 (async () => {
-  let failed = false;
-  await Promise.all(Object.entries({ consent, saves, photos, list, end, rounds, edges, unattended }).map(async ([name, test]) => {
-    if (process.argv[2] && process.argv[2] !== name) return;
-    const start = Date.now();
-    try { await test(); console.log(`ok      ${name} (${Math.round((Date.now() - start) / 1000)} s)`); }
-    catch (e) { failed = true; console.log(`FAILED  ${name}: ${e.message}`); }
+  const start = Date.now(), wanted = process.argv.slice(2), waiting = Object.entries({ unattended, edges, rounds, ...require('./clicks'), consent, saves, photos, list, end }).filter(([name]) => !wanted.length || wanted.includes(name));
+  let failed = 0;
+  await Promise.all([1, 2, 3].map(async () => {
+    for (let next; (next = waiting.shift());) {
+      const [name, test] = next, start = Date.now(), took = () => `${Math.round((Date.now() - start) / 1000)} s`;
+      try { await test(); console.log(`ok      ${name} (${took()})`); }
+      catch (e) { failed++; console.log(`FAILED  ${name} (${took()}): ${e.message}`); }
+    }
   }));
+  console.log(failed ? `${failed} FAILED` : `all passed, ${Math.round((Date.now() - start) / 1000)} s`);
   process.exit(failed ? 1 : 0);
 })();
