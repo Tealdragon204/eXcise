@@ -1,30 +1,90 @@
 'use strict';
 
-// Makes one video of a post: its card, with the video playing inside.
+// Makes one video of a post, for a phone held upright, where nobody can zoom: letters as large as in a chat, photos whole. If all of it fits on the screen
+// together, the video plays in the card. If not, the post comes first, a page at a time, and then the video as large as it can be.
 
-const OUT_WIDTH = 720, OUT_HEIGHT_MAX = 1920;
+const OUT_WIDTH = 1080, OUT_HEIGHT_MAX = 2048;   // the most that phones of any age play (H.264 level 4.2)
+const PHONE_TALL = Math.floor(OUT_HEIGHT_MAX * PHONE_WIDTH / OUT_WIDTH);
+const LARGE_ENOUGH = .7;   // of the full width: a video this wide may stay next to its post
 const COMBINE_MAX = 10 * 60_000;   // longer ones take many minutes and are too large for chat apps
-const VIDEO_BITS = 3, SOUND_BITRATE = 128_000;   // bits a second for each pixel
+const VIDEO_BITS = 3, BITRATE_MAX = 12e6, BITS_MAX = 3.2e9;   // bits a second for each pixel at least; a second at most; for all of it at most
 const OUT_CODEC = 'avc1.42e02a';   // baseline H.264: plays everywhere, and never reorders frames, which writeMp4 counts on
 let hasEncoder = false;
 if (typeof VideoEncoder === 'function' && typeof VideoDecoder === 'function')
-  VideoEncoder.isConfigSupported({ codec: OUT_CODEC, width: OUT_WIDTH, height: OUT_WIDTH }).then(r => { hasEncoder = r.supported; }, () => {});
+  VideoEncoder.isConfigSupported({ codec: OUT_CODEC, width: OUT_WIDTH, height: OUT_HEIGHT_MAX }).then(r => { hasEncoder = r.supported; }, () => {});
 const canCombine = file => hasEncoder && file.ms <= COMBINE_MAX;
-// For a square card. Most are flatter, and encoders use less than they may.
-const combinedMegabytes = file => Math.ceil((OUT_WIDTH * OUT_WIDTH * VIDEO_BITS + SOUND_BITRATE) * file.ms / 8e9);
-const shorten = text => { const parts = textParts(text, 40); return parts.length > 1 ? parts[0].trimEnd() + '…' : text; };   // some 2,300 letters; with more, the video would be tiny
 
-// The best version that is not much larger than the hole it goes in. Versions come best first.
+// The best version, but none with more pixels than the video made here has. Versions come best first.
 function versionFor(file) {
-  const small = v => { const s = v.url.match(/\/(\d+)x(\d+)\//); return !s || Math.min(s[1], s[2]) <= 720; };
-  return file.versions.find(small) ?? file.versions.at(-1);
+  const fits = v => { const s = v.url.match(/\/(\d+)x(\d+)\//); return !s || Math.min(s[1], s[2]) <= OUT_WIDTH; };
+  return file.versions.find(fits) ?? file.versions.at(-1);
 }
 
-// The card with only this file's image left, marked as the hole.
-function cardWithHole(card, file) {
-  card = { ...card, text: shorten(card.text ?? '') };
-  if (card.id !== file.id) return { ...card, quote: cardWithHole(card.quote, file) };
-  return { ...card, quote: card.quote && { ...card.quote, text: shorten(card.quote.text ?? '') }, images: [{ ...card.images[file.media], hole: true }] };
+// ── The pages ─────────────────────────────────────────────────────
+
+const PHONE_LINE = 44, PAGE_LINES = 26;   // letters on a line, lines on a page
+const cut = (text, lines) => { const parts = textParts(text ?? '', lines, PHONE_LINE); return parts.length > 1 ? parts[0].trimEnd() + '…' : text ?? ''; };
+
+// A post in pieces that stay whole: { node, quoted, letters, photo, hole }. brief: only what stands around the video while it plays.
+async function piecesOf(card, file, brief, quoted = false) {
+  const mine = card.id === file.id, inside = PHONE_WIDTH - 24 - (quoted ? 22 : 0), a = card.attached, pieces = [];
+  const add = (nodes, more) => pieces.push(...nodes.map(node => ({ node, quoted, letters: node.textContent.length, ...more })));
+  const [avatar, photos, still] = await Promise.all([
+    image(card.avatar, 'avatar'), Promise.all(card.images.map(async (i, n) => mine && n === file.media ? null : brief ? undefined : imageBox(i))), !brief && a?.image && imageBox({ ...a.image, video: a.video }),
+  ]);
+  const head = div('head', avatar, div('', ...headOf(card)));
+  add([head], { letters: 0 });
+  if (brief) add(say('text', cut(card.text, 2)));
+  else for (const part of textParts(cut(card.text, 3 * PAGE_LINES), PAGE_LINES, PHONE_LINE)) add(say('text', part.trim()));
+  for (const [n, photo] of photos.entries()) {
+    if (photo === undefined) continue;
+    const ratio = ratioOf(card.images[n]), box = photo ?? await imageBox(card.images[n], 'video');
+    box.style.width = `${Math.min(inside, (PHONE_TALL - 60) * ratio)}px`;
+    add([div('images', box)], photo ? { photo: true } : { hole: true, ratio, inside });
+  }
+  if (a && !brief) add([attachedBox(a, still)], { photo: !!still });
+  if (card.quote && !quoted && !(brief && mine)) pieces.push(...await piecesOf(card.quote, file, brief, true));
+  return pieces;
+}
+// Copies, as a piece may stand on several pages.
+function pageOf(pieces) {
+  const post = div('post');
+  let frame = null;
+  for (const p of pieces) {
+    if (p.quoted && !frame) post.append(frame = div('quote'));
+    (p.quoted ? frame : post).append(p.node.cloneNode(true));
+  }
+  return post;
+}
+const heightOf = pieces => layOut([pageOf(pieces)], false, true).area.height;
+
+// Makes the video as wide as the rest of the page allows. Returns the part of the full width that is.
+function fitVideo(pieces) {
+  const v = pieces.find(p => p.hole), box = v.node.firstElementChild;
+  box.style.width = `${v.inside}px`;
+  const room = PHONE_TALL - (heightOf(pieces) - v.inside / v.ratio);
+  const width = Math.max(40, Math.min(v.inside, room * v.ratio));
+  box.style.width = `${width}px`;
+  return width / Math.min(v.inside, (PHONE_TALL - 60) * v.ratio);
+}
+// How long a page stays: enough to take it in, and a player can be paused for more.
+const secondsFor = pieces => Math.min(7, Math.max(2.5, 1 + pieces.reduce((sum, p) => sum + p.letters / 30 + (p.photo ? 1.5 : 0), 0)));
+
+// Returns { stage, before }: the page in which the video plays, and those shown before it, each as pieces.
+async function videoPages(card, file) {
+  const all = await piecesOf(card, file, false);
+  if (fitVideo(all) >= LARGE_ENOUGH) return { stage: all, before: [] };
+
+  const stage = await piecesOf(card, file, true), before = [[]];
+  fitVideo(stage);
+  // A quote that the last page shows in full anyway need not come before it too.
+  const quote = card.quote, again = quote && quote.id === file.id && quote.images.length === 1 && !quote.attached && cut(quote.text, 2) === (quote.text ?? '');
+  for (const p of all) {
+    if (p.hole || again && p.quoted) continue;
+    if (before.at(-1).length && heightOf([...before.at(-1), p]) > PHONE_TALL) before.push([]);
+    before.at(-1).push(p);
+  }
+  return { stage, before };
 }
 
 // Videos are made one at a time, so one that stops coming in must not hold up the others.
@@ -80,15 +140,38 @@ async function playThrough(video, show, stopped, backlog = () => 0) {
   if (broken) throw broken;
 }
 
-async function combineVideo(card, file, dark, onProgress, stopped = () => false) {
-  const { video, audio } = await readVideo(file, stopped);
+// Silence in front of the sound, as sound that is there: not every app heeds a note in the file that says "starts later". Returns the seconds it really takes,
+// as sound comes in pieces of 1024. Known for ordinary AAC in mono and stereo, which X uses; anything else gets the note.
+const SILENCE = { 1: [0x00, 0xc8, 0x00, 0x80, 0x23, 0x80], 2: [0x21, 0x00, 0x49, 0x90, 0x02, 0x19, 0x00, 0x23, 0x80] };
+function quietFirst(audio, seconds) {
+  if (!audio || !seconds) return { audio, seconds };
+  const f = audio.format, esds = f.findIndex((b, i) => b === 0x65 && f[i + 1] === 0x73 && f[i + 2] === 0x64 && f[i + 3] === 0x73);
+  let at = f.indexOf(5, f.indexOf(4, esds + 8) + 14);   // the decoder's own settings, after the description of the stream
+  while (f[++at] & 0x80);   // its length
+  const kind = f[at + 1] >> 3, silence = esds > 0 && kind === 2 && SILENCE[f[at + 2] >> 3 & 15];
+  if (!silence || audio.samples[0].ticks !== 1024) return { audio: { ...audio, start: audio.start + seconds }, seconds };
+  const n = Math.round(seconds * audio.scale / 1024), quiet = { data: Uint8Array.from(silence), key: true, ticks: 1024 };
+  return { audio: { ...audio, samples: [...Array(n).fill(quiet), ...audio.samples] }, seconds: n * 1024 / audio.scale };
+}
 
-  const { canvas, hole } = await paint(await buildPosts([cardWithHole(card, file)]), dark, height => Math.min(OUT_WIDTH / CARD_WIDTH, OUT_HEIGHT_MAX / height));
-  const { width, height } = canvas, ctx = canvas.getContext('2d'), empty = await createImageBitmap(canvas), edge = new Path2D();
-  edge.roundRect(hole.x, hole.y, hole.width, hole.height, 14 * width / CARD_WIDTH);
+async function combineVideo(card, file, dark, onProgress, stopped = () => false, arrange = videoPages) {
+  const { video, audio: sound } = await readVideo(file, stopped);
+  const { stage, before } = await arrange(card, file);
+  const draw = pieces => paint([pageOf(pieces)], dark, () => OUT_WIDTH / PHONE_WIDTH, true);
+  const pages = [];
+  for (const pieces of before) pages.push({ ...await draw(pieces), seconds: secondsFor(pieces) });
+  const last = await draw(stage);
 
-  const total = video.samples.length, frames = [];
-  const seconds = Math.max(...video.samples.map(s => s.time + s.duration)) / 1e6;
+  // All pages on one screen, each in its middle.
+  const width = OUT_WIDTH, height = Math.min(OUT_HEIGHT_MAX, Math.max(last.canvas.height, ...pages.map(p => p.canvas.height)));
+  const canvas = Object.assign(document.createElement('canvas'), { width, height }), ctx = canvas.getContext('2d');
+  const put = page => { ctx.fillStyle = dark ? '#000' : '#fff'; ctx.fillRect(0, 0, width, height); const y = Math.max(0, Math.round((height - page.height) / 2)); ctx.drawImage(page, 0, y); return y; };
+  const shift = put(last.canvas), hole = { ...last.holes[0], y: last.holes[0].y + shift }, empty = await createImageBitmap(canvas), edge = new Path2D();
+  edge.roundRect(hole.x, hole.y, hole.width, hole.height, 6 * width / PHONE_WIDTH);
+
+  const { audio, seconds: wait } = quietFirst(sound, pages.reduce((sum, p) => sum + p.seconds, 0));
+  const total = video.samples.length, frames = [], later = Math.round(wait * 1e6);
+  const seconds = Math.max(...video.samples.map(s => s.time + s.duration)) / 1e6, bitrate = video.samples.reduce((sum, s) => sum + s.data.length, 0) * 8 / seconds;
   let description, broken = null, shown = 0, lastKey = -Infinity;
 
   const encoder = new VideoEncoder({
@@ -100,19 +183,38 @@ async function combineVideo(card, file, dark, onProgress, stopped = () => false)
       frames.push({ data, time: chunk.timestamp, duration: chunk.duration ?? 0, key: chunk.type === 'key' });
     },
   });
+  const encode = (time, duration, keyFrame) => {
+    const out = new VideoFrame(canvas, { timestamp: time, duration });
+    if (keyFrame) lastKey = time;
+    try { encoder.encode(out, { keyFrame }); } finally { out.close(); }
+  };
   try {
-    encoder.configure({ codec: OUT_CODEC, width, height, framerate: total / seconds, bitrate: Math.min(8e6, Math.round(width * height * VIDEO_BITS)), avc: { format: 'avc' } });
+    // Twice the source's own rate: what is encoded a second time needs more to look the same.
+    encoder.configure({ codec: OUT_CODEC, width, height, framerate: total / seconds, avc: { format: 'avc' },
+      bitrate: Math.round(Math.min(Math.max(width * height * VIDEO_BITS, 2 * bitrate), BITRATE_MAX, BITS_MAX / (seconds + wait))) });
+
+    const STEP = 1e5;   // ten pictures a second while nothing moves
+    let start = 0;
+    for (const [n, page] of pages.entries()) {
+      const end = n === pages.length - 1 ? later : start + Math.round(page.seconds * 1e6);
+      put(page.canvas);
+      for (let time = start; time < end; time += STEP) {
+        while (!broken && !stopped() && encoder.encodeQueueSize > 16) await sleep(5);
+        if (stopped()) throw new Error('canceled');
+        if (broken) throw broken;
+        encode(time, Math.min(STEP, end - time), time === start);
+      }
+      start = end;
+    }
     await playThrough(video, frame => {
       if (broken) throw broken;
-      const time = frame.timestamp, keyFrame = time - lastKey >= 2e6;
+      const time = frame.timestamp + later;
       ctx.drawImage(empty, 0, 0);   // or the last picture shows through where the edge covers half a pixel
       ctx.save();
       ctx.clip(edge);
       ctx.drawImage(frame, hole.x, hole.y, hole.width, hole.height);
       ctx.restore();
-      const out = new VideoFrame(canvas, { timestamp: time, duration: frame.duration ?? undefined });
-      if (keyFrame) lastKey = time;
-      try { encoder.encode(out, { keyFrame }); } finally { out.close(); }
+      encode(time, frame.duration ?? undefined, time - lastKey >= 2e6 || !shown);
       onProgress(++shown / total);
     }, stopped, () => broken ? 0 : encoder.encodeQueueSize);
     await encoder.flush();
