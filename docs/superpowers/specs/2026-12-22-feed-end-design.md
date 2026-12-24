@@ -1,5 +1,17 @@
 # eXcise end of the feed: design
 
+## Since 2026-12-24: X simply loads slowly
+
+**The user:** "the loading thing i requested for twitter is supposed to make the load look convincing this looks like an arbitrary wait time, it's also why i'd prefer a load time +/- time […] It should just be a load style that'd match twitter, no info no more info than twitter would offer".
+
+- No wall, no button, no countdown. After the chosen number of posts, X's answer to its own request for more is held back for a while. Everything one sees is X's own.
+- The wait is drawn anew each time, most often near the middle: `stopWait` give or take `stopAround` seconds, never under 0.6. It starts when the reader is at the end, or after 5 minutes.
+- "Show N posts" adds the new ones on top and keeps the rest, also while it waits. They count for the portion.
+- Reloading or a second tab wait too, together with the first. Half an hour without a request starts afresh.
+- X's rebuilt site waited 30 seconds without complaint; the old one gives up after 9, which `patient.js` lengthens for the home feed only.
+
+What follows is the first version, kept for its reasons.
+
 **The user's idea (2026-12-22):** the feed "ends just hard stop and forces a button to 'load' more with a delay for the loading". It replaces the old "fade posts in slowly".
 
 ## What it does

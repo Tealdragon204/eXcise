@@ -17,11 +17,11 @@ Keep this current: a new function gets a line, and a line without a test is a ga
 | Country lookups: queue, limits, errors, outage | badAnswers, unattended | lookups, catchup | – | X changing the lookup ID; opening the About tab for a new one |
 | Community list (X-Posed) | consent (Firefox's question) | community | – | the real list is never asked in tests |
 | Mute, block, undo, go on after a restart | acting, unattended | actions, catchup | – | **one real mute, block and undo with the test account** |
-| Save a video in each size, GIF as MP4 and .gif | savesAll, saves | mp4, gif | – | real files of X in LibreWolf, signed in |
+| Save a video or GIF with the button on it | savesAll, saves | mp4, gif | – | real files of X in LibreWolf, signed in |
 | Save a post, thread, video with its post | savesAll, odd, saves | cards, combine | – | as above |
 | Stop making a video | saves | combine | – | – |
 | Copy a photo with the right button | photos | – | – | – |
-| End of the feed, wait, load more | end, rounds, edges | portions | – | **the real home feed, both tabs** |
+| End of the feed: X's own loading takes longer | end, rounds | portions | – | old X signed in: three rounds. X's rebuilt code with made-up pages. **The user's own feed on the rebuilt site** |
 | Twelve switches for X's page | tidy | content | trends card | **sidebar, tabs, post box, menu of the signed-in new X** |
 | Settings page: every control | settings (fails if a control has no test), fits | – | – | – |
 | Activity: reasons, Undo, Not right | acting, wrong | rules, background | – | – |
