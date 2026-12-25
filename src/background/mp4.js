@@ -61,6 +61,7 @@ function readMp4(bytes) {
       while (runs[run + 1]?.[0] <= c + 1) run++;
       for (let k = 0; k < runs[run][1]; k++) {
         const i = samples.length, size = sizeOf(i);
+        if (at + size > bytes.length) throw new Error('the video file is incomplete');
         samples.push({ data: bytes.subarray(at, at + size), key: !keys || keys.has(i + 1), ticks: durations[i],   // ticks: the track's own units
           duration: Math.round(durations[i] / scale * 1e6), time: Math.round(((clock + (shifts[i] ?? 0)) / scale + start) * 1e6) });   // microseconds
         clock += durations[i];

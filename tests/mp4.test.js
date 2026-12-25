@@ -60,3 +60,8 @@ test('cut-off files are refused with a clear message', () => {
   const whole = Buffer.concat([...writeMp4({ ...video, frames: video.samples, audio })]);   // X's files, too, have the table of contents first
   assert.throws(() => readMp4(new Uint8Array(whole.subarray(0, whole.length - 500))), /incomplete/);
 });
+test('a file cut inside its last sample is refused, not read with a short sample', () => {
+  const { video, audio } = readMp4(new Uint8Array(clip));
+  const whole = Buffer.concat([...writeMp4({ ...video, frames: video.samples, audio })]);
+  for (const cut of [1, 10, 45]) assert.throws(() => readMp4(new Uint8Array(whole.subarray(0, whole.length - cut))), /incomplete/, `cut ${cut}`);
+});
