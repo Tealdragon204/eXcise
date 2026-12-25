@@ -165,6 +165,18 @@ test('the old setting for all places moves to each place that hid everything', a
   const off = await (await start({ settings: { ...blockIndia, autoAction: 'off' } })).send({ type: 'settings' });
   assert.deepEqual({ ...off.blocked }, { India: 'all' });
 });
+test('an account un-whitelisted after an undo is muted again, but not while whitelisted', async () => {
+  const b = await start({ settings: { blocked: { India: 'mute' } }, stored: { 'a:bad': { ...IN, feed: true }, actions: { queue: [], log: [{ handle: 'bad', action: 'mute', country: 'India', status: 'done', time: 1 }] } } });
+  await b.send({ type: 'undo', handle: 'bad' });
+  await tick(60);
+  assert.deepEqual(posted(b), ['mutes/users/destroy bad']);
+  await b.respond('HomeTimeline', home(entry('1', 'bad', 'x')));
+  await tick(120);
+  assert.deepEqual(posted(b), ['mutes/users/destroy bad'], 'whitelisted: no mute again');
+  await b.send({ type: 'whitelist', remove: ['bad'] });
+  await tick(8600);   // the queue rests 8 seconds between sends, unmute included
+  assert.deepEqual(posted(b), ['mutes/users/destroy bad', 'mutes/users/create bad']);
+});
 test('whitelisting an account eXcise muted takes the mute back', async () => {
   const b = await start({ settings: { blocked: { India: 'mute' } }, stored: { 'a:bad': IN, actions: { queue: [], log: [{ handle: 'bad', action: 'mute', country: 'India', status: 'done', time: 1 }] } } });
   await b.send({ type: 'whitelist', add: ['Bad'] });

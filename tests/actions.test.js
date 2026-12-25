@@ -93,6 +93,14 @@ test('undo sends the opposite, even if the account is no longer fair game', asyn
   assert.deepEqual(x.sent.slice(2), ['unblock a', 'unmute b']);
   assert.deepEqual(log(A), { a: 'undone', b: 'undone' });
 });
+test('an undone account can be queued again when it is fair game again', async () => {
+  const { x, A } = setup();
+  A.add('a', 'India'); await A.run();
+  A.undo('a'); await A.run();
+  A.add('a', 'India'); await A.run();   // undoing whitelists them; this is after that was taken back
+  assert.deepEqual(x.sent, ['mute a', 'unmute a', 'mute a']);
+  assert.deepEqual(log(A), { a: 'done' });
+});
 test('undo of something still waiting just cancels it', async () => {
   const { x, A } = setup();
   A.add('a', 'X'); A.undo('a');

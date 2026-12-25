@@ -88,7 +88,7 @@ function createActions({ send, decide, check, now, sleep, onChange, onSettled = 
       const h = handle.toLowerCase();
       const old = log.get(h);
       if (queue.has(h)) return;
-      if (old && !(old.status === 'failed' && now() - old.time >= RETRY_AFTER)) return;
+      if (old && old.status !== 'undone' && !(old.status === 'failed' && now() - old.time >= RETRY_AFTER)) return;   // undone blocks nothing: undoing whitelists, and decide() still spares them while that stands
       queue.set(h, { handle: h, country, tries: 0 });
       onChange();
     },
