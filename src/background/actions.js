@@ -51,8 +51,9 @@ function createActions({ send, decide, check, now, sleep, onChange, onSettled = 
           return sleep(1000);
         }
         if (!entry.undo && entry.sent !== action) {
+          const was = entry.sent;
           entry.sent = action;
-          await persist();
+          try { await persist(); } catch (e) { entry.sent = was; throw e; }   // unsaved, so the next try saves first again
         }
         r = await send(entry.handle, action);
       }

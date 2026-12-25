@@ -193,6 +193,17 @@ test('a mute whose answer got lost, or that came just before Firefox closed, sti
   own.A.add('c', 'India'); await own.A.run();
   assert.deepEqual(log(own.A), {});   // muted by the user themselves: not ours
 });
+test('a mute whose "sent" note cannot be saved first is saved before the next try sends it', async () => {
+  let calls = 0, saved = null;
+  const atSend = [];
+  const A = createActions({ now: () => 0, sleep: async () => {}, onChange: () => {}, decide: () => 'mute', check: async () => ({ status: 200 }),
+    persist: async () => { if (!calls++) throw new Error('no space'); saved = JSON.stringify(A.state().queue); },
+    send: async () => { atSend.push(saved); return { status: 200 }; } });
+  A.add('a', 'India');
+  await A.run();
+  assert.deepEqual(atSend, ['[{"handle":"a","country":"India","tries":0,"sent":"mute"}]']);
+  assert.deepEqual(log(A), { a: 'done' });
+});
 test('what is about to be sent is saved first', async () => {
   const { x, A } = setup();
   let saved = null;
