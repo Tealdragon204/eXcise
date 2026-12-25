@@ -77,6 +77,7 @@ function createLookups({ fetchAbout, save, now, sleep, onChange, on = () => true
       const h = handle.toLowerCase(), w = waiting.get(h);
       if (w) Object.assign(w, { seen: w.seen + !again, last: ++clock, priority: Math.min(w.priority, priority), marks: { ...w.marks, ...marks } });
       else {
+        if (priority > 0 && now() - gaveUp.get(h) < GIVE_UP) return;   // X kept refusing: leave it for a day, however often it is seen again (priority 0 is the user asking)
         if (priority >= 2 && waiting.size >= WAITING_MAX) {   // full: the oldest that was seen only once makes room, or else the one not seen for longest
           let out = null;
           for (const [old, o] of waiting) if (o.priority >= Math.max(3, priority) && (!out || ((o.seen > 1) - (out.seen > 1) || o.last - out.last) < 0)) out = { old, ...o };

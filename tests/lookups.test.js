@@ -147,6 +147,22 @@ test('an urgent account wakes a napping queue at once', async () => {
   assert.deepEqual(sent, ['first', 'now']);
 });
 
+test('an account X keeps refusing is left alone for a day, however often it is seen again', async () => {
+  const { x, L } = setup({ reply: h => h === 'bad' ? { status: 500 } : null });
+  const asks = () => x.sent.filter(h => h === 'bad').length;
+  L.add('bad', 3); L.add('good', 3);
+  await L.run();
+  assert.deepEqual([asks(), !!x.saved.good], [40, true], 'given up on after 40 refusals, the others looked up');
+  L.add('bad', 1); L.add('bad', 3);   // seen again in the feed, as queue() in index.js does
+  await L.run();
+  assert.equal(asks(), 40, 'not tried again the same day');
+  L.add('bad', 0);   // the user opening the account's About page asks at once
+  await L.run();
+  assert.equal(asks(), 80);
+  x.t += 25 * 60 * 60_000;
+  L.add('bad', 3); await L.run();
+  assert.equal(asks(), 120, 'and a day later it is tried again');
+});
 test('the waiting list stops growing at 5000, except for urgent accounts', () => {
   const L = createLookups({ now: () => 0, sleep: async () => {}, save() {}, onChange() {}, fetchAbout: async () => ({}) });
   for (let i = 0; i < 5100; i++) L.add('h' + i, 3);
