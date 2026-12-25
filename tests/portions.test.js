@@ -7,6 +7,7 @@ function setup({ size = 10, wait = 5000 } = {}) {
   const x = { t: 1e9, size, wait, atEnd: true }, timers = [];
   const tick = () => new Promise(r => setImmediate(r));
   x.pass = async ms => { for (const end = x.t + ms; ;) { await tick(); const next = Math.min(end, ...timers.map(t => t.at)); x.t = next; const due = timers.filter(t => t.at <= next); if (!due.length) break; for (const t of due) { timers.splice(timers.indexOf(t), 1); t.done(); } } await tick(); };
+  x.jump = ms => { x.t += ms; for (const t of timers) t.at += ms; };   // the clock moves; timers keep their distance, as real ones do
   const P = createPortions({ now: () => x.t, sleep: ms => new Promise(done => timers.push({ at: x.t + ms, done })), size: () => x.size, wait: () => x.wait, atEnd: () => x.atEnd });
   const cursors = n => [{ type: 'Top', value: `top${n}` }, { type: 'Bottom', value: `after${n}` }];
   // Asks for a page like X does, with the cursor of the last one. Resolves to the posts given out.
@@ -42,6 +43,15 @@ test('the clock starts when the reader is at the end, or after five minutes', as
   let more = page(20); await x.pass(60_000); assert.equal(await soon(more), undefined);
   x.atEnd = true; await x.pass(4000); assert.equal(await soon(more), undefined); await x.pass(1500); assert.equal((await more).length, 10);
   x.atEnd = false; more = page(40); await x.pass(5 * 60_000 + 5500); assert.equal((await soon(more))?.length, 10);
+});
+test('the wait does not grow when the clock goes back during it', async () => {
+  const { x, page, soon } = setup();
+  await page();
+  const more = page(20);
+  await x.pass(1000);
+  x.jump(-600_000);   // the clock is set back ten minutes: the load would stare for ten more minutes
+  await x.pass(4500);
+  assert.deepEqual(await soon(more), from(11, 20));
 });
 test('a reload and a second tab wait too, together', async () => {
   const { x, page, soon } = setup();

@@ -20,10 +20,12 @@ function createPortions({ now, sleep, size, wait, atEnd }) {
   const note = what => { log.push({ time: now(), ...what }); if (log.length > 30) log.shift(); };
 
   async function hold(tab, isMore) {
-    const start = now();
-    if (isMore) while (size() && !atEnd(tab) && now() - start < PATIENCE) await sleep(150);
-    const from = now(), luck = drawLuck(), rest = () => size() ? from + wait(luck) - now() : 0;
-    while (rest() > 0) await sleep(Math.min(250, rest()));   // in steps: it may be switched off or made shorter meanwhile
+    let start = now(), from = start, prev = start;
+    const steady = () => { const n = now(); if (n < prev) { start -= prev - n; from -= prev - n; } prev = n; };   // the clock went back: what has passed still counts
+    if (isMore) while (size() && !atEnd(tab) && now() - start < PATIENCE) { await sleep(150); steady(); }
+    from = prev = now();
+    const luck = drawLuck(), rest = () => size() ? from + wait(luck) - now() : 0;
+    while (rest() > 0) { await sleep(Math.min(250, rest())); steady(); }   // in steps: it may be switched off or made shorter meanwhile
     portion = left = size(); last = now();
   }
 
