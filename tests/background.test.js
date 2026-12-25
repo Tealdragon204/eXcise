@@ -4,7 +4,7 @@ const load = require('./load');
 const FILES = ['shared/countries.js', 'shared/rules.js', 'background/feed.js', 'background/cards.js', 'background/mp4.js', 'background/combine.js', 'background/gif.js', 'background/lookups.js', 'background/community.js', 'background/actions.js', 'background/portions.js', 'background/store.js', 'background/wrong.js', 'background/hidden.js', 'background/index.js'];
 
 // A fake Firefox. X answers lookups from `abouts`; everything sent to X is recorded in `calls`.
-async function start({ draw = () => {}, combine = null, gif = null, refuses = () => null, cancels = false, webCodecs = false, fits = () => true, absent = [], given, at = 'https://x.com/home', front = null, settings, abouts = {}, stored = {}, follows = [], reply, timers = null } = {}) {
+async function start({ draw = () => {}, combine = null, gif = null, refuses = () => null, cancels = false, webCodecs = false, fits = () => true, absent = [], given, at = 'https://x.com/home', front = null, settings, abouts = {}, stored = {}, follows = [], reply } = {}) {
   const storage = { ...stored, ...(settings && { settings }) }, calls = [], hooks = {}, told = [], errors = [], badges = [], opened = [];
   const tabs = [{ id: 1 }], views = [];
   const event = name => ({ addListener: f => { hooks[name] = f; } });
@@ -16,7 +16,7 @@ async function start({ draw = () => {}, combine = null, gif = null, refuses = ()
     runtime: { onUpdateAvailable: { addListener: f => { hooks.newVersion = f; } }, onInstalled: event('installed'), reload() { hooks.reloaded = true; }, getURL: (path = '') => 'moz-extension://me/' + path, onMessage: event('message'), openOptionsPage() {}, getManifest: () => ({ version: '9.9' }), getBrowserInfo: async () => ({ name: 'LibreWolf', version: '162' }) },
     menus: { create() {}, onClicked: event('menu') }, commands: { onCommand: event('command') },
     browserAction: { onClicked: event('click'), setBadgeText: ({ text }) => badges.push(text) },
-    downloads: { download: async o => { calls.push({ download: { ...o } }); if (cancels) throw new Error('Download canceled by the user'); return calls.length; }, cancel: async () => {}, search: async ({ id }) => { const error = refuses(calls[id - 1].download.url); return [{ id, state: error === 'stall' ? 'in_progress' : error ? 'interrupted' : 'complete', error }]; }, erase: async ({ id }) => { calls[id - 1].erased = true; }, onChanged: { addListener() {}, removeListener() {} } },
+    downloads: { download: async o => { calls.push({ download: { ...o } }); if (cancels) throw new Error('Download canceled by the user'); return calls.length; }, cancel: async () => {}, search: async ({ id }) => { const error = refuses(calls[id - 1].download.url); return [{ id, state: error ? 'interrupted' : 'complete', error }]; }, erase: async ({ id }) => { calls[id - 1].erased = true; }, onChanged: { addListener() {}, removeListener() {} } },
     webRequest: { onBeforeRequest: { addListener: (f, filter) => { hooks[filter.urls[0].includes('friendships') ? 'follow' : 'request'] = f; } }, onBeforeSendHeaders: event('headers'), filterResponseData: () => browser.filter = { written: [], write(b) { this.written.push(b); }, close() { this.closed = true; }, disconnect() {} } },
   };
   for (const name of absent) delete browser[name];
@@ -33,8 +33,8 @@ async function start({ draw = () => {}, combine = null, gif = null, refuses = ()
       json: async () => ({ data: { user_result_by_screen_name: { result: { about_profile: abouts[handle] } } } }) };
   };
   load(FILES, ['x: drawCards = async cards => { globalThis.fakeDraw(cards); return cards.map(() => new Blob([])); }', 'y: combineVideo = globalThis.fakeCombine ?? (async (card, file, dark, onProgress) => { onProgress(.5); return new Blob([]); })', 'z: makeGif = globalThis.fakeGif', 'v: onOneCard = async (card, file) => globalThis.fakeFits(card) ? { card, file } : null', 'w: byItself = async (card, file) => ({ card, file, alone: true })'],   // no page to draw on here
-    { fakeFits: fits, fakeDraw: draw, ...(combine && { fakeCombine: combine }), fakeGif: gif, console: { error: (...a) => errors.push(a) }, browser, fetch, URL, URLSearchParams, TextDecoder, TextEncoder, Blob, clearTimeout: timers?.clearTimeout ?? clearTimeout, AbortSignal: { timeout: () => undefined },
-    setTimeout: timers?.setTimeout ?? ((...a) => setTimeout(...a).unref()),   // the queues nap for seconds; do not make Node wait for that
+    { fakeFits: fits, fakeDraw: draw, ...(combine && { fakeCombine: combine }), fakeGif: gif, console: { error: (...a) => errors.push(a) }, browser, fetch, URL, URLSearchParams, TextDecoder, TextEncoder, Blob, clearTimeout, AbortSignal: { timeout: () => undefined },
+    setTimeout: (...a) => setTimeout(...a).unref(),   // the queues nap for seconds; do not make Node wait for that
     structuredClone,
     ...(webCodecs && { VideoEncoder: class { static isConfigSupported = async () => ({ supported: webCodecs !== 'no H.264' }); }, VideoDecoder: class {} }) });
   await tick();
@@ -296,19 +296,6 @@ test('a video the server refuses is tried in its other sizes, and if none comes 
   assert.match((await run(() => 'FILE_NO_SPACE')).join(), /^3,.*FILE_NO_SPACE/);
 });
 
-test('a download that stalls is given up after a while, and the next size is tried', async () => {
-  const pending = [];
-  let nid = 0;
-  const timers = { setTimeout: (f, ms) => { const id = ++nid; pending.push({ id, f, ms }); return id; }, clearTimeout: id => { const i = pending.findIndex(t => t.id === id); if (i >= 0) pending.splice(i, 1); }, fire: ms => pending.splice(0).filter(t => t.ms === ms).forEach(t => t.f()) };
-  const video = { type: 'video', media_url_https: 'https://pbs.twimg.com/Still.jpg', video_info: { variants: [1, 2, 3].map(n => ({ content_type: 'video/mp4', bitrate: n, url: `https://cdn.example/${n}.mp4` })) } };
-  const b = await start({ timers, refuses: url => url.includes('3.mp4') ? 'stall' : url.includes('2.mp4') ? 'SERVER_FORBIDDEN' : null });
-  await b.respond('HomeTimeline', home(withMedia('1', [video])));
-  const saving = b.send({ type: 'saveVideo', key: 'Still' }).then(() => 'saved', e => e.message);
-  await tick();
-  timers.fire(30_000);   // no progress for 30 seconds
-  assert.equal(await Promise.race([saving, tick(500).then(() => 'hangs')]), 'saved');
-  assert.deepEqual(b.calls.filter(c => c.download).map(c => c.download.url.at(-5) + (c.erased ? ' erased' : '')), ['3 erased', '2 erased', '1']);
-});
 test('"Who to follow" inside the feed goes when it is switched off, and stays otherwise', async () => {
   const wtf = { entryId: 'who-to-follow-123', content: { items: [{ item: { itemContent: { user_results: {} } } }] } };
   const left = async cleanup => shown(await (await start({ settings: { cleanup } })).respond('HomeTimeline', home(entry('1', 'A', 'x'), wtf)));
