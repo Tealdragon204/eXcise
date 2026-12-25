@@ -206,28 +206,37 @@ function filterFeed(json, op, keep) {
   };
   const hasPost = items => items.some(i => i.item?.itemContent?.tweet_results);
 
+  let spareModule = null;
   for (const ins of findInstructions(json)) {
-    for (const k of ['moduleItems', 'module_items']) if (ins[k]) ins[k] = ins[k].filter(i => wanted(i.item?.itemContent));
-    if (!ins.entries) continue;
-    const before = ins.entries;
-    let spare = null;
-    ins.entries = before.filter(e => {
-      const c = e.content;
-      if (c?.items && hasPost(c.items)) {
-        const items = c.items.filter(i => wanted(i.item?.itemContent));
-        if (!hasPost(items)) { spare = e; return false; }
-        c.items = items;
-        return true;
+    for (const k of ['moduleItems', 'module_items']) if (ins[k]) ins[k] = ins[k].filter(i => { if (wanted(i.item?.itemContent)) return true; spareModule = [ins, k, i]; return false; });
+    if (ins.entries) {
+      const before = ins.entries;
+      let spare = null;
+      ins.entries = before.filter(e => {
+        const c = e.content;
+        if (c?.items && hasPost(c.items)) {
+          const items = c.items.filter(i => wanted(i.item?.itemContent));
+          if (!hasPost(items)) { spare = e; return false; }
+          c.items = items;
+          return true;
+        }
+        // In a conversation, top-level posts are the one the user opened and what it replies to.
+        if (op === 'TweetDetail' || wanted(c?.itemContent)) return true;
+        spare = e;
+        return false;
+      });
+      if (spare && op !== 'TweetDetail' && !ins.entries.some(e => toPost(e.content?.itemContent) || hasPost(e.content?.items ?? []))) {
+        ins.entries = before.filter(e => e === spare || ins.entries.includes(e));
+        removed -= spare.content.items ? spare.content.items.filter(i => toPost(i.item?.itemContent)).length : 1;
       }
-      // In a conversation, top-level posts are the one the user opened and what it replies to.
-      if (op === 'TweetDetail' || wanted(c?.itemContent)) return true;
-      spare = e;
-      return false;
-    });
-    if (spare && op !== 'TweetDetail' && !ins.entries.some(e => toPost(e.content?.itemContent) || hasPost(e.content?.items ?? []))) {
-      ins.entries = before.filter(e => e === spare || ins.entries.includes(e));
-      removed -= spare.content.items ? spare.content.items.filter(i => toPost(i.item?.itemContent)).length : 1;
     }
+  }
+  // A page whose posts all arrived as module items needs its one spare too, or X takes it for the end of the feed.
+  if (spareModule && op !== 'TweetDetail' && !findInstructions(json).some(ins => ins.entries?.some(e => toPost(e.content?.itemContent) || hasPost(e.content?.items ?? []))
+    || ['moduleItems', 'module_items'].some(k => ins[k]?.some(i => toPost(i.item?.itemContent))))) {
+    const [ins, k, item] = spareModule;
+    ins[k].push(item);
+    removed--;
   }
   return removed;
 }

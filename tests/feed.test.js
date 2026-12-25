@@ -65,6 +65,12 @@ test('one post stays when every post is rejected, so X keeps loading', () => {
   filterFeed(t, 'HomeTimeline', () => false);
   assert.equal(readPosts(t).length, 2);
 });
+test('one post stays when every post arrives as a module item and all are rejected', () => {
+  const j = home(cursor('bottom'));
+  j.data.home.home_timeline_urt.instructions.push({ type: 'TimelineAddToModule', moduleItems: [{ item: entry(tweet('1', 'A', 'x')).content }, { item: entry(tweet('2', 'B', 'y')).content }] });
+  assert.equal(filterFeed(j, 'HomeTimeline', () => false), 1);
+  assert.equal(readPosts(j).length, 1);
+});
 const thread = (id, ...tweets) => ({ entryId: 'conversationthread-' + id, content: { items: tweets.map(t => ({ entryId: `conversationthread-${id}-tweet-${t.rest_id}`, item: { itemContent: item(t) } })) } });
 const detail = (...entries) => ({ data: { threaded_conversation_with_injections_v2: { instructions: [{ type: 'TimelineClearCache' }, { type: 'TimelineAddEntries', entries }] } } });
 test('in replies: the opened post stays, bad replies go, empty threads are dropped', () => {
