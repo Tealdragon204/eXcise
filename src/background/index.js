@@ -454,18 +454,21 @@ function makeVideo(filename, make) {
 }
 
 // Firefox calls a download started even if the server then refuses it, so this waits for the end. Returns the error, if any.
+const DOWNLOAD_IDLE = 30_000;   // no progress for this long: the server has stopped coming, as loadVideo() in combine.js sees it
 async function download(url, filename, more) {
   const id = await browser.downloads.download({ url, filename, conflictAction: 'uniquify', ...more });
   const error = await new Promise(resolve => {
+    let idle;
+    const done = e => { clearTimeout(idle); browser.downloads.onChanged.removeListener(check); resolve(e); };
+    const arm = () => { clearTimeout(idle); idle = setTimeout(() => done('the download stalled'), DOWNLOAD_IDLE); };
     const check = async change => {
       if (change && change.id !== id) return;
       const [d] = await browser.downloads.search({ id });
-      if (d?.state === 'in_progress') return;
-      browser.downloads.onChanged.removeListener(check);
-      resolve(d?.error ?? null);
+      if (d?.state === 'in_progress') { arm(); return; }   // still coming: the wait starts again from here
+      done(d?.error ?? null);
     };
     browser.downloads.onChanged.addListener(check);
-    check();
+    arm(); check();
   });
   return { id, error };
 }
