@@ -1,19 +1,19 @@
 # eXcise
 
-A Firefox extension for a calmer X feed.
+A Firefox extension that hides unwanted posts and parts of X.
 
 - Hides posts by where the account really connects from, by country or region. Where X names only a wide area such as “Africa”, that is a choice of its own.
 - Checks quoted and reposted accounts too, not only who shares them.
 - Hides posts on topics you choose, from everyone or only from places you blocked.
 - Keeps checking and muting on its own while Firefox is open, also with X closed, and goes on after a restart.
-- Can ask the [X-Posed](https://github.com/xaitax/x-account-location-device) community list, which knows millions of accounts. eXcise also adds what X tells it about strangers in your feed. eXcise asks once, at the start, whether you want that, because the list learns which accounts turn up there. Muting and blocking still wait for X's own answer.
-- Remembers every answer, and can save them to a file for friends to load, so nobody checks the same account twice.
-- Hides ragebait: posts about groups of people, or your topics, that get many replies for their likes. No word list to keep up.
+- Can ask the [X-Posed](https://github.com/xaitax/x-account-location-device) community list, which knows millions of accounts, and adds what X tells it about strangers in your feed. eXcise asks once, at the start, because the list learns which accounts turn up there. Muting and blocking still wait for X's own answer.
+- Remembers every answer and can save them to a file for others to load.
+- Hides ragebait: posts about groups of people, or your topics, that get many replies for their likes.
 - Can hide posts X marks as sensitive.
 - Hides a video, GIF or photo you are tired of, in every post that shares it. Copies uploaded anew are not recognized.
-- Can mute or block accounts from the places you choose, so your phone feed improves too. Off by default, with a log and Undo. A whitelist keeps the accounts you name out of it.
+- Can mute or block accounts from the places you choose. Off by default, with a log and Undo. A whitelist keeps the accounts you name out of it.
 - Can slow the home feed down: after 10 to 100 posts, loading more takes as long as you choose, give or take a few seconds.
-- Puts a save button on every video, also in quoted posts: one click saves it in the best quality X has, GIFs as real `.gif` files, to share with people who don't have X.
+- Puts a save button on every video, also in quoted posts: one click saves it in the best quality X has, GIFs as real `.gif` files.
 - Saves a post or a whole thread as a picture, photos whole, or a video together with its post, readable on a phone: as one MP4, or, if the post has photos of its own or much text, as a picture and a video whose names stand next to each other. Articles, link previews and polls are part of the picture. Live broadcasts can't be saved as video: X has no file for them.
 - Hides trends, Who to follow, Premium ads and other parts of the page.
 
@@ -23,7 +23,7 @@ People you follow are never hidden, muted or blocked.
 
 1. Open `about:debugging#/runtime/this-firefox`.
 2. Choose **Load Temporary Add-on** and pick `manifest.json`.
-3. A page asks whether to use the X-Posed list. After that, the eXcise toolbar button shows what was hidden on the page and lets you hide the places in front of you; **All settings** has the rest, with one search over everything.
+3. A page asks whether to use the X-Posed list. Then the eXcise toolbar button shows what was hidden and lets you hide the places in front of you; **All settings** has the rest, with one search.
 
 Firefox removes temporary add-ons when it closes. To keep eXcise installed, Mozilla has to sign it.
 
@@ -37,9 +37,9 @@ Install a newer file the same way; settings and known accounts are kept. LibreWo
 
 ## Report a problem
 
-On X, press **Alt+W** with the mouse on what is wrong, or right-click it and choose **Something is wrong here**. A small box takes a sentence about it. The file goes to `Downloads/eXcise` on your computer and nowhere else. It holds the post with its picture, what X said about it, and why eXcise decided as it did, but no login.
+On X, press **Alt+W** with the mouse on what is wrong, or right-click it and choose **Something is wrong here**, then describe it. The file goes to `Downloads/eXcise` on your computer and nowhere else. It holds the post with its picture, what X said about it, and why eXcise decided as it did, but no login.
 
-For anything that is not about one post, open the settings and choose **Save a report** under More, “Something wrong?”. Send it with a link to the post and what you expected. It holds no login and no post texts, but it does name accounts from your feed, so read it before posting it in public.
+For anything that is not about one post, open the settings and choose **Save a report** under More, “Something wrong?”. Send it with a link to the post and what you expected. It holds no login or post texts, but names accounts from your feed, so read it before posting publicly.
 
 ## Install for good
 
@@ -50,7 +50,7 @@ This needs Firefox 142 or newer and a free Mozilla account. "On your own" keeps 
 3. When asked about source code, answer **No**: eXcise uses no build tools and nothing is minified.
 4. Download the signed `.xpi` once Mozilla's e-mail arrives, and open it in Firefox. Friends can install the same file.
 
-For an update, run `node tools/release.js 2.8.0`. It tests, has Mozilla sign the file through a key, and adds it to `updates.json`; after a push, every installed copy updates itself within a day, once X is closed. The script says where the key goes. Known accounts and settings are kept.
+For an update, run `node tools/release.js 2.8.0`: it tests, has Mozilla sign the file, and adds it to `updates.json`. After a push, installed copies update within a day, once X is closed. The script says where the key goes. Known accounts and settings are kept.
 
 ## Privacy
 
